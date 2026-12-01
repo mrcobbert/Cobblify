@@ -178,6 +178,10 @@ one-sided main ornithe com/bedwarsqol/hud/EffectIconTextures.java
 one-sided main ornithe com/bedwarsqol/feature/TeamUpgradesWatch.java
 one-sided test ornithe com/bedwarsqol/gui/SettingsBindingsTeamUpgradesTest.java
 
+# Party roster: the Ornithe-only Mod API adapter (hypixel:party_info through its own netty tap); the
+# rules are in common/. Forge and Lunar keep the chat-only party paths.
+one-sided main ornithe com/bedwarsqol/feature/PartyRosterWatch.java
+
 # Fullbright, Item Physics, 1.7 Animations and Particles: Ornithe-only Visuals modules, their hooks and
 # sheet-row test.
 one-sided main ornithe com/bedwarsqol/feature/Fullbright.java

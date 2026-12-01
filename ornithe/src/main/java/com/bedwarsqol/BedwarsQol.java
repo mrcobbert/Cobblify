@@ -21,6 +21,7 @@ import com.bedwarsqol.feature.NametagStats;
 import com.bedwarsqol.feature.NickUtils;
 import com.bedwarsqol.feature.OutgoingChat;
 import com.bedwarsqol.feature.PartyJoinAlert;
+import com.bedwarsqol.feature.PartyRosterWatch;
 import com.bedwarsqol.feature.PauseKeyHandler;
 import com.bedwarsqol.feature.QueueAlert;
 import com.bedwarsqol.feature.SessionStatsWatch;
@@ -192,6 +193,10 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.SERVER_CONNECT.register(heightLimit::onServerConnect);
         ModEvents.CHAT.register(heightLimit::onChat);
         ModEvents.CLIENT_TICK.register(mc -> heightLimit.onClientTick());
+        PartyRosterWatch partyRoster = new PartyRosterWatch();
+        ModEvents.SERVER_CONNECT.register(partyRoster::onServerConnect);
+        ModEvents.CHAT.register(partyRoster::onChat);
+        ModEvents.CLIENT_TICK.register(mc -> partyRoster.onClientTick());
         TeamUpgradesWatch teamUpgrades = new TeamUpgradesWatch();
         ModEvents.SERVER_CONNECT.register(teamUpgrades::onServerConnect);
         ModEvents.WORLD_LOAD.register(world -> teamUpgrades.onWorldLoad());

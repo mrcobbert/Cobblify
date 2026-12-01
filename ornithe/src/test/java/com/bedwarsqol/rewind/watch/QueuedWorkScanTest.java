@@ -43,7 +43,8 @@ public class QueuedWorkScanTest {
     /** Classes that call {@code FeatureTasks.schedule}: the seven reviewed callback sites (PLAN section 5). */
     private static final Set<String> CALLBACK_SITES = set(
             "feature/QueueAlert.java", "feature/ChatNameTags.java", "feature/HeightLimitWatch.java",
-            "feature/TeamUpgradesWatch.java", "command/BedwarsQolCommand.java", "command/BedwarsStatsCommand.java");
+            "feature/TeamUpgradesWatch.java", "feature/PartyRosterWatch.java", "command/BedwarsQolCommand.java",
+            "command/BedwarsStatsCommand.java");
 
     /** The only classes that may open a URL connection. */
     private static final Set<String> NETWORK_CLIENTS = set(
@@ -63,6 +64,8 @@ public class QueuedWorkScanTest {
         THREADS.put("stats/ProviderKeySubmitter.java", "a settings action; POST through the gated client");
         THREADS.put("command/BedwarsQolCommand.java", "command work; callbacks via FeatureTasks with its ticket");
         THREADS.put("command/BedwarsStatsCommand.java", "command work; callbacks via FeatureTasks with its ticket");
+        THREADS.put("feature/PartyRosterWatch.java", "UUID\u2192name lookups through MojangNameResolver under a permit; "
+                + "results only fill PartyNames' concurrent map; no callbacks");
     }
 
     private static final Pattern THREAD_START = Pattern.compile(
