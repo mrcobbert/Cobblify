@@ -21,10 +21,8 @@ import net.minecraft.network.play.server.S3FPacketCustomPayload;
 import net.minecraft.util.EnumChatFormatting;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,8 +61,10 @@ public final class PartyRosterWatch {
     private static final String HANDLER_NAME = "cobblify_party_roster";
     /** Ticks between tab-list reads (and lookup passes) while no reply is new. */
     private static final int SCAN_INTERVAL = 10;
-    /** Stats fetches for newly named members, per connection. */
+    /** Members whose stats are fetched, per connection (each re-fetched every {@link #REFETCH_MS}). */
     private static final int MAX_FETCHES_PER_CONNECTION = 8;
+    /** Re-fetch a member's stats this long after the last fetch, before the 15 min cache entry expires. */
+    private static final long REFETCH_MS = 10L * 60 * 1000;
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
 
     private static final PartyNames NAMES = new PartyNames();
@@ -81,10 +81,10 @@ public final class PartyRosterWatch {
     });
 
     // Client-thread state for the current connection.
-    private static volatile String selfName;
     private static boolean replyArrived;
     private static int scanTicks;
-    private static final Set<UUID> FETCHED = new HashSet<UUID>();
+    /** When each member's stats were last fetched on this connection ({@link #now()}). */
+    private static final Map<UUID, Long> FETCHED = new HashMap<UUID, Long>();
 
     /**
      * Registration (once, from {@code BedwarsQol}): the overlay's "Your Party" reads this roster. The source runs
@@ -103,11 +103,6 @@ public final class PartyRosterWatch {
     /** The roster for this connection; read on the client thread with {@link #now()}. */
     public static PartyRoster roster() {
         return ROSTER;
-    }
-
-    /** Our own name from the session profile on this connection, or null before the first tick after connect. */
-    public static String selfName() {
-        return selfName;
     }
 
     /** The clock the roster runs on (monotonic milliseconds); pass it as {@code now} to the roster's readers. */
@@ -154,6 +149,7 @@ public final class PartyRosterWatch {
                 && net.getNetworkManager().isChannelOpen();
         if (channelOpen && POLICY.tick(now, HypixelContext.isOnHypixel(), PlaybackGate.muted())) {
             sendRequest(net);
+            ROSTER.onRequestSent(now);
         }
 
         if (!replyArrived && ++scanTicks < SCAN_INTERVAL) return;
@@ -163,7 +159,7 @@ public final class PartyRosterWatch {
         if (net != null) NAMES.rememberTab(tabNames(net));
         if (ROSTER.fresh(now)) {
             startLookups(now);
-            fetchNewlyNamed(now);
+            fetchMemberStats(now);
         }
     }
 
@@ -174,7 +170,6 @@ public final class PartyRosterWatch {
         ROSTER.reset();
         NAMES.resetConnection();
         POLICY.reset();
-        selfName = null;
         replyArrived = false;
         scanTicks = 0;
         FETCHED.clear();
@@ -214,7 +209,6 @@ public final class PartyRosterWatch {
         String name = profile.getName();
         if (name == null || name.isEmpty()) return;
         NAMES.setSelf(profile.getId(), name);
-        selfName = name;
     }
 
     /** UUID to name for real (version 4) profiles in the tab list, as {@link LobbySnapshot} reads them. */
@@ -259,16 +253,22 @@ public final class PartyRosterWatch {
         }
     }
 
-    /** Stats for each member the first time it is named on this connection while in Bedwars (capped). */
-    private static void fetchNewlyNamed(long now) {
-        if (FETCHED.size() >= MAX_FETCHES_PER_CONNECTION || !HypixelContext.isInBedwars()) return;
+    /**
+     * Stats for each current roster member while in Bedwars: once when first named on this connection
+     * (at most {@link #MAX_FETCHES_PER_CONNECTION} members), then again every {@link #REFETCH_MS}, so the
+     * lobby's "Your Party" rows do not decay to LOADING when the cache entry expires. The re-fetch is
+     * forced because the entry is still live at 10 min, and a plain call skips a live entry.
+     */
+    private static void fetchMemberStats(long now) {
+        if (!HypixelContext.isInBedwars()) return;
         for (HypixelPartyCodec.Member m : ROSTER.members()) {
-            if (FETCHED.size() >= MAX_FETCHES_PER_CONNECTION) return;
-            if (FETCHED.contains(m.uuid)) continue;
+            Long last = FETCHED.get(m.uuid);
+            if (last == null && FETCHED.size() >= MAX_FETCHES_PER_CONNECTION) continue;
+            if (last != null && now - last < REFETCH_MS) continue;
             String name = NAMES.name(m.uuid, now);
             if (name == null || name.isEmpty()) continue;
-            FETCHED.add(m.uuid);
-            StatsCache.ensureFetchedByName(name, StatsCache.PRIORITY_TAB);
+            FETCHED.put(m.uuid, now);
+            StatsCache.ensureFetchedByName(name, StatsCache.PRIORITY_TAB, last != null);
         }
     }
 

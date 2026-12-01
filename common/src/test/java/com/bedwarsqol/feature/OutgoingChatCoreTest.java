@@ -867,4 +867,75 @@ public class OutgoingChatCoreTest {
         assertEquals(java.util.Arrays.asList("b", "c", "d"), wire);
         assertTrue("drained without waiting for the 2.5 s gap", core.queue().isEmpty());
     }
+
+    // ---- Code review round 1, I1: INC spam while a typed line is held ---------------------
+
+    /**
+     * One client tick as the runtime runs it: the INC key is offered first (a press is submitted only
+     * when {@code canSubmitInc} allows it), then the flush drains notices up to one wire send.
+     */
+    private void runtimeTick(long now, boolean pressInc, java.util.List<String> wire) {
+        if (pressInc && core.canSubmitInc(now, OutgoingChat_INC_COOLDOWN_MS)) {
+            assertTrue(core.submitInc("/pc INC", ctx, now, OutgoingChat_INC_COOLDOWN_MS));
+        }
+        for (int i = 0; i < 4; i++) {
+            OutgoingChatCore.Decision d = core.tick(ctx, now, false, allOn);
+            assertTrue("no held line is lost: " + d.notices, d.notices.isEmpty());
+            if (d.send == null) break;
+            wire.add(d.send.text + "@" + now + (d.bypassPacing ? "!" : ""));
+            core.acknowledgeDelivered(d.send, now);
+            break;
+        }
+    }
+
+    /**
+     * The reviewer's scenario (team chat, not the PARTY channel): an INC, a typed line 0.1 s later,
+     * then the INC key pressed on every tick for 2.3 s. Every press goes out on its own tick, ahead of
+     * the held lines; the held lines keep their order and their pacing, counted from the last INC.
+     */
+    @Test
+    public void unpacedIncPressesGoOutOnTheirTickWhileTypedLinesAreHeld() {
+        core = unpaced();
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        runtimeTick(0L, true, wire);
+        assertEquals(java.util.Arrays.asList("/pc INC@0!"), wire);
+        assertNull(core.interceptPlayerSend("a", ctx, 100L).decision.send);
+        assertNull(core.interceptPlayerSend("b", ctx, 120L).decision.send);
+        assertEquals(2, core.queue().heldManualCount());
+
+        int presses = 0;
+        long last = 0L;
+        for (long t = 150L; t <= 2450L; t += 50L) {
+            int before = wire.size();
+            runtimeTick(t, true, wire);
+            presses++;
+            assertEquals("press at " + t + " did not go out on its tick", before + 1, wire.size());
+            assertEquals("/pc INC@" + t + "!", wire.get(wire.size() - 1));
+            last = t;
+        }
+        assertEquals(47, presses);
+        assertEquals(2, core.queue().heldManualCount());
+
+        // The key is released: the held lines drain in typing order, paced from the last INC.
+        for (long t = last + 50L; t <= last + 2L * OutgoingChatPolicy.MIN_GAP_MS; t += 50L) {
+            runtimeTick(t, false, wire);
+        }
+        java.util.List<String> tail = wire.subList(wire.size() - 2, wire.size());
+        assertEquals(java.util.Arrays.asList(
+                "a@" + (last + OutgoingChatPolicy.MIN_GAP_MS),
+                "b@" + (last + 2L * OutgoingChatPolicy.MIN_GAP_MS)), tail);
+        assertTrue(core.queue().isEmpty());
+    }
+
+    /** The same scenario with the flag off (Forge, Lunar): the cooldown, the gap and MANUAL-first order. */
+    @Test
+    public void flagOffIncBehindAHeldTypedLineWaitsAsToday() {
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        runtimeTick(0L, true, wire);
+        assertNull(core.interceptPlayerSend("a", ctx, 100L).decision.send);
+        for (long t = 150L; t <= 5000L; t += 50L) runtimeTick(t, true, wire);
+        // The 2 s cooldown lets the next press in at 2000; it queues behind the typed line, which goes
+        // first at the gap, and goes one gap later. Every press in between was refused.
+        assertEquals(java.util.Arrays.asList("/pc INC@0", "a@2500", "/pc INC@5000"), wire);
+    }
 }

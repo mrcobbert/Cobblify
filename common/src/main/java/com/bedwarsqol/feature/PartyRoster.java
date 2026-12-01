@@ -40,6 +40,9 @@ public final class PartyRoster {
     private List<HypixelPartyCodec.Member> members = Collections.emptyList();
     private long receivedAt;
     private boolean changing;
+    /** A request went out after the last {@link #markChanging()}; when, on the replies' clock. */
+    private boolean sentSinceChange;
+    private long sentSinceChangeAt;
 
     public PartyRoster(PartyNames names) {
         this.names = names;
@@ -52,12 +55,28 @@ public final class PartyRoster {
         inParty = reply.inParty;
         members = reply.members;
         receivedAt = now;
-        changing = false;
+        // Replies carry no request id: one that left Hypixel before the change line would read as
+        // the new party. Only a reply after a request sent after the line ends the change.
+        if (changing && sentSinceChange && now >= sentSinceChangeAt) {
+            changing = false;
+            sentSinceChange = false;
+        }
     }
 
-    /** A party membership chat line arrived: partymates are unknown until the next reply. */
+    /**
+     * A party membership chat line arrived: partymates are unknown until a good reply to a request
+     * sent after it (see {@link #onRequestSent}).
+     */
     public void markChanging() {
         changing = true;
+        sentSinceChange = false;
+    }
+
+    /** We sent a {@code party_info} request ({@code now} on the replies' clock). */
+    public void onRequestSent(long now) {
+        if (!changing) return;
+        sentSinceChange = true;
+        sentSinceChangeAt = now;
     }
 
     public boolean fresh(long now) {
@@ -91,7 +110,7 @@ public final class PartyRoster {
 
     /**
      * Partymates for the Party Join Alert, or {@code null} when the roster is not fresh or a party
-     * change line has arrived since the last reply. Self is recognised by UUID or by name.
+     * change line is not yet answered (see {@link #markChanging()}). Self is recognised by UUID or by name.
      */
     public Partymates partymates(String self, long now) {
         if (!fresh(now) || changing) return null;
@@ -117,6 +136,8 @@ public final class PartyRoster {
         members = Collections.emptyList();
         receivedAt = 0;
         changing = false;
+        sentSinceChange = false;
+        sentSinceChangeAt = 0;
     }
 
     private boolean isSelfUuid(HypixelPartyCodec.Member m) {

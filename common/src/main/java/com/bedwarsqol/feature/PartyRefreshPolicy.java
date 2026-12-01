@@ -14,13 +14,16 @@ package com.bedwarsqol.feature;
  *       end. Once hello has been seen, a request also goes out {@link #POLL_MS} after the last one.</li>
  *   <li>RATE_LIMITED, INTERNAL_SERVER_ERROR or an unknown id for our request: one retry after the
  *       cooldown, then wait for the next trigger or poll.</li>
- *   <li>DISABLED, NO_LONGER_SUPPORTED or INVALID_PACKET_VERSION for our request: no more requests
- *       until {@link #reset()}.</li>
+ *   <li>DISABLED, NO_LONGER_SUPPORTED or INVALID_PACKET_VERSION for two of our requests in a row: no
+ *       more requests until {@link #reset()}. A success or any non-terminal error in between starts
+ *       the count again; a single terminal error changes nothing else (no retry).</li>
  * </ul>
  *
  * <p>Error frames carry no request id and the cooldown is shared with every mod on the client, so an
  * error counts as ours only while our request is in flight: sent under {@link #COOLDOWN_MS} ago and
- * not yet answered. Any other error frame belongs to another mod and is ignored.
+ * not yet answered. Any other error frame belongs to another mod and is ignored. Even in flight it
+ * may be another mod's (one that asked for v1 just before us), which is why one terminal error is not
+ * enough.
  */
 public final class PartyRefreshPolicy {
 
@@ -35,6 +38,7 @@ public final class PartyRefreshPolicy {
     private long lastSentAt;
     private boolean awaitingReply; // our last request has not been answered yet
     private boolean lastWasRetry;  // our last request was itself the retry
+    private int terminalInARow;    // terminal errors for our requests since the last other outcome
 
     public void onHello() {
         helloSeen = true;
@@ -54,8 +58,11 @@ public final class PartyRefreshPolicy {
         if (reply == null) return;
         boolean ours = ownInFlight(now);
         awaitingReply = false;
+        boolean terminal = !reply.success && isTerminal(reply.errorId);
+        if (!terminal) terminalInARow = 0;
         if (reply.success || !ours) return;
-        if (isTerminal(reply.errorId)) {
+        if (terminal) {
+            if (++terminalInARow < 2) return;
             disabled = true;
             pending = false;
             retryPending = false;
@@ -95,6 +102,7 @@ public final class PartyRefreshPolicy {
         lastSentAt = 0;
         awaitingReply = false;
         lastWasRetry = false;
+        terminalInARow = 0;
     }
 
     private boolean ownInFlight(long now) {

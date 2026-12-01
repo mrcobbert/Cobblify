@@ -130,23 +130,95 @@ public class PartyRefreshPolicyTest {
         assertEquals(times(65_000), run(p, 60_050, 70_000));
     }
 
+    private static final int[] TERMINAL = {HypixelPartyCodec.ERROR_DISABLED,
+            HypixelPartyCodec.ERROR_NO_LONGER_SUPPORTED, HypixelPartyCodec.ERROR_INVALID_PACKET_VERSION};
+
     @Test
-    public void terminalErrorsForOurRequestDisableUntilReset() {
-        int[] terminal = {HypixelPartyCodec.ERROR_DISABLED, HypixelPartyCodec.ERROR_NO_LONGER_SUPPORTED,
-                HypixelPartyCodec.ERROR_INVALID_PACKET_VERSION};
-        for (int id : terminal) {
+    public void twoConsecutiveTerminalErrorsForOurRequestsDisableUntilReset() {
+        for (int id : TERMINAL) {
             PartyRefreshPolicy p = helloAndFirstSend();
             p.onReply(err(id), 4_999);                      // still in flight (sent under 5 s ago)
-            assertTrue(p.disabled());
+            assertFalse("id " + id + ": one terminal error", p.disabled());
+            assertEquals("id " + id, times(60_000), run(p, 50, 60_050)); // no retry: the poll asks again
+            p.onReply(err(id), 60_100);                     // the second, for our next request
+            assertTrue("id " + id, p.disabled());
             p.onLocation();
             p.onPartyChatSignal();
             p.onHello();
-            assertEquals("id " + id, times(), run(p, 50, 200_000));
+            assertEquals("id " + id, times(), run(p, 60_150, 200_000));
             p.reset();
             assertFalse(p.disabled());
             p.onHello();
             assertTrue(p.tick(200_000, true, false));
         }
+    }
+
+    /**
+     * Code review round 1, O3: another mod asks for {@code party_info} v1 just before us and Hypixel's
+     * NO_LONGER_SUPPORTED for it lands while ours is in flight. One such error must not stop us.
+     */
+    @Test
+    public void anotherModsV1ErrorWhileOursIsInFlightDoesNotDisable() {
+        PartyRefreshPolicy p = helloAndFirstSend();
+        p.onReply(err(HypixelPartyCodec.ERROR_NO_LONGER_SUPPORTED), 100); // theirs, read as ours
+        p.onReply(OK, 200);                                               // ours
+        assertFalse(p.disabled());
+        p.onLocation();
+        assertEquals(times(5_000), run(p, 50, 5_050));
+        // It happens again on the next trigger: still one error per request, never two in a row.
+        p.onReply(err(HypixelPartyCodec.ERROR_NO_LONGER_SUPPORTED), 5_100);
+        p.onReply(OK, 5_200);
+        assertFalse(p.disabled());
+        assertEquals(times(65_000), run(p, 5_050, 65_050));
+    }
+
+    @Test
+    public void aSuccessOrANonTerminalOutcomeBetweenTerminalErrorsResetsTheCount() {
+        HypixelPartyCodec.Reply[] between = {OK, err(HypixelPartyCodec.ERROR_RATE_LIMITED),
+                err(HypixelPartyCodec.ERROR_INTERNAL_SERVER_ERROR), err(7)};
+        for (HypixelPartyCodec.Reply mid : between) {
+            String why = mid.success ? "success" : "error " + mid.errorId;
+            PartyRefreshPolicy p = helloAndFirstSend();
+            p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 100);          // 1
+            p.onLocation();
+            assertTrue(why, p.tick(5_000, true, false));
+            p.onReply(mid, 5_100);                                          // resets
+            p.onLocation();
+            assertTrue(why, p.tick(10_000, true, false));
+            p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 10_100);       // 1 again
+            assertFalse(why, p.disabled());
+            p.onLocation();
+            assertTrue(why, p.tick(15_000, true, false));
+            p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 15_100);       // 2 in a row
+            assertTrue(why, p.disabled());
+        }
+        // A success from another mod (nothing of ours in flight) resets it too.
+        PartyRefreshPolicy p = helloAndFirstSend();
+        p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 100);
+        p.onReply(OK, 30_000);
+        assertTrue(p.tick(60_000, true, false));
+        p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 60_100);
+        assertFalse(p.disabled());
+    }
+
+    @Test
+    public void terminalErrorsNotOursNeitherCountNorReset() {
+        PartyRefreshPolicy p = helloAndFirstSend();
+        p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 100);              // ours: 1
+        p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 200);              // answered already: ignored
+        p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 30_000);           // nothing in flight: ignored
+        assertFalse(p.disabled());
+        assertTrue(p.tick(60_000, true, false));
+        p.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 60_100);           // ours: 2
+        assertTrue(p.disabled());
+
+        PartyRefreshPolicy q = helloAndFirstSend();
+        q.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 100);
+        q.reset();                                                          // a new connection
+        q.onHello();
+        assertTrue(q.tick(200_000, true, false));
+        q.onReply(err(HypixelPartyCodec.ERROR_DISABLED), 200_100);
+        assertFalse(q.disabled());
     }
 
     @Test

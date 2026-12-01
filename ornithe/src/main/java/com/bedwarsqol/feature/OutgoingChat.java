@@ -172,11 +172,15 @@ public final class OutgoingChat {
         syncConnection();
         String plain = EnumChatFormatting.getTextWithoutFormattingCodes(
                 event.message.getUnformattedText());
-        if (partyEpoch.observeChat(plain)) {
+        boolean ended = partyEpoch.observeChat(plain);
+        if (ended) {
             // Leave/kick/disband — finalize any Sweat tied to the prior party.
             core.onPartyEpochAdvanced();
         }
         core.observeChat(plain); // "You are now in the PARTY channel" and its siblings
+        // Hypixel keeps the PARTY channel after the party ends, so typed lines would land in all chat:
+        // pace them again, as a not-in-party roster does.
+        if (ended || PartyEpoch.isNotInPartyReply(plain)) core.observeRoster(false);
     }
 
     /**

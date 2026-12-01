@@ -575,9 +575,15 @@ public final class OutgoingChatCore {
 
         // Party chat (the INC key, a typed line in the PARTY channel) goes out now, like a slash
         // command; acknowledgeDelivered still moves the clocks, so automation waits after it.
-        if (unpacedPartyChat && (next.kind == OutgoingChatKind.INC
-                || next.kind == OutgoingChatKind.MANUAL && partyChannel)) {
-            return Decision.send(queue.pollNext(), true);
+        // A queued INC goes ahead of typed lines held for pacing (purgeStale has already checked
+        // it): it goes to /pc, so only it jumps, and the held lines keep their order and pacing.
+        if (unpacedPartyChat) {
+            if (queue.peekInc() != null) {
+                return Decision.send(queue.cancelKind(OutgoingChatKind.INC), true);
+            }
+            if (next.kind == OutgoingChatKind.MANUAL && partyChannel) {
+                return Decision.send(queue.pollNext(), true);
+            }
         }
 
         // A report already underway keeps its lines at the old ~0.5s cadence; everything else

@@ -178,10 +178,68 @@ public class PartyRosterTest {
         r.markChanging();
         assertNull(r.partymates("Me", 1));
         assertNotNull(r.overlayNames("Me", true, "LOBBY", 1));   // the overlay keeps the last roster
+        r.onRequestSent(2);
         r.onReply(HypixelPartyCodec.Reply.error(HypixelPartyCodec.ERROR_RATE_LIMITED), 2);
         assertNull(r.partymates("Me", 3));
         r.onReply(SOLO, 4);
         assertNotNull(r.partymates("Me", 5));
+    }
+
+    /**
+     * Code review round 1, O2: a reply that left Hypixel before the "joined" line (our earlier poll's,
+     * or another mod's) must not end the change. Only a good reply after a request sent after the
+     * line does, so until then the Party Join Alert keeps today's rule (null partymates).
+     */
+    @Test
+    public void aReplyWithNoRequestSentSinceTheChangeLineKeepsPartymatesHidden() {
+        PartyRoster r = new PartyRoster(names());
+        r.onRequestSent(0);
+        r.onReply(SOLO, 100);                         // fresh and solo
+        assertNotNull(r.partymates("Me", 200));
+
+        r.onRequestSent(900);                         // our 60 s poll, sent before the line
+        r.markChanging();                             // "You have joined Lead's party!"
+        r.onReply(SOLO, 1_000);                       // stale: computed before we joined
+        assertNull(r.partymates("Me", 1_100));
+        assertTrue(r.fresh(1_100));                   // still a reply: the overlay may show it
+
+        // With the stale solo roster our own 4-stack would be a false "Party Joined"; null is today's rule.
+        JoinBurst burst = new JoinBurst();
+        for (String n : new String[]{"Me", "Lead", "Moddy", "Bob"}) burst.add(n);
+        boolean alerted = false;
+        for (int tick = 0; tick < 10; tick++) {
+            if (burst.closedAsParty("Me", r.partymates("Me", 1_100 + tick))) alerted = true;
+        }
+        assertFalse("our own party alerted", alerted);
+
+        r.onRequestSent(5_900);                       // the post-signal request, after the cooldown
+        r.onReply(fullParty(), 6_000);
+        PartyRoster.Partymates p = r.partymates("Me", 6_100);
+        assertNotNull(p);
+        assertEquals(new HashSet<>(Arrays.asList("lead", "moddy", "bob")), p.keys);
+    }
+
+    /** A second change line after the send needs a newer send again; a send before any change is moot. */
+    @Test
+    public void onlyARequestSentAfterTheLatestChangeLineCounts() {
+        PartyRoster r = new PartyRoster(names());
+        r.onRequestSent(0);                           // nothing is changing yet: no effect
+        r.onReply(fullParty(), 100);
+        assertNotNull(r.partymates("Me", 150));
+
+        r.markChanging();
+        r.onRequestSent(200);
+        r.markChanging();                             // another line before the reply
+        r.onReply(fullParty(), 300);
+        assertNull(r.partymates("Me", 350));
+        r.onRequestSent(400);
+        r.onReply(fullParty(), 500);
+        assertNotNull(r.partymates("Me", 550));
+
+        r.markChanging();
+        r.reset();                                    // a new connection forgets the change
+        r.onReply(SOLO, 600);
+        assertNotNull(r.partymates("Me", 650));
     }
 
     @Test

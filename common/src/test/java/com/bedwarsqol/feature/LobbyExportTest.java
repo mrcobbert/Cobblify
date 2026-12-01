@@ -468,6 +468,45 @@ public class LobbyExportTest {
         assertTrue(stale.yourParty.isEmpty());
     }
 
+    /**
+     * Code review round 1, O5: the 7-arg overload (the one the runtime calls) asks the installed
+     * {@link LobbyExport.RosterSource}, passing the lobby's self, its on-Hypixel flag and the context.
+     */
+    @Test
+    public void sevenArgOverloadConsultsTheInstalledRosterSource() {
+        final List<String> asked = new ArrayList<String>();
+        LobbyExport.setRosterSource(new LobbyExport.RosterSource() {
+            public List<String> overlayNames(String self, boolean onHypixel, String context) {
+                asked.add(self + "|" + onHypixel + "|" + context);
+                return Arrays.asList("Lead", "Me");
+            }
+        });
+        try {
+            LobbyExport.EvalResult r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+            LobbyExport.Lobby lobby = new LobbyExport.Lobby();
+            lobby.self = "Me";
+            lobby.inHypixel = true;
+            RecordingSink sink = new RecordingSink();
+            LobbyExport.applySnapshot(lobby, r, Arrays.asList("StalePlPal"), tab("Alice", "Bob"), null, null, sink);
+            assertEquals(Collections.singletonList("Me|true|QUEUE"), asked);
+            assertEquals(Arrays.asList("Lead", "Me"), names(lobby.yourParty));
+            assertEquals(Arrays.asList("Alice", "Bob"), sink.names); // the queue tab still fetches
+
+            LobbyExport.setRosterSource(null);                       // back to the default: no roster
+            LobbyExport.resetEligibilityStateForTest();
+            r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+            LobbyExport.Lobby without = new LobbyExport.Lobby();
+            without.self = "Me";
+            without.inHypixel = true;
+            LobbyExport.applySnapshot(without, r, Collections.<String>emptyList(), tab("Alice", "Bob"),
+                    null, null, new RecordingSink());
+            assertEquals(Arrays.asList("Alice", "Bob"), names(without.yourParty));
+            assertEquals(1, asked.size());
+        } finally {
+            LobbyExport.setRosterSource(null);
+        }
+    }
+
     /** One fixture step: an evaluation and the inputs applied with it. */
     private static final class Step {
         final LobbyExport.EvalResult r;

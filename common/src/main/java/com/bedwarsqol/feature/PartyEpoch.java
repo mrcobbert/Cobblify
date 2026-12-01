@@ -76,10 +76,8 @@ public final class PartyEpoch {
             return false;
         }
 
-        // Rejected /pc. Hypixel has at least three wordings ("...not in a party.", "...not in a
-        // party right now.", "...not currently in a party."), so match the stable head + subject.
-        // Nothing changed — we only learned — so the epoch stands.
-        if (lower.startsWith("you are not") && lower.contains("in a party")) {
+        // Rejected /pc. Nothing changed — we only learned — so the epoch stands.
+        if (isNotInPartyLower(lower)) {
             inParty = false;
             return false;
         }
@@ -95,6 +93,26 @@ public final class PartyEpoch {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Whether a colour-stripped line is Hypixel's "you are not in a party" reply: exactly the lines
+     * {@link #observeChat} reads that way (it sets {@link #inParty()} false without a bump).
+     */
+    static boolean isNotInPartyReply(String plain) {
+        if (plain == null) return false;
+        String msg = plain.trim();
+        if (msg.isEmpty()) return false;
+        return isNotInPartyLower(stripLeadingBrackets(msg.toLowerCase(Locale.ROOT)));
+    }
+
+    /**
+     * Hypixel has at least three wordings ("...not in a party.", "...not in a party right now.",
+     * "...not currently in a party."), so match the stable head + subject. Lower-case, brackets
+     * stripped; a party chat line never starts this way.
+     */
+    private static boolean isNotInPartyLower(String lower) {
+        return lower.startsWith("you are not") && lower.contains("in a party");
     }
 
     /** {@code <name> joined the party.} / {@code <name> has joined the party!}, brackets already stripped. */

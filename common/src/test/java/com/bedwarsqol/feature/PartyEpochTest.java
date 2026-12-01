@@ -182,4 +182,37 @@ public class PartyEpochTest {
         assertFalse(epoch.inParty());
         assertEquals(1, epoch.current());
     }
+
+    /**
+     * Code review round 1, O1: the Ornithe runtime also leaves Hypixel's PARTY channel on this line,
+     * so the helper must match exactly the lines {@link PartyEpoch#observeChat} reads as "not in a party".
+     */
+    @Test
+    public void notInPartyReplyMatchesExactlyTheLinesThatClearInParty() {
+        String[] replies = {
+                "You are not in a party.",
+                "You are not in a party right now.",
+                "You are not currently in a party.",
+                "[7.19] You are not in a party.",
+                "  you are not in a party  ",
+        };
+        for (String line : replies) {
+            assertTrue(line, PartyEpoch.isNotInPartyReply(line));
+            PartyEpoch epoch = new PartyEpoch();
+            assertFalse(line, epoch.observeChat(line));
+            assertFalse(line, epoch.inParty());
+        }
+        String[] others = {
+                "Party > Steve: You are not in a party right now.",
+                "[83\u272b] [VIP] ixdine: you are not in a party",
+                "Steve: You are not in a party.",
+                "You left the party.",
+                "The party was disbanded because all invites expired and the party was empty.",
+                "",
+                null,
+        };
+        for (String line : others) {
+            assertFalse(String.valueOf(line), PartyEpoch.isNotInPartyReply(line));
+        }
+    }
 }
