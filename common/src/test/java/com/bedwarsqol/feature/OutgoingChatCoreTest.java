@@ -682,10 +682,13 @@ public class OutgoingChatCoreTest {
         assertFalse(core.submitInc("/pc INC", ctx, t + 1L, OutgoingChat_INC_COOLDOWN_MS));
         OutgoingChatCore.Decision d = core.tick(ctx, t + 1L, false, allOn);
         core.acknowledgeDelivered(d.send, t + 1L);
-        // The send clocks still move, so automation waits the full gap after the last INC.
+        // Party sends leave the gap clock alone (code review C2-I1): automation is paced from the last
+        // non-party send. There was none, so the gg goes on its next tick, paced as usual.
         core.submit(OutgoingChatKind.AUTOGG, "gg", ctx, t + 2L);
-        assertNull(core.tick(ctx, t + OutgoingChatPolicy.MIN_GAP_MS, false, allOn).send);
-        assertEquals("gg", core.tick(ctx, t + 1L + OutgoingChatPolicy.MIN_GAP_MS, false, allOn).send.text);
+        OutgoingChatCore.Decision gg = core.tick(ctx, t + 2L, false, allOn);
+        assertNotNull("gg waited on the INCs", gg.send);
+        assertEquals("gg", gg.send.text);
+        assertFalse(gg.bypassPacing);
     }
 
     /** Ornithe's value; the core only sees it as an argument. */
@@ -735,10 +738,11 @@ public class OutgoingChatCoreTest {
         assertTrue(b.decision.notices.isEmpty());
         core.acknowledgeDelivered(b.decision.send, 1050L);
         assertTrue(core.queue().isEmpty());
-        // Automation still waits gap + quiet after the typed line.
+        // A party line leaves the gap clock alone (code review C2-I1), but it is still the player
+        // typing: automation keeps its quiet window after it.
         core.submit(OutgoingChatKind.AUTOGG, "gg", ctx, 1060L);
-        assertNull(core.tick(ctx, 1050L + OutgoingChatPolicy.MIN_GAP_MS - 1L, false, allOn).send);
-        assertNotNull(core.tick(ctx, 1050L + OutgoingChatPolicy.MIN_GAP_MS, false, allOn).send);
+        assertNull(core.tick(ctx, 1050L + OutgoingChatPolicy.QUIET_AFTER_MANUAL_MS - 1L, false, allOn).send);
+        assertNotNull(core.tick(ctx, 1050L + OutgoingChatPolicy.QUIET_AFTER_MANUAL_MS, false, allOn).send);
     }
 
     @Test
@@ -888,17 +892,28 @@ public class OutgoingChatCoreTest {
         }
     }
 
+    /** A typed line sent as the runtime sends it (intercept, then dispatch), recorded on {@code wire}. */
+    private void typed(String text, long now, java.util.List<String> wire) {
+        OutgoingChatCore.InterceptResult r = core.interceptPlayerSend(text, ctx, now);
+        assertTrue(r.decision.notices.isEmpty());
+        if (r.decision.send == null) return;
+        wire.add(r.decision.send.text + "@" + now + (r.decision.bypassPacing ? "!" : ""));
+        core.acknowledgeDelivered(r.decision.send, now);
+    }
+
     /**
-     * The reviewer's scenario (team chat, not the PARTY channel): an INC, a typed line 0.1 s later,
-     * then the INC key pressed on every tick for 2.3 s. Every press goes out on its own tick, ahead of
-     * the held lines; the held lines keep their order and their pacing, counted from the last INC.
+     * The reviewer's scenario (team chat, not the PARTY channel): a typed line and an INC, a typed line
+     * 0.1 s later, then the INC key pressed on every tick for 2.3 s. Every press goes out on its own
+     * tick, ahead of the held lines; the held lines keep their order and their pacing, counted from the
+     * last typed line, since party sends leave the gap clock alone (code review C2-I1).
      */
     @Test
     public void unpacedIncPressesGoOutOnTheirTickWhileTypedLinesAreHeld() {
         core = unpaced();
         java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("go", 0L, wire);
         runtimeTick(0L, true, wire);
-        assertEquals(java.util.Arrays.asList("/pc INC@0!"), wire);
+        assertEquals(java.util.Arrays.asList("go@0", "/pc INC@0!"), wire);
         assertNull(core.interceptPlayerSend("a", ctx, 100L).decision.send);
         assertNull(core.interceptPlayerSend("b", ctx, 120L).decision.send);
         assertEquals(2, core.queue().heldManualCount());
@@ -916,15 +931,83 @@ public class OutgoingChatCoreTest {
         assertEquals(47, presses);
         assertEquals(2, core.queue().heldManualCount());
 
-        // The key is released: the held lines drain in typing order, paced from the last INC.
-        for (long t = last + 50L; t <= last + 2L * OutgoingChatPolicy.MIN_GAP_MS; t += 50L) {
+        // The key is released: the held lines drain in typing order, paced from "go", not the INCs.
+        for (long t = last + 50L; t <= 2L * OutgoingChatPolicy.MIN_GAP_MS; t += 50L) {
             runtimeTick(t, false, wire);
         }
         java.util.List<String> tail = wire.subList(wire.size() - 2, wire.size());
         assertEquals(java.util.Arrays.asList(
-                "a@" + (last + OutgoingChatPolicy.MIN_GAP_MS),
-                "b@" + (last + 2L * OutgoingChatPolicy.MIN_GAP_MS)), tail);
+                "a@" + OutgoingChatPolicy.MIN_GAP_MS,
+                "b@" + 2L * OutgoingChatPolicy.MIN_GAP_MS), tail);
         assertTrue(core.queue().isEmpty());
+    }
+
+    // ---- Code review round 2, I1: party sends leave all-chat pacing alone ------------------
+
+    private static int count(java.util.List<String> wire, String prefix) {
+        int n = 0;
+        for (String s : wire) if (s.startsWith(prefix)) n++;
+        return n;
+    }
+
+    /**
+     * The reviewer's round 2 scenario: K once a second for 15 s while a typed team-chat line is held.
+     * The line goes out when today's code would send it, 2.5 s after the last non-party send ("gl"),
+     * and is never timed out; every press still goes out on its own tick.
+     */
+    @Test
+    public void incPressedEverySecondForFifteenSecondsNeverHoldsBackATypedLine() {
+        core = unpaced();
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("gl", 0L, wire);
+        runtimeTick(0L, true, wire);
+        typed("rush mid", 100L, wire);
+        assertEquals(1, core.queue().heldManualCount());
+        for (long t = 150L; t <= 15_000L; t += 50L) {
+            boolean press = t % 1000L == 0L;
+            int before = wire.size();
+            runtimeTick(t, press, wire); // fails on any notice, a timeout included
+            if (press) assertEquals("/pc INC@" + t + "!", wire.get(before));
+        }
+        assertTrue(wire.contains("rush mid@" + OutgoingChatPolicy.MIN_GAP_MS));
+        assertEquals(1, count(wire, "rush mid@"));
+        assertEquals(16, count(wire, "/pc INC@"));
+        assertTrue(core.queue().isEmpty());
+
+        // Without "gl" there is no non-party send to wait on: the line is not held at all.
+        core = unpaced();
+        wire.clear();
+        runtimeTick(0L, true, wire);
+        typed("rush mid", 100L, wire);
+        assertEquals(java.util.Arrays.asList("/pc INC@0!", "rush mid@100"), wire);
+    }
+
+    /** A short burst of three presses 1 s apart does not delay the held line (it used to go at 5.5 s). */
+    @Test
+    public void threeIncPressesOneSecondApartDoNotDelayAHeldLine() {
+        core = unpaced();
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("gl", 0L, wire);
+        typed("rush mid", 100L, wire);
+        for (long t = 150L; t <= 6_000L; t += 50L) {
+            runtimeTick(t, t == 1000L || t == 2000L || t == 3000L, wire);
+        }
+        assertEquals(java.util.Arrays.asList(
+                "gl@0", "/pc INC@1000!", "/pc INC@2000!", "rush mid@2500", "/pc INC@3000!"), wire);
+    }
+
+    /** Flag off (Forge, Lunar): the same 15 s of presses is paced exactly as before. */
+    @Test
+    public void flagOffIncPressedEverySecondIsPacedAsToday() {
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("gl", 0L, wire);
+        runtimeTick(0L, true, wire);
+        typed("rush mid", 100L, wire);
+        for (long t = 150L; t <= 15_000L; t += 50L) runtimeTick(t, t % 1000L == 0L, wire);
+        assertEquals(java.util.Arrays.asList(
+                "gl@0", "rush mid@2500", "/pc INC@5000", "/pc INC@7500", "/pc INC@10000",
+                "/pc INC@12500", "/pc INC@15000"), wire);
+        assertEquals(15_000L, core.lastSendMs());
     }
 
     /** The same scenario with the flag off (Forge, Lunar): the cooldown, the gap and MANUAL-first order. */

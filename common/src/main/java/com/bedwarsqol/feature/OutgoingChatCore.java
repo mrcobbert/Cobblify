@@ -163,8 +163,10 @@ public final class OutgoingChatCore {
 
     /**
      * Hypixel does not rate-limit party chat, so with this on the INC key and lines typed in the
-     * PARTY channel skip Cobblify's pacing (they still move the send clocks, so automation waits
-     * after them). Off by default: Forge and Lunar keep the 2 s INC cooldown and the 2.5 s gap.
+     * PARTY channel skip Cobblify's pacing. They also leave the gap clock ({@link #lastSendMs})
+     * alone, so typed all-chat lines and automation keep the timing they had without them (code
+     * review C2-I1). A typed party line still opens the quiet window after player chat. Off by
+     * default: Forge and Lunar keep the 2 s INC cooldown and the 2.5 s gap.
      */
     public void setUnpacedPartyChat(boolean on) { unpacedPartyChat = on; }
     public boolean isUnpacedPartyChat() { return unpacedPartyChat; }
@@ -574,9 +576,9 @@ public final class OutgoingChatCore {
         }
 
         // Party chat (the INC key, a typed line in the PARTY channel) goes out now, like a slash
-        // command; acknowledgeDelivered still moves the clocks, so automation waits after it.
-        // A queued INC goes ahead of typed lines held for pacing (purgeStale has already checked
-        // it): it goes to /pc, so only it jumps, and the held lines keep their order and pacing.
+        // command, and acknowledgeDelivered leaves the gap clock alone for it. A queued INC goes
+        // ahead of typed lines held for pacing (purgeStale has already checked it): it goes to /pc,
+        // so only it jumps, and the held lines keep their order and their pacing.
         if (unpacedPartyChat) {
             if (queue.peekInc() != null) {
                 return Decision.send(queue.cancelKind(OutgoingChatKind.INC), true);
@@ -644,10 +646,14 @@ public final class OutgoingChatCore {
         return null;
     }
 
-    /** Record that {@code request} was actually sent on the wire. */
+    /**
+     * Record that {@code request} was actually sent on the wire. An unpaced party send does not move
+     * the gap clock; a typed one still moves {@link #lastManualMs}, the player-typed clock that keeps
+     * optional automation from talking over the player.
+     */
     public void acknowledgeDelivered(OutgoingChatRequest request, long nowMs) {
         if (request == null) return;
-        lastSendMs = nowMs;
+        if (!isUnpacedPartySend(request)) lastSendMs = nowMs;
         if (request.kind == OutgoingChatKind.MANUAL) {
             lastManualMs = nowMs;
         }
@@ -663,6 +669,17 @@ public final class OutgoingChatCore {
             incInFlight = false;
             lastIncDeliveredMs = nowMs;
         }
+    }
+
+    /**
+     * A send that went out unpaced as party chat: an INC, or a plain typed line while the channel is
+     * PARTY (as {@link #tick} and {@link #interceptPlayerSend} decided it, on the same client-thread
+     * call). Slash commands and SweatReport lines are not. Always false with the flag off.
+     */
+    private boolean isUnpacedPartySend(OutgoingChatRequest request) {
+        if (!unpacedPartyChat) return false;
+        if (request.kind == OutgoingChatKind.INC) return true;
+        return request.kind == OutgoingChatKind.MANUAL && partyChannel && !isSlashCommand(request.text);
     }
 
     private void applyCancel(OutgoingChatRequest dropped, SweatCancelReason reason) {

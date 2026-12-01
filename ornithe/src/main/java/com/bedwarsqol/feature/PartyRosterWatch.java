@@ -110,6 +110,19 @@ public final class PartyRosterWatch {
         return System.nanoTime() / 1_000_000L;
     }
 
+    /**
+     * Client thread: read our session and the tab list into {@link PartyNames} now, outside the
+     * {@link #SCAN_INTERVAL} scan. {@link PartyJoinAlert} calls it right before it reads the partymates
+     * of a burst that is closing, so a partymate whose tab entry arrived with the join lines is named.
+     */
+    public static void refreshTabNames() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null) return;
+        refreshSelf(mc);
+        NetHandlerPlayClient net = mc.getNetHandler();
+        if (net != null) NAMES.rememberTab(tabNames(net));
+    }
+
     // ----- events -----
 
     /** Netty thread: reset for the new connection (on the client thread), then tap the pipeline. */
@@ -243,8 +256,12 @@ public final class PartyRosterWatch {
     private static void lookup(UUID uuid) {
         try {
             String name = MojangNameResolver.nameOf(uuid);
-            NAMES.onLookupResult(uuid, name, now());
-            if (name == null) DiagLog.log("party: lookup failed kind=no-profile");
+            if (name == null) {
+                NAMES.onNoSuchProfile(uuid, now()); // 204/404: cached as absent, no backoff
+                DiagLog.log("party: lookup kind=no-profile");
+            } else {
+                NAMES.onLookupResult(uuid, name, now());
+            }
         } catch (PlaybackGate.PlaybackMutedException muted) {
             NAMES.onLookupRefused(uuid);
         } catch (Exception e) {

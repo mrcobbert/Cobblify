@@ -139,6 +139,64 @@ public class PartyNamesTest {
         assertTrue(n.shouldLookup(BOB, 2));
     }
 
+    /** Code review C2-O2: "no such profile" (204/404) is an answer, cached as absent for 6 h, not a failure. */
+    @Test
+    public void noSuchProfileIsCachedAsAbsentForSixHoursWithoutBackoff() {
+        PartyNames n = new PartyNames();
+        long sixHours = 6L * 60 * 60 * 1000;
+        assertTrue(n.shouldLookup(BOB, 0));
+        n.onNoSuchProfile(BOB, 0);
+        assertNull(n.name(BOB, 1));
+        // Not retried at 1, 2, 4, 8 or 15 min as a failure would be: the miss stands for 6 h.
+        for (long t : new long[] {60_000, 120_000, 240_000, 480_000, 900_000, 1_800_000, sixHours - 1}) {
+            assertFalse("retried at " + t, n.shouldLookup(BOB, t));
+        }
+        assertTrue(n.shouldLookup(BOB, sixHours));
+        // Once the miss has expired, a failure starts the backoff from its first step: none was armed.
+        n.onLookupResult(BOB, null, sixHours);
+        assertFalse(n.shouldLookup(BOB, sixHours + 59_999));
+        assertTrue(n.shouldLookup(BOB, sixHours + 60_000));
+    }
+
+    @Test
+    public void noSuchProfileClearsAnEarlierFailuresBackoff() {
+        PartyNames n = new PartyNames();
+        lookedUp(n, BOB, null, 0);                                // IOException: backoff 60 s
+        lookedUp(n, BOB, null, 60_000);                           // again: 120 s
+        assertTrue(n.shouldLookup(BOB, 180_000));
+        n.onNoSuchProfile(BOB, 180_000);
+        long expired = 180_000 + 6L * 60 * 60 * 1000;
+        assertTrue(n.shouldLookup(BOB, expired));
+        n.onLookupResult(BOB, null, expired);                     // a failure after it: first step again
+        assertTrue(n.shouldLookup(BOB, expired + 60_000));
+    }
+
+    @Test
+    public void aMissedProfileIsStillNamedByTheTabOrSelf() {
+        PartyNames n = new PartyNames();
+        assertTrue(n.shouldLookup(BOB, 0));
+        n.onNoSuchProfile(BOB, 0);
+        n.rememberTab(tab(BOB, "Bob"));
+        assertEquals("Bob", n.name(BOB, 1));
+        assertTrue(n.shouldLookup(SELF, 1));
+        n.onNoSuchProfile(SELF, 1);
+        n.setSelf(SELF, "Me");
+        assertEquals("Me", n.name(SELF, 2));
+    }
+
+    @Test
+    public void failuresAndRefusalsAreUnchangedByTheMissCache() {
+        PartyNames n = new PartyNames();
+        lookedUp(n, BOB, null, 0);                                // a failure still backs off
+        assertFalse(n.shouldLookup(BOB, 59_999));
+        assertTrue(n.shouldLookup(BOB, 60_000));
+        n.onLookupRefused(BOB);                                   // a muted refusal still does not
+        assertTrue(n.shouldLookup(BOB, 60_001));
+        n.onNoSuchProfile(BOB, 60_001);
+        n.resetConnection();                                      // the miss cache outlives a connection
+        assertFalse(n.shouldLookup(BOB, 60_002));
+    }
+
     @Test
     public void resultsFromAnotherThreadAreSeen() throws Exception {
         final PartyNames n = new PartyNames();

@@ -70,6 +70,31 @@ public class JoinBurstTest {
         assertFalse(b.closedAsParty(SELF, null));
     }
 
+    /** Code review C2-O4: the alert refreshes tab names only on the tick a burst is about to be judged. */
+    @Test
+    public void closesOnNextTickIsTrueOnlyRightBeforeTheJudgingTick() {
+        JoinBurst b = new JoinBurst();
+        assertFalse("nothing open", b.closesOnNextTick());
+        b.add("Aa1");
+        b.add("Bb2");
+        b.add("Cc3");
+        for (int i = 0; i < 3; i++) {
+            assertFalse("quiet tick " + i, b.closesOnNextTick());
+            assertFalse(b.closedAsParty(SELF, null));
+        }
+        assertTrue(b.closesOnNextTick());
+        assertTrue(b.closedAsParty(SELF, null));
+        assertFalse("already judged", b.closesOnNextTick());
+        assertFalse(b.closedAsParty(SELF, null));
+
+        b.add("Dd4");
+        for (int i = 0; i < 3; i++) b.closedAsParty(SELF, null);
+        b.add("Ee5");                                          // extended: closing moves on
+        assertFalse(b.closesOnNextTick());
+        b.reset();
+        assertFalse("reset", b.closesOnNextTick());
+    }
+
     @Test
     public void namesWithinThreeTicksMergeAndAGapSplits() {
         JoinBurst b = new JoinBurst();

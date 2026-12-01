@@ -47,6 +47,14 @@ public final class JoinBurst {
         return false;
     }
 
+    /**
+     * True when the next {@link #closedAsParty} call judges a burst, so a caller can bring the
+     * partymates up to date right before that call only.
+     */
+    public boolean closesOnNextTick() {
+        return !names.isEmpty() && sinceTicks >= BURST_TICKS;
+    }
+
     public void reset() {
         names.clear();
         sinceTicks = BURST_TICKS + 1;

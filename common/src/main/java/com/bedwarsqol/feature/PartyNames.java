@@ -12,8 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * and runs the lookups (off the client thread); this class only decides.
  *
  * <p>A lookup is started only when {@link #shouldLookup} says so, which also claims it: the caller
- * must then start exactly one lookup and report it through {@link #onLookupResult} or
- * {@link #onLookupRefused}. Limits: one lookup in flight per UUID; after a failure none for that UUID
+ * must then start exactly one lookup and report it through {@link #onLookupResult},
+ * {@link #onNoSuchProfile} or {@link #onLookupRefused}. A name, or the answer that no such profile
+ * exists, is cached for {@link #CACHE_MS}. Limits: one lookup in flight per UUID; after a failure none for that UUID
  * for {@link #BACKOFF_FIRST_MS}, doubling per further failure up to {@link #BACKOFF_MAX_MS}; and at
  * most {@link #MAX_LOOKUPS_PER_WINDOW} started in any rolling {@link #WINDOW_MS}.
  *
@@ -28,6 +29,7 @@ public final class PartyNames {
     public static final long WINDOW_MS = 60_000L;
     public static final int MAX_LOOKUPS_PER_WINDOW = 10;
 
+    /** A lookup answer; {@code name} is null for "no such profile". */
     private static final class Cached {
         final String name;
         final long at;
@@ -96,6 +98,8 @@ public final class PartyNames {
      */
     public boolean shouldLookup(UUID uuid, long now) {
         if (uuid == null || name(uuid, now) != null || inFlight.contains(uuid)) return false;
+        Cached c = cache.get(uuid);
+        if (c != null && now - c.at < CACHE_MS) return false; // a cached "no such profile"
         Backoff b = backoff.get(uuid);
         if (b != null && now < b.until) return false;
         synchronized (started) {
@@ -118,6 +122,18 @@ public final class PartyNames {
             int failures = prev == null ? 1 : prev.failures + 1;
             backoff.put(uuid, new Backoff(failures, now + backoffFor(failures)));
         }
+        inFlight.remove(uuid);
+    }
+
+    /**
+     * A finished lookup that found no such profile (HTTP 204 or 404): an answer, not a failure. It is
+     * cached as absent for {@link #CACHE_MS}, so no lookup runs for it until then, and no backoff is
+     * armed (an earlier failure's is cleared). The tab list or our session can still name it.
+     */
+    public void onNoSuchProfile(UUID uuid, long now) {
+        if (uuid == null) return;
+        cache.put(uuid, new Cached(null, now));
+        backoff.remove(uuid);
         inFlight.remove(uuid);
     }
 

@@ -112,6 +112,9 @@ public final class PartyJoinAlert {
         // party (see JoinBurst; no fresh roster = the old rule). partiesInLobby is a net count: a joining
         // party adds one, a leaving party removes one (floored at 0).
         String self = selfName();
+        // A burst closes 4 quiet ticks after its last line, and the roster watch reads the tab only every
+        // 10 ticks: read it now, on the closing tick only, so the partymates are as fresh as the tab.
+        if (joins.closesOnNextTick() || leaves.closesOnNextTick()) PartyRosterWatch.refreshTabNames();
         PartyRoster.Partymates partymates = PartyRosterWatch.roster().partymates(self, PartyRosterWatch.now());
         if (joins.closedAsParty(self, partymates)) announce("Party Joined", ++partiesInLobby);
         if (leaves.closedAsParty(self, partymates)) {
