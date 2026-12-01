@@ -145,6 +145,14 @@ public final class OutgoingChat {
         }
     }
 
+    /**
+     * A fresh Hypixel Mod API party roster (client thread, from {@link PartyRosterWatch}): in a party
+     * restores {@code /pc}; not in a party changes nothing, see {@link PartyEpoch#observeRoster}.
+     */
+    public void onRoster(boolean inParty) {
+        partyEpoch.observeRoster(inParty);
+    }
+
     private void flush(long nowMs) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null) return;

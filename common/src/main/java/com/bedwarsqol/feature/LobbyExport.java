@@ -390,11 +390,53 @@ public final class LobbyExport {
     }
 
     /**
+     * The player's party as the platform knows it from Hypixel's Mod API ({@code hypixel:party_info}),
+     * read on the client thread while a snapshot is built. Returning {@code null} (no fresh roster, off
+     * Hypixel, MENU, no self) keeps today's sources for {@code yourParty}.
+     */
+    public interface RosterSource {
+        List<String> overlayNames(String self, boolean onHypixel, String context);
+    }
+
+    /** The default source: no roster, so {@code yourParty} always comes from the queue tab and {@code /pl}. */
+    private static final RosterSource NO_ROSTER = new RosterSource() {
+        public List<String> overlayNames(String self, boolean onHypixel, String context) {
+            return null;
+        }
+    };
+
+    private static volatile RosterSource rosterSource = NO_ROSTER;
+
+    /** Install the platform's roster source ({@code null} restores the default, which has none). */
+    public static void setRosterSource(RosterSource source) {
+        rosterSource = source != null ? source : NO_ROSTER;
+    }
+
+    /**
+     * Fill party / roster / teams from already-filtered rows, with {@code yourParty} from the installed
+     * {@link RosterSource} when it has a roster. See the overload below.
+     */
+    public static void applySnapshot(Lobby lobby, EvalResult r,
+                                     List<String> chatParty, List<TabRow> tab,
+                                     List<String> extraPlayers,
+                                     PlayerFactory factory, FetchSink sink) {
+        if (lobby == null || r == null) return;
+        List<String> modApiParty = rosterSource.overlayNames(lobby.self, lobby.inHypixel, r.context);
+        applySnapshot(modApiParty, lobby, r, chatParty, tab, extraPlayers, factory, sink);
+    }
+
+    /**
      * Fill party / roster / teams from already-filtered rows. Never fetches unless
      * {@link EvalResult#autoFetch} is true. Queue tab names populate {@code yourParty} even when
      * ineligible (Hypixel's queue tab <i>is</i> the party); they still do not fetch.
+     *
+     * <p>{@code modApiParty} is the Mod API roster's names, or {@code null} when there is none. When it is
+     * set, {@code yourParty} is exactly those names (null entries skipped): the queue tab, the {@code /pl}
+     * list and the GAME fallback are not added. The queue tab is still read as without it, so it makes the
+     * same stats fetches and still keeps (and clears) the retained queue party, which then shows in a game
+     * once the roster has gone stale. When it is {@code null} this is the code as it was before the roster.
      */
-    public static void applySnapshot(Lobby lobby, EvalResult r,
+    public static void applySnapshot(List<String> modApiParty, Lobby lobby, EvalResult r,
                                      List<String> chatParty, List<TabRow> tab,
                                      List<String> extraPlayers,
                                      PlayerFactory factory, FetchSink sink) {
@@ -409,23 +451,30 @@ public final class LobbyExport {
         lobby.players.clear();
         lobby.teams.clear();
 
+        boolean useRoster = modApiParty != null;
+        // With a roster the queue tab only feeds the fetches and the retained queue party (by name, no
+        // rows built); yourParty is the roster's names. Without one, the tab and /pl fill it as always.
+        List<String> queueTabNames = useRoster ? new ArrayList<String>() : null;
         boolean usedQueueTab = false;
         if (r.readQueuePartyFromTab && tab != null) {
             for (int i = 0; i < tab.size(); i++) {
                 TabRow row = tab.get(i);
                 if (row == null || row.name == null) continue;
                 if (r.autoFetch && sink != null) sink.fetch(row);
-                lobby.yourParty.add(make.player(row.name));
+                if (useRoster) queueTabNames.add(row.name);
+                else lobby.yourParty.add(make.player(row.name));
                 usedQueueTab = true;
             }
         }
-        if (!usedQueueTab && chatParty != null) {
+        if (!useRoster && !usedQueueTab && chatParty != null) {
             for (int i = 0; i < chatParty.size(); i++) {
                 String name = chatParty.get(i);
                 if (name != null) lobby.yourParty.add(make.player(name));
             }
         }
-        if (usedQueueTab) {
+        if (usedQueueTab && useRoster) {
+            retainedQueueParty = Collections.unmodifiableList(queueTabNames);
+        } else if (usedQueueTab) {
             List<String> names = new ArrayList<String>(lobby.yourParty.size());
             for (int i = 0; i < lobby.yourParty.size(); i++) {
                 names.add(lobby.yourParty.get(i).name);
@@ -433,10 +482,16 @@ public final class LobbyExport {
             retainedQueueParty = Collections.unmodifiableList(names);
         } else if ("MENU".equals(r.context) || (r.eligible && "LOBBY".equals(r.context))) {
             retainedQueueParty = Collections.emptyList();
-        } else if (lobby.yourParty.isEmpty() && !retainedQueueParty.isEmpty()
+        } else if (!useRoster && lobby.yourParty.isEmpty() && !retainedQueueParty.isEmpty()
                 && ("GAME".equals(r.context) || !r.eligible)) {
             for (int i = 0; i < retainedQueueParty.size(); i++) {
                 String name = retainedQueueParty.get(i);
+                if (name != null) lobby.yourParty.add(make.player(name));
+            }
+        }
+        if (useRoster) {
+            for (int i = 0; i < modApiParty.size(); i++) {
+                String name = modApiParty.get(i);
                 if (name != null) lobby.yourParty.add(make.player(name));
             }
         }

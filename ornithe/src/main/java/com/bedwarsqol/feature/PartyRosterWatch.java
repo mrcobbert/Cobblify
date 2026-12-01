@@ -51,6 +51,9 @@ import java.util.regex.Pattern;
  *   <li>Members no source can name are looked up by UUID on one daemon thread through
  *       {@link MojangNameResolver#nameOf} (under a playback permit), only when {@link PartyNames#shouldLookup}
  *       says so; results only fill PartyNames' concurrent maps, nothing calls back.</li>
+ *   <li>Consumers: it is the overlay's {@link LobbyExport.RosterSource}, {@link PartyJoinAlert} reads
+ *       {@link #roster()}'s partymates, and each good reply tells {@link OutgoingChat#onRoster} (which can only
+ *       restore {@code /pc}).</li>
  * </ul>
  *
  * <p>{@link DiagLog} gets counts, ids and kinds only, never a name or a UUID.
@@ -82,6 +85,18 @@ public final class PartyRosterWatch {
     private static boolean replyArrived;
     private static int scanTicks;
     private static final Set<UUID> FETCHED = new HashSet<UUID>();
+
+    /**
+     * Registration (once, from {@code BedwarsQol}): the overlay's "Your Party" reads this roster. The source runs
+     * where {@code LobbySnapshot.capture} does, on the client tick, like every other roster read.
+     */
+    public PartyRosterWatch() {
+        LobbyExport.setRosterSource(new LobbyExport.RosterSource() {
+            public List<String> overlayNames(String self, boolean onHypixel, String context) {
+                return ROSTER.overlayNames(self, onHypixel, context, now());
+            }
+        });
+    }
 
     // ----- read access (client thread) -----
 
@@ -179,6 +194,7 @@ public final class PartyRosterWatch {
             ROSTER.onReply(reply, now);
             replyArrived = true;
             if (reply.success) {
+                OutgoingChat.get().onRoster(reply.inParty); // can restore /pc, never blocks it
                 DiagLog.log("party: reply inParty=" + reply.inParty + " n=" + reply.members.size());
             } else {
                 DiagLog.log("party: error id=" + reply.errorId + (POLICY.disabled() ? " (disabled)" : ""));

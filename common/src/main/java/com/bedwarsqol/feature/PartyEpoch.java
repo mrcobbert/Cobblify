@@ -35,6 +35,15 @@ public final class PartyEpoch {
     }
 
     /**
+     * A fresh Mod API party roster ({@code hypixel:party_info}). In a party restores {@link #inParty()};
+     * not in a party changes nothing (no block, no bump): chat stays the only authority for "not in a
+     * party", because a false block silently loses a report.
+     */
+    public void observeRoster(boolean inParty) {
+        if (inParty) this.inParty = true;
+    }
+
+    /**
      * Inspect a colour-stripped Hypixel chat line. Returns true and bumps only for conservative
      * membership-ending signals.
      */

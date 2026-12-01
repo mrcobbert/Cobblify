@@ -155,4 +155,31 @@ public class PartyEpochTest {
             assertFalse("restored by spoof: " + spoof, epoch.inParty());
         }
     }
+
+    /** A6: a fresh roster saying we are in a party restores {@code /pc} after "not in a party". */
+    @Test
+    public void rosterInPartyRestoresAfterNotInAParty() {
+        PartyEpoch epoch = new PartyEpoch();
+        assertFalse(epoch.observeChat("You are not currently in a party."));
+        assertFalse(epoch.inParty());
+        epoch.observeRoster(true);
+        assertTrue(epoch.inParty());
+        assertEquals(0, epoch.current()); // restoring never bumps
+    }
+
+    /** A6: a roster saying not in a party neither blocks {@code /pc} nor bumps the epoch. */
+    @Test
+    public void rosterNotInPartyChangesNothing() {
+        PartyEpoch epoch = new PartyEpoch();
+        epoch.observeRoster(false);
+        assertTrue(epoch.inParty());
+        assertEquals(0, epoch.current());
+
+        assertTrue(epoch.observeChat("You left the party."));
+        assertFalse(epoch.inParty());
+        assertEquals(1, epoch.current());
+        epoch.observeRoster(false);
+        assertFalse(epoch.inParty());
+        assertEquals(1, epoch.current());
+    }
 }
