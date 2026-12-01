@@ -143,6 +143,7 @@ public class BedwarsQol implements ClientModInitializer {
         OutgoingChat outgoing = OutgoingChat.get();
         ModEvents.CLIENT_TICK.register(mc -> outgoing.onClientTick());
         ModEvents.WORLD_LOAD.register(world -> outgoing.onWorldLoad());
+        ModEvents.SERVER_CONNECT.register(outgoing::onServerConnect);
         ModEvents.CHAT.register(outgoing::onChat);
         SweatReport sweatReport = new SweatReport();
         ModEvents.WORLD_LOAD.register(world -> sweatReport.onWorldLoad());

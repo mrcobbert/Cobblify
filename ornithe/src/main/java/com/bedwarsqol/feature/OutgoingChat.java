@@ -10,6 +10,8 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 import com.bedwarsqol.ornithe.ChatReceivedEvent;
+import com.bedwarsqol.ornithe.ServerConnectEvent;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Shared outgoing-chat gatekeeper for typed chat, IncSender, SweatReport, and AutoGG.
@@ -19,9 +21,14 @@ import com.bedwarsqol.ornithe.ChatReceivedEvent;
  * the player submits normal chat / INC. Held manual text is never silently dropped. Slash commands
  * bypass pacing but still update send clocks. Party epoch only invalidates party-targeted sends.
  * Off Hypixel nothing is intercepted: typed chat goes straight through vanilla.
+ *
+ * <p>Ornithe only: party chat is unpaced ({@link OutgoingChatCore#setUnpacedPartyChat}). The INC key
+ * goes out on the next flush with no cooldown, and typed lines skip the gap while Hypixel's channel
+ * is PARTY. Normal chat and automation keep the pacing.
  */
 public final class OutgoingChat {
 
+    /** Forge/Lunar parity; unused here while the core's unpaced party chat is on. */
     public static final long INC_COOLDOWN_MS = 2000L;
 
     private static final OutgoingChat INSTANCE = new OutgoingChat();
@@ -33,6 +40,9 @@ public final class OutgoingChat {
     private final OutgoingChatCore core = new OutgoingChatCore();
     private final PartyEpoch partyEpoch = new PartyEpoch();
     private boolean passthrough;
+    /** Bumped per login on the netty thread; the client thread resets the channel when it moves. */
+    private final AtomicInteger connections = new AtomicInteger();
+    private int connectionSeen;
 
     private final OutgoingChatCore.FeatureGate features = new OutgoingChatCore.FeatureGate() {
         public boolean enabled(OutgoingChatKind kind) {
@@ -40,7 +50,9 @@ public final class OutgoingChat {
         }
     };
 
-    private OutgoingChat() {}
+    private OutgoingChat() {
+        core.setUnpacedPartyChat(true);
+    }
 
     public boolean isPassthrough() {
         return passthrough;
@@ -85,6 +97,7 @@ public final class OutgoingChat {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null) return false;
 
+        syncConnection();
         long now = System.currentTimeMillis();
         OutgoingChatCore.InterceptResult result =
                 core.interceptPlayerSend(message, liveContext(), now);
@@ -135,27 +148,52 @@ public final class OutgoingChat {
         partyEpoch.bump();
     }
 
+    /**
+     * A new server connection (login finished, netty thread). Hypixel's chat channel is unknown
+     * until it names one, so typed chat is paced again. Not on world load: that also fires on every
+     * server switch inside one Hypixel connection, and Hypixel keeps the channel across those.
+     * Only counted here; {@link #syncConnection} applies it on the client thread, before the new
+     * connection's first chat line or send touches the channel.
+     */
+    public void onServerConnect(ServerConnectEvent event) {
+        connections.incrementAndGet();
+    }
+
+    /** Client thread: reset the channel once per new connection. Idempotent. */
+    private void syncConnection() {
+        int now = connections.get();
+        if (now == connectionSeen) return;
+        connectionSeen = now;
+        core.resetChannel();
+    }
+
     public void onChat(ChatReceivedEvent event) {
         if (event == null || event.message == null) return;
+        syncConnection();
         String plain = EnumChatFormatting.getTextWithoutFormattingCodes(
                 event.message.getUnformattedText());
         if (partyEpoch.observeChat(plain)) {
             // Leave/kick/disband — finalize any Sweat tied to the prior party.
             core.onPartyEpochAdvanced();
         }
+        core.observeChat(plain); // "You are now in the PARTY channel" and its siblings
     }
 
     /**
      * A fresh Hypixel Mod API party roster (client thread, from {@link PartyRosterWatch}): in a party
-     * restores {@code /pc}; not in a party changes nothing, see {@link PartyEpoch#observeRoster}.
+     * restores {@code /pc}; not in a party changes nothing there, see {@link PartyEpoch#observeRoster}.
+     * Not in a party does take typed chat out of the PARTY channel's unpaced path. Both idempotent.
      */
     public void onRoster(boolean inParty) {
+        syncConnection();
         partyEpoch.observeRoster(inParty);
+        core.observeRoster(inParty);
     }
 
     private void flush(long nowMs) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null) return;
+        syncConnection();
         boolean chatOpen = mc.currentScreen instanceof GuiChat;
         // Drain until idle or waiting on pacing — at most a few steps (send + notices).
         for (int i = 0; i < 4; i++) {
