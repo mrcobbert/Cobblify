@@ -66,6 +66,16 @@ public class ClientCompletionTest {
     }
 
     @Test
+    public void aSpaceThatIsNotU0020AfterTheNameStaysLocalToo() {
+        for (String s : new String[]{"/cp\u00a0rush mid, Ste", "/CG\u00a0x", "/cp\u3000hi", "/cp\u2002hi",
+                "\u00a0/cp hi", "/cobblify\u00a0statstoken s3cret"}) {
+            assertTrue(s, ClientCommands.staysLocal(s, OURS));
+        }
+        assertFalse(ClientCommands.staysLocal("/\u00a0cp hi", OURS));
+        assertFalse(ClientCommands.staysLocal("/pl\u00a0Ste", OURS));
+    }
+
+    @Test
     public void everythingElseStillGoesToTheServer() {
         for (String s : new String[]{"/cp", "/c", "/CG", "/cpx hi", "/pl Ste", "/p invite Ste", "/ cp hi",
                 "cp hi", "hello /cp hi", "Ste", "", "/"}) {

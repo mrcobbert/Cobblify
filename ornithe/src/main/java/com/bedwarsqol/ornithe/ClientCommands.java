@@ -39,15 +39,39 @@ public final class ClientCommands {
 
     /** The registered command named by {@code message} ({@code /name args...}), or null. */
     static ICommand find(String message) {
-        if (message == null) return null;
-        String trimmed = message.trim();
-        if (!trimmed.startsWith("/")) return null;
-        return HANDLER.getCommands().get(name(trimmed).toLowerCase(Locale.ROOT));
+        String line = message == null ? null : commandLine(message.trim());
+        if (line == null) return null;
+        return HANDLER.getCommands().get(name(line).toLowerCase(Locale.ROOT));
     }
 
-    /** The command name of a trimmed {@code /name args...} line, as typed. */
-    private static String name(String trimmed) {
-        return trimmed.substring(1).split(" ")[0];
+    /** The command name of a {@link #commandLine} line, as typed. */
+    private static String name(String line) {
+        return line.substring(1).split(" ")[0];
+    }
+
+    /** A space of any kind: 1.8.9's chat box accepts U+00A0, U+3000 and the like, and draws them as a space. */
+    private static boolean isSpace(char c) {
+        return c <= ' ' || Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    /**
+     * {@code text} as a {@code /name args...} line: leading spaces of any kind dropped, and the first space after the
+     * slash made U+0020. Null when it does not start with {@code /}. {@code String.trim} keeps U+00A0 (Option+Space
+     * on a Mac, pasted text), so without this {@code /cp}+U+00A0+{@code hi} looks like {@code /cp hi} but is not
+     * ours and goes to the server (outcome review 2 O1).
+     */
+    static String commandLine(String text) {
+        if (text == null) return null;
+        int start = 0;
+        while (start < text.length() && isSpace(text.charAt(start))) start++;
+        if (!text.startsWith("/", start)) return null;
+        String line = text.substring(start);
+        for (int i = 1; i < line.length(); i++) {
+            if (isSpace(line.charAt(i))) {
+                return line.charAt(i) == ' ' ? line : line.substring(0, i) + ' ' + line.substring(i + 1);
+            }
+        }
+        return line;
     }
 
     /**
@@ -59,9 +83,9 @@ public final class ClientCommands {
     public static boolean execute(ICommandSender sender, String message) {
         if (sender == null || find(message) == null) return false;
         // The vanilla handler looks names up as typed: hand it the lowercase name, the rest unchanged.
-        String trimmed = message.trim();
-        String name = name(trimmed);
-        HANDLER.executeCommand(sender, "/" + name.toLowerCase(Locale.ROOT) + trimmed.substring(1 + name.length()));
+        String line = commandLine(message.trim());
+        String name = name(line);
+        HANDLER.executeCommand(sender, "/" + name.toLowerCase(Locale.ROOT) + line.substring(1 + name.length()));
         return true;
     }
 
@@ -77,16 +101,14 @@ public final class ClientCommands {
 
     /**
      * {@link #staysLocal(String)} for the command names (and aliases, lowercase) in {@code names}: leading whitespace
-     * skipped, then {@code /}, a name in any case, and a space. The name is read as {@link #find} reads it.
+     * skipped, then {@code /}, a name in any case, and a space of any kind. The name is read as {@link #find} reads it.
      */
     static boolean staysLocal(String leftOfCursor, Set<String> names) {
-        if (leftOfCursor == null || names == null) return false;
-        int start = 0;
-        while (start < leftOfCursor.length() && leftOfCursor.charAt(start) <= ' ') start++;
-        if (!leftOfCursor.startsWith("/", start)) return false;
-        int space = leftOfCursor.indexOf(' ', start + 1);
+        String line = commandLine(leftOfCursor);
+        if (line == null || names == null) return false;
+        int space = line.indexOf(' ', 1);
         if (space < 0) return false;
-        return names.contains(leftOfCursor.substring(start + 1, space).toLowerCase(Locale.ROOT));
+        return names.contains(line.substring(1, space).toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -95,7 +117,7 @@ public final class ClientCommands {
      */
     public static List<String> complete(ICommandSender sender, String leftOfCursor, BlockPos pos) {
         if (sender == null || leftOfCursor == null || !leftOfCursor.startsWith("/")) return Collections.emptyList();
-        String input = leftOfCursor.substring(1);
+        String input = commandLine(leftOfCursor).substring(1);
         if (input.indexOf(' ') >= 0 && find(leftOfCursor) == null) return Collections.emptyList();
         List<String> options = HANDLER.getTabCompletionOptions(sender, input, pos);
         if (options == null || options.isEmpty()) return Collections.emptyList();

@@ -106,4 +106,25 @@ public class ClientCommandsTest {
         assertFalse(ClientCommands.execute(s, "plain chat"));
         assertFalse(ClientCommands.execute(null, "/cctestb"));
     }
+
+    @Test
+    public void aSpaceThatIsNotU0020AfterTheNameIsStillOurs() {
+        // 1.8.9's chat box accepts U+00A0 (Option+Space on a Mac, pasted text) and other Unicode spaces, and draws
+        // them like a space; String.trim keeps them (outcome review 2 O1).
+        Recorder r = new Recorder("cctestc");
+        ClientCommands.register(r);
+        Sender s = new Sender();
+        for (String sep : new String[]{"\u00a0", "\u3000", "\u2002", "\t"}) {
+            assertNotNull(sep, ClientCommands.find("/cctestc" + sep + "hi"));
+            assertNotNull(sep, ClientCommands.find("/CCTESTC" + sep + "hi"));
+            assertNotNull(sep, ClientCommands.find("\u00a0/cctestc" + sep + "hi"));
+            assertTrue(sep, ClientCommands.execute(s, "/cctestc" + sep + "hi there"));
+        }
+        assertEquals(4, r.runs.size());
+        for (String[] args : r.runs) assertEquals(Arrays.asList("hi", "there"), Arrays.asList(args));
+        assertTrue(ClientCommands.execute(s, "\u00a0/cctestc\u00a0"));
+        assertEquals(0, r.runs.get(4).length);
+        assertNull(ClientCommands.find("/\u00a0cctestc hi"));
+        assertEquals("no error line", Collections.<String>emptyList(), s.lines);
+    }
 }
