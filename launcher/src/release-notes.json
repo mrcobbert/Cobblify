@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.19.0-dev.114",
+    "channel": "dev",
+    "date": "2026-12-01",
+    "sections": [
+      ["New", [
+        "Your Party in the overlay now comes straight from Hypixel: it shows your exact party in the lobby, the queue and in game, without typing /pl."
+      ]],
+      ["Changes", [
+        "Party chat is never slowed down by Cobblify: every press of the INC key sends, and typing while in /chat p goes straight out. All chat keeps its spacing.",
+        "Party Join Alert no longer counts your own partymates, so an enemy stack that lands at the same moment as you still alerts."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.113",
     "channel": "dev",
     "date": "2026-11-23",
