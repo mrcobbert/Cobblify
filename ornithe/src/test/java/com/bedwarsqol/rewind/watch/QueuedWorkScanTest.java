@@ -30,7 +30,7 @@ import static org.junit.Assert.assertTrue;
  *       {@code FeatureTasks}: every client-thread callback carries a ticket;</li>
  *   <li>every {@code FeatureTasks.schedule(} passes a ticket captured earlier (never one taken inline, which would
  *       be the effect-time capture of review round 2 B3), and the callers are exactly the reviewed sites;</li>
- *   <li>no {@code openConnection(} outside the three network clients and {@code Tls}, and each client takes a
+ *   <li>no {@code openConnection(} outside the four network clients and {@code Tls}, and each client takes a
  *       permit, attaches its connection and re-checks before a request starts;</li>
  *   <li>no class in those packages starts a thread or an executor unless it is on the reviewed list.</li>
  * </ul>
@@ -46,12 +46,17 @@ public class QueuedWorkScanTest {
             "feature/TeamUpgradesWatch.java", "feature/PartyRosterWatch.java", "command/BedwarsQolCommand.java",
             "command/BedwarsStatsCommand.java");
 
-    /** The only classes that may open a URL connection. */
+    /**
+     * The only classes that may open a URL connection. {@code ChatAuthClient} (Cobblify Chat, PLAN 2026-12-01
+     * Amendments 10 and 23) holds one permit across {@code /auth/start}, the Mojang join and {@code /auth/finish},
+     * attaches each connection and re-checks before each request.
+     */
     private static final Set<String> NETWORK_CLIENTS = set(
-            "stats/ScraperBackendClient.java", "stats/MojangNameResolver.java", "hud/HttpRangeFetcher.java");
+            "stats/ScraperBackendClient.java", "stats/MojangNameResolver.java", "hud/HttpRangeFetcher.java",
+            "stats/ChatAuthClient.java");
     private static final Set<String> OPEN_CONNECTION_ALLOWED = set(
             "stats/ScraperBackendClient.java", "stats/MojangNameResolver.java", "hud/HttpRangeFetcher.java",
-            "stats/Tls.java");
+            "stats/ChatAuthClient.java", "stats/Tls.java");
 
     /** Reviewed classes that start a thread or executor in those packages, and why their effects are covered. */
     private static final Map<String, String> THREADS = new TreeMap<String, String>();
@@ -150,7 +155,7 @@ public class QueuedWorkScanTest {
     }
 
     @Test
-    public void onlyTheThreeGatedClientsOpenConnections() throws IOException {
+    public void onlyTheGatedNetworkClientsOpenConnections() throws IOException {
         List<String> outside = new ArrayList<String>();
         Map<String, String> clientSources = new TreeMap<String, String>();
         for (File r : roots()) {
