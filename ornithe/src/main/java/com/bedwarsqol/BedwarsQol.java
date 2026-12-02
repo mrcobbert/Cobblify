@@ -2,6 +2,8 @@ package com.bedwarsqol;
 
 import com.bedwarsqol.bedwars.GeneratorTracker;
 import com.bedwarsqol.command.BedwarsQolCommand;
+import com.bedwarsqol.command.ChatGlobalCommand;
+import com.bedwarsqol.command.ChatPartyCommand;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.config.SettingsManager;
 import com.bedwarsqol.event.EventPriority;
@@ -11,6 +13,7 @@ import com.bedwarsqol.feature.ToggleSprint;
 import com.bedwarsqol.feature.BlockOverlayRenderer;
 import com.bedwarsqol.feature.ChatNameTags;
 import com.bedwarsqol.feature.ChatNotifications;
+import com.bedwarsqol.feature.ChatRelay;
 import com.bedwarsqol.feature.ClutchPractice;
 import com.bedwarsqol.feature.DiagLog;
 import com.bedwarsqol.feature.GameRosterChat;
@@ -115,6 +118,9 @@ public class BedwarsQol implements ClientModInitializer {
     private static void onReady() {
         loadConfig();
         ClientCommands.register(new BedwarsQolCommand());
+        // Cobblify Chat: /cp and /cg are client commands, so they never reach the server.
+        ClientCommands.register(new ChatPartyCommand());
+        ClientCommands.register(new ChatGlobalCommand());
 
         // Same order as the Forge build's EVENT_BUS registrations; only GameRosterChat and
         // SessionStatsWatch listen to chat at HIGHEST with receiveCanceled, as on Forge (plus the
@@ -198,6 +204,10 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.SERVER_CONNECT.register(partyRoster::onServerConnect);
         ModEvents.CHAT.register(partyRoster::onChat);
         ModEvents.CLIENT_TICK.register(mc -> partyRoster.onClientTick());
+        // Cobblify Chat (Ornithe only): sign-in, the relay socket, the party feed and the lines.
+        ChatRelay chatRelay = ChatRelay.get();
+        ModEvents.SERVER_CONNECT.register(chatRelay::onServerConnect);
+        ModEvents.CLIENT_TICK.register(mc -> chatRelay.onClientTick());
         TeamUpgradesWatch teamUpgrades = new TeamUpgradesWatch();
         ModEvents.SERVER_CONNECT.register(teamUpgrades::onServerConnect);
         ModEvents.WORLD_LOAD.register(world -> teamUpgrades.onWorldLoad());

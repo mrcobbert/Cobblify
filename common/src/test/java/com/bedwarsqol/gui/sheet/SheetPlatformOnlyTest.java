@@ -478,6 +478,38 @@ public class SheetPlatformOnlyTest {
         assertEquals("split", SheetSearch.search("split", lunar()).get(0).module.id);
     }
 
+    /**
+     * Cobblify Chat (PLAN 2026-12-01 "Settings"): the last Chat module, Party Chat then Global Chat, Ornithe only
+     * (Forge and Lunar have no chat client).
+     */
+    @Test
+    public void cobblifyChatIsAPlatformOnlyChatModuleWithPartyAndGlobalRows() {
+        SheetSchema.Module m = SheetSchema.module("cobblifyChat");
+        assertEquals("Cobblify Chat", m.name);
+        assertEquals("chat", m.category().id);
+        List<SheetSchema.Module> mods = m.category().modules;
+        assertEquals("the last Chat module", mods.size() - 1, mods.indexOf(m));
+        assertEquals(2, m.rows.size());
+        assertEquals("chatParty", m.rows.get(0).id);
+        assertEquals("Party Chat", m.rows.get(0).name);
+        assertEquals("chatGlobal", m.rows.get(1).id);
+        assertEquals("Global Chat", m.rows.get(1).name);
+        for (SheetSchema.Row r : m.rows) assertEquals(r.id, SheetSchema.Kind.TOGGLE, r.kind);
+        Tree lunar = lunar();
+        Tree ornithe = new Tree(null, true);
+        for (String id : new String[]{"cobblifyChat", "chatParty", "chatGlobal"}) {
+            assertTrue(id, SheetSchema.platformOnly(id));
+            assertFalse(id, SheetSchema.shows(acceptsEverything, id));
+            assertFalse(id, SheetSchema.shows(lunar, id));
+            assertTrue(id, SheetSchema.shows(ornithe, id));
+        }
+        assertTrue(SheetSearch.search("global chat", acceptsEverything).isEmpty());
+        assertTrue(SheetSearch.search("global chat", lunar).isEmpty());
+        assertEquals("cobblifyChat", SheetSearch.search("global chat", ornithe).get(0).module.id);
+        assertFalse(modules(acceptsEverything, "chat").contains("cobblifyChat"));
+        assertTrue(modules(ornithe, "chat").contains("cobblifyChat"));
+    }
+
     /** The module toggles a page draws, in order. */
     private static List<String> modules(SheetValues values, String category) {
         SheetState state = new SheetState();

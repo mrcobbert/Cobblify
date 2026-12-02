@@ -221,11 +221,11 @@ public final class SheetSchema {
      * Modules only some platforms have: a tree whose {@link SheetValues#has} accepts every schema id (Forge's does)
      * still lists these only if it opts in. Zoom, No Hurt Cam, Dynamic FOV, Toggle Sprint, Team Upgrades, the FPS,
      * CPS and Ping HUD modules, the Fullbright, Item Physics, 1.7 Animations, Particles and Motion Blur Visuals
-     * modules and Rewind are the Ornithe build's; Lunar has its own.
+     * modules, Rewind and Cobblify Chat are the Ornithe build's; Lunar has its own.
      */
     private static final Set<String> PLATFORM_ONLY = new HashSet<String>(Arrays.asList("zoom", "noHurtCam", "toggleSprint", "dynamicFov",
             "teamUpgrades", "fps", "cps", "ping", "fullbright", "itemPhysics", "oldAnimations", "particles",
-            "motionBlur", "rewind"));
+            "motionBlur", "rewind", "cobblifyChat"));
 
     static {
         Row sessionKey = dependsOn(new Row("sessionKey", Kind.KEY, "Key", "The key you hold", null),
@@ -340,7 +340,12 @@ public final class SheetSchema {
                 module("incAlert", "Inc Alert", "Sound when a teammate says inc", "sound incoming"),
                 module("bedAlert", "Bed Alert", "Sound when a teammate says bed", "sound ping"),
                 module("bgAlert", "BG Alert", "Sound when a teammate says bg", "sound ping"),
-                module("incKey", "Send INC Keybind", "Sends /pc INC; bind in Controls", "incoming party")));
+                module("incKey", "Send INC Keybind", "Sends /pc INC; bind in Controls", "incoming party"),
+                // Ornithe only: /cp and /cg over Cobblify's own relay, never through Hypixel.
+                module("cobblifyChat", "Cobblify Chat", "Chat with other Cobblify players", "relay cp cg",
+                        toggle("chatParty", "Party Chat", "/cp to partymates who use Cobblify", "party cp"),
+                        toggle("chatGlobal", "Global Chat", "/cg to every Cobblify player with it on",
+                                "global cg everyone"))));
         cats.add(category("hypixel", "Hypixel",
                 module("stats", "Hypixel Stats", "BedWars stats on screen", "fkdr stars level wlr",
                         toggle("statsNametag", "Show Nametag", "Above players' heads"),

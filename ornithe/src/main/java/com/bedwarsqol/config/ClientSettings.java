@@ -219,6 +219,18 @@ public class ClientSettings {
     public String rewindExportCodec = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_EXPORT_CODEC;
     public boolean rewindExportChat = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_EXPORT_CHAT;
 
+    // --- Cobblify Chat (Ornithe; PLAN 2026-12-01 "Settings") ---
+
+    /** Party Chat: {@code /cp} to Hypixel partymates who run Cobblify, and their {@code /cp} lines. On by default. */
+    public boolean chatParty = true;
+    /** Global Chat: {@code /cg} and every opted-in Cobblify player's {@code /cg} lines. Off by default. */
+    public boolean chatGlobal = false;
+    /**
+     * A local relay for development and the smoke test ({@code http://127.0.0.1:<port>}). Only a loopback host is
+     * ever used ({@code ChatUrl}); anything else is ignored. Empty: the relay next to the baked stats backend.
+     */
+    public String chatUrl = "";
+
     // --- Chat module ---
 
     /** Unlimited Chat: raise the vanilla 100-line chat history cap to 32,767 lines. */
@@ -596,6 +608,7 @@ public class ClientSettings {
         statsBackendUrl = StatsBackendUrl.normalizeOrEmpty(statsBackendUrl);
         if (statsBackendToken == null) statsBackendToken = "";
         statsBackendToken = statsBackendToken.trim();
+        chatUrl = chatUrl == null ? "" : chatUrl.trim();
         if (settingsKeyCode < 0) settingsKeyCode = Keyboard.KEY_RSHIFT;
     }
 
