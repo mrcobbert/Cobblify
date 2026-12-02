@@ -91,8 +91,15 @@ async function finish(request, env, deps, now) {
     fetchImpl: deps.fetch ?? ((u, i) => fetch(u, i)),
     sleep: deps.sleep,
   });
-  if (joined.status === "unreachable") return fail(502, "mojang-unreachable");
-  if (joined.status !== "ok") return fail(401, "not-joined");
+  // Live-tail diagnostics: Mojang's status code only, never the name, nonce or serverId.
+  if (joined.status === "unreachable") {
+    console.log(JSON.stringify({ auth: "mojang-unreachable" }));
+    return fail(502, "mojang-unreachable");
+  }
+  if (joined.status !== "ok") {
+    console.log(JSON.stringify({ auth: "not-joined", mojang: joined.mojang ?? "bad-body" }));
+    return fail(401, "not-joined");
+  }
 
   let banned;
   try {

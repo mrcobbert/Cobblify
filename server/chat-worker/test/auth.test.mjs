@@ -174,8 +174,11 @@ test("hasJoined: 204, other statuses and a malformed body are refusals", async (
     () => Response.json({ id: ALICE, name: "bad name!" }),
   ]) {
     const r = await hasJoined({ base: "https://x", name: "Alice", serverId: "c".repeat(40), fetchImpl: fakeFetch(res), sleep: async () => {} });
-    assert.deepEqual(r, { status: "refused" });
+    assert.equal(r.status, "refused");
+    assert.ok(!("uuid" in r) && !("name" in r));
   }
+  const r = await hasJoined({ base: "https://x", name: "Alice", serverId: "c".repeat(40), fetchImpl: fakeFetch(() => new Response("no", { status: 403 })), sleep: async () => {} });
+  assert.equal(r.mojang, 403, "a refused answer carries Mojang's status for the live-tail log");
 });
 
 test("hasJoined: a network error retries once after 250 ms; two errors mean unreachable", async () => {

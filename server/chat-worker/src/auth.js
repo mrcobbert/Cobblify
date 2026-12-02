@@ -154,7 +154,7 @@ export async function hasJoined({ base, name, serverId, fetchImpl = fetch, sleep
     }
   }
   if (res === null) return { status: "unreachable" };
-  if (res.status !== 200) return { status: "refused" };
+  if (res.status !== 200) return { status: "refused", mojang: res.status };
   let body;
   try {
     body = await res.json();
