@@ -31,9 +31,11 @@ public final class MojangNameResolver {
 
     private static final String MOJANG = "https://api.mojang.com/users/profiles/minecraft/";
     private static final String ASHCON = "https://api.ashcon.app/mojang/v2/user/";
+    private static final String SESSION = "https://sessionserver.mojang.com/session/minecraft/profile/";
     /** Base-URL seam for tests (a local server); production never changes these. */
     static volatile String mojangBase = MOJANG;
     static volatile String ashconBase = ASHCON;
+    static volatile String sessionBase = SESSION;
     private static final long TTL_MS = 6L * 60L * 60L * 1000L;
     private static final int CONNECT_TIMEOUT_MS = 6000;
     private static final int READ_TIMEOUT_MS = 8000;
@@ -70,6 +72,31 @@ public final class MojangNameResolver {
         }
         CACHE.put(key, new Entry(uuid, System.currentTimeMillis()));
         return uuid;
+    }
+
+    /**
+     * The current name of the account {@code uuid} (Mojang's session server; the request carries only the UUID), or
+     * null when there is no such profile (204 / 404) or the profile names no one. Any other status is an
+     * {@link IOException}. Not cached here: the caller ({@code PartyNames}) caches and backs off. Runs under one
+     * {@link PlaybackGate} permit like {@link #resolve}; while a recording plays it fails with
+     * {@link PlaybackGate.PlaybackMutedException} and makes no request.
+     */
+    public static String nameOf(UUID uuid) throws IOException {
+        if (uuid == null) return null;
+        String undashed = uuid.toString().replace("-", "").toLowerCase(Locale.ROOT);
+        PlaybackGate.Permit permit = PlaybackGate.global().admit();
+        try {
+            HttpURLConnection conn = open(sessionBase + undashed, permit);
+            int code = conn.getResponseCode();
+            if (code == 204 || code == 404) return null;
+            if (code < 200 || code >= 300) throw new IOException("Mojang session server returned " + code);
+            String name = string(parse(readAll(conn.getInputStream())), "name");
+            return name == null || name.isEmpty() ? null : name;
+        } catch (IOException e) {
+            throw permit.failure(e);
+        } finally {
+            permit.end();
+        }
     }
 
     private static UUID resolveMojang(String name, PlaybackGate.Permit permit) throws IOException {

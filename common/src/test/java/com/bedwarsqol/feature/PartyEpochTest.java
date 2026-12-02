@@ -155,4 +155,64 @@ public class PartyEpochTest {
             assertFalse("restored by spoof: " + spoof, epoch.inParty());
         }
     }
+
+    /** A6: a fresh roster saying we are in a party restores {@code /pc} after "not in a party". */
+    @Test
+    public void rosterInPartyRestoresAfterNotInAParty() {
+        PartyEpoch epoch = new PartyEpoch();
+        assertFalse(epoch.observeChat("You are not currently in a party."));
+        assertFalse(epoch.inParty());
+        epoch.observeRoster(true);
+        assertTrue(epoch.inParty());
+        assertEquals(0, epoch.current()); // restoring never bumps
+    }
+
+    /** A6: a roster saying not in a party neither blocks {@code /pc} nor bumps the epoch. */
+    @Test
+    public void rosterNotInPartyChangesNothing() {
+        PartyEpoch epoch = new PartyEpoch();
+        epoch.observeRoster(false);
+        assertTrue(epoch.inParty());
+        assertEquals(0, epoch.current());
+
+        assertTrue(epoch.observeChat("You left the party."));
+        assertFalse(epoch.inParty());
+        assertEquals(1, epoch.current());
+        epoch.observeRoster(false);
+        assertFalse(epoch.inParty());
+        assertEquals(1, epoch.current());
+    }
+
+    /**
+     * Code review round 1, O1: the Ornithe runtime also leaves Hypixel's PARTY channel on this line,
+     * so the helper must match exactly the lines {@link PartyEpoch#observeChat} reads as "not in a party".
+     */
+    @Test
+    public void notInPartyReplyMatchesExactlyTheLinesThatClearInParty() {
+        String[] replies = {
+                "You are not in a party.",
+                "You are not in a party right now.",
+                "You are not currently in a party.",
+                "[7.19] You are not in a party.",
+                "  you are not in a party  ",
+        };
+        for (String line : replies) {
+            assertTrue(line, PartyEpoch.isNotInPartyReply(line));
+            PartyEpoch epoch = new PartyEpoch();
+            assertFalse(line, epoch.observeChat(line));
+            assertFalse(line, epoch.inParty());
+        }
+        String[] others = {
+                "Party > Steve: You are not in a party right now.",
+                "[83\u272b] [VIP] ixdine: you are not in a party",
+                "Steve: You are not in a party.",
+                "You left the party.",
+                "The party was disbanded because all invites expired and the party was empty.",
+                "",
+                null,
+        };
+        for (String line : others) {
+            assertFalse(String.valueOf(line), PartyEpoch.isNotInPartyReply(line));
+        }
+    }
 }

@@ -323,6 +323,252 @@ public class LobbyExportTest {
         assertEquals("MISSING", tree.get("presence").getAsString());
     }
 
+    // ----- A4: the Mod API party roster through the leading-list overload (no RosterSource installed) -----
+
+    private static final java.util.UUID SELF_ID = new java.util.UUID(1, 1);
+    private static final java.util.UUID LEAD_ID = new java.util.UUID(2, 2);
+    private static final java.util.UUID MOD_ID = new java.util.UUID(3, 3);
+    private static final java.util.UUID PAL_ID = new java.util.UUID(4, 4);
+
+    /** A fresh roster as Hypixel sends it (reply order is not role order), named like the adapter names it. */
+    private static PartyRoster freshRoster(boolean inParty) {
+        PartyNames names = new PartyNames();
+        names.setSelf(SELF_ID, "Me");
+        java.util.Map<java.util.UUID, String> tab = new java.util.HashMap<java.util.UUID, String>();
+        tab.put(LEAD_ID, "Lead");
+        tab.put(MOD_ID, "Moddy");
+        tab.put(PAL_ID, "Pal");
+        names.rememberTab(tab);
+        PartyRoster roster = new PartyRoster(names);
+        List<HypixelPartyCodec.Member> members = Arrays.asList(
+                new HypixelPartyCodec.Member(PAL_ID, HypixelPartyCodec.Role.MEMBER),
+                new HypixelPartyCodec.Member(SELF_ID, HypixelPartyCodec.Role.MEMBER),
+                new HypixelPartyCodec.Member(MOD_ID, HypixelPartyCodec.Role.MOD),
+                new HypixelPartyCodec.Member(LEAD_ID, HypixelPartyCodec.Role.LEADER));
+        roster.onReply(HypixelPartyCodec.Reply.ok(inParty, members), 0L);
+        return roster;
+    }
+
+    private static List<String> names(List<LobbyExport.Player> players) {
+        List<String> out = new ArrayList<String>(players.size());
+        for (int i = 0; i < players.size(); i++) out.add(players.get(i).name);
+        return out;
+    }
+
+    private static List<LobbyExport.TabRow> tab(String... names) {
+        List<LobbyExport.TabRow> rows = new ArrayList<LobbyExport.TabRow>();
+        for (String n : names) rows.add(new LobbyExport.TabRow(n));
+        return rows;
+    }
+
+    @Test
+    public void rosterNamesAreYourPartyInLobbyQueueAndGame() {
+        PartyRoster roster = freshRoster(true);
+        LobbyExport.EvalResult lobbyCtx = LobbyExport.evaluate(true, true, false, false, null, null, 1000L);
+        LobbyExport.EvalResult queueCtx = LobbyExport.evaluate(true, true, true, false, "Solo", null, 2000L);
+        LobbyExport.EvalResult gameCtx = LobbyExport.evaluate(true, true, false, true, "Solo", null, 3000L);
+        LobbyExport.EvalResult[] contexts = {lobbyCtx, queueCtx, gameCtx};
+        String[] expectedContext = {"LOBBY", "QUEUE", "GAME"};
+        for (int i = 0; i < contexts.length; i++) {
+            LobbyExport.EvalResult r = contexts[i];
+            assertEquals(expectedContext[i], r.context);
+            List<String> party = roster.overlayNames("Me", true, r.context, 1L);
+            LobbyExport.Lobby lobby = new LobbyExport.Lobby();
+            LobbyExport.applySnapshot(party, lobby, r, Arrays.asList("StalePlPal"),
+                    tab("Alice", "Bob"), null, null, new RecordingSink());
+            // Leader, mods, members; neither the queue tab nor the /pl list is mixed in.
+            assertEquals(r.context, Arrays.asList("Lead", "Moddy", "Pal", "Me"), names(lobby.yourParty));
+        }
+    }
+
+    @Test
+    public void rosterNotInAPartyIsJustSelf() {
+        PartyRoster roster = freshRoster(false);
+        LobbyExport.EvalResult r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+        LobbyExport.Lobby lobby = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(roster.overlayNames("Me", true, r.context, 1L), lobby, r,
+                Arrays.asList("StalePlPal"), tab("Alice", "Bob"), null, null, new RecordingSink());
+        assertEquals(Collections.singletonList("Me"), names(lobby.yourParty));
+    }
+
+    @Test
+    public void rosterNullNamesAreSkipped() {
+        LobbyExport.EvalResult r = LobbyExport.evaluate(true, true, false, false, null, null, 1000L);
+        LobbyExport.Lobby lobby = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(Arrays.asList("Lead", null, "Me"), lobby, r,
+                Collections.<String>emptyList(), tab("Steve"), null, null, new RecordingSink());
+        assertEquals(Arrays.asList("Lead", "Me"), names(lobby.yourParty));
+    }
+
+    /** B1: the roster swaps only yourParty's source; the queue tab is still fetched exactly as before. */
+    @Test
+    public void rosterInQueueMakesTheSameFetchesAsTheNullPath() {
+        List<LobbyExport.TabRow> rows = tab("Alice", "Bob", "Carol");
+        List<String> typers = Arrays.asList("Typer");
+
+        LobbyExport.EvalResult r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+        assertTrue(r.autoFetch);
+        RecordingSink without = new RecordingSink();
+        LobbyExport.Lobby before = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(null, before, r, Collections.<String>emptyList(), rows, typers, null, without);
+
+        LobbyExport.resetEligibilityStateForTest();
+        r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+        RecordingSink with = new RecordingSink();
+        LobbyExport.Lobby after = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(Arrays.asList("Lead", "Me"), after, r, Collections.<String>emptyList(),
+                rows, typers, null, with);
+
+        assertEquals(Arrays.asList("Alice", "Bob", "Carol"), without.names);
+        assertEquals(without.names, with.names);
+        assertEquals(names(before.players), names(after.players));
+        assertEquals(Arrays.asList("Alice", "Bob", "Carol"), names(before.yourParty));
+        assertEquals(Arrays.asList("Lead", "Me"), names(after.yourParty));
+    }
+
+    /**
+     * I2 / round 2 O4: the retained queue party still comes from the queue tab while a roster is shown,
+     * so when the roster goes stale in the game the fallback shows that game's queue party.
+     */
+    @Test
+    public void staleRosterInGameFallsBackToThatGamesQueueTabParty() {
+        List<String> roster = Arrays.asList("Lead", "Me"); // differs from the queue tab on purpose
+        LobbyExport.EvalResult queue = LobbyExport.evaluate(true, true, true, false, "Castle", null, 1000L);
+        LobbyExport.applySnapshot(roster, new LobbyExport.Lobby(), queue, Collections.<String>emptyList(),
+                tab("Alice", "Bob"), null, null, new RecordingSink());
+
+        LobbyExport.EvalResult game = LobbyExport.evaluate(true, true, false, true, null, null, 1500L);
+        LobbyExport.Lobby fresh = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(roster, fresh, game, Collections.<String>emptyList(),
+                Collections.<LobbyExport.TabRow>emptyList(), null, null, new RecordingSink());
+        assertEquals(roster, names(fresh.yourParty)); // the GAME fallback is skipped while the roster is fresh
+
+        LobbyExport.Lobby stale = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(null, stale, game, Collections.<String>emptyList(),
+                Collections.<LobbyExport.TabRow>emptyList(), null, null, new RecordingSink());
+        assertEquals(Arrays.asList("Alice", "Bob"), names(stale.yourParty));
+    }
+
+    /** The LOBBY clear of the retained queue party still runs while a roster is shown. */
+    @Test
+    public void rosterInLobbyStillClearsTheRetainedQueueParty() {
+        List<String> roster = Arrays.asList("Lead", "Me");
+        LobbyExport.EvalResult queue = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+        LobbyExport.applySnapshot(roster, new LobbyExport.Lobby(), queue, Collections.<String>emptyList(),
+                tab("Alice", "Bob"), null, null, new RecordingSink());
+        LobbyExport.EvalResult hub = LobbyExport.evaluate(true, true, false, false, null, null, 5000L);
+        assertTrue(hub.eligible);
+        LobbyExport.applySnapshot(roster, new LobbyExport.Lobby(), hub, Collections.<String>emptyList(),
+                tab("Steve"), null, null, new RecordingSink());
+
+        LobbyExport.EvalResult game = LobbyExport.evaluate(true, true, false, true, null, null, 9000L);
+        LobbyExport.Lobby stale = new LobbyExport.Lobby();
+        LobbyExport.applySnapshot(null, stale, game, Collections.<String>emptyList(),
+                Collections.<LobbyExport.TabRow>emptyList(), null, null, new RecordingSink());
+        assertTrue(stale.yourParty.isEmpty());
+    }
+
+    /**
+     * Code review round 1, O5: the 7-arg overload (the one the runtime calls) asks the installed
+     * {@link LobbyExport.RosterSource}, passing the lobby's self, its on-Hypixel flag and the context.
+     */
+    @Test
+    public void sevenArgOverloadConsultsTheInstalledRosterSource() {
+        final List<String> asked = new ArrayList<String>();
+        LobbyExport.setRosterSource(new LobbyExport.RosterSource() {
+            public List<String> overlayNames(String self, boolean onHypixel, String context) {
+                asked.add(self + "|" + onHypixel + "|" + context);
+                return Arrays.asList("Lead", "Me");
+            }
+        });
+        try {
+            LobbyExport.EvalResult r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+            LobbyExport.Lobby lobby = new LobbyExport.Lobby();
+            lobby.self = "Me";
+            lobby.inHypixel = true;
+            RecordingSink sink = new RecordingSink();
+            LobbyExport.applySnapshot(lobby, r, Arrays.asList("StalePlPal"), tab("Alice", "Bob"), null, null, sink);
+            assertEquals(Collections.singletonList("Me|true|QUEUE"), asked);
+            assertEquals(Arrays.asList("Lead", "Me"), names(lobby.yourParty));
+            assertEquals(Arrays.asList("Alice", "Bob"), sink.names); // the queue tab still fetches
+
+            LobbyExport.setRosterSource(null);                       // back to the default: no roster
+            LobbyExport.resetEligibilityStateForTest();
+            r = LobbyExport.evaluate(true, true, true, false, "Solo", null, 1000L);
+            LobbyExport.Lobby without = new LobbyExport.Lobby();
+            without.self = "Me";
+            without.inHypixel = true;
+            LobbyExport.applySnapshot(without, r, Collections.<String>emptyList(), tab("Alice", "Bob"),
+                    null, null, new RecordingSink());
+            assertEquals(Arrays.asList("Alice", "Bob"), names(without.yourParty));
+            assertEquals(1, asked.size());
+        } finally {
+            LobbyExport.setRosterSource(null);
+        }
+    }
+
+    /** One fixture step: an evaluation and the inputs applied with it. */
+    private static final class Step {
+        final LobbyExport.EvalResult r;
+        final List<String> chatParty;
+        final List<LobbyExport.TabRow> tab;
+        final List<String> extra;
+
+        Step(LobbyExport.EvalResult r, List<String> chatParty, List<LobbyExport.TabRow> tab, List<String> extra) {
+            this.r = r;
+            this.chatParty = chatParty;
+            this.tab = tab;
+            this.extra = extra;
+        }
+    }
+
+    private static List<String> replay(List<Step> steps, boolean viaNewOverload) {
+        LobbyExport.resetEligibilityStateForTest();
+        com.google.gson.Gson gson = new com.google.gson.GsonBuilder().serializeNulls().create();
+        List<String> out = new ArrayList<String>();
+        for (Step s : steps) {
+            LobbyExport.Lobby lobby = new LobbyExport.Lobby();
+            lobby.inHypixel = true;
+            lobby.self = "Me";
+            RecordingSink sink = new RecordingSink();
+            if (viaNewOverload) {
+                LobbyExport.applySnapshot(null, lobby, s.r, s.chatParty, s.tab, s.extra, null, sink);
+            } else {
+                LobbyExport.applySnapshot(lobby, s.r, s.chatParty, s.tab, s.extra, null, sink);
+            }
+            out.add(gson.toJson(lobby) + " fetched=" + sink.names);
+        }
+        return out;
+    }
+
+    /** A null roster is today's code: the old overload and the new one agree on the existing fixtures. */
+    @Test
+    public void nullRosterMatchesTheOldOverloadOnExistingFixtures() {
+        List<Step> steps = new ArrayList<Step>();
+        steps.add(new Step(LobbyExport.evaluate(true, true, true, false, "Castle", "Solos", 1000L),
+                Arrays.asList("StaleParty"), tab("Alice", "Bob"), Arrays.asList("ShouldNotAppear")));
+        steps.add(new Step(LobbyExport.evaluate(true, true, false, true, null, null, 1500L),
+                Collections.<String>emptyList(), Collections.<LobbyExport.TabRow>emptyList(), null));
+        steps.add(new Step(LobbyExport.evaluate(true, false, false, false, null, null, 4000L),
+                Collections.<String>emptyList(), Collections.<LobbyExport.TabRow>emptyList(), null));
+        steps.add(new Step(LobbyExport.evaluate(true, true, false, false, null, null, 8000L),
+                Arrays.asList("PartyPal"), tab("Steve"), Arrays.asList("Typer")));
+        steps.add(new Step(LobbyExport.evaluate(true, true, true, false, "Solo", null, 9000L),
+                Collections.<String>emptyList(), tab("Alice", "Bob"), Arrays.asList("Typer")));
+        steps.add(new Step(LobbyExport.evaluate(true, true, false, true, "Solo", null, 9500L),
+                Collections.<String>emptyList(), Arrays.asList(new LobbyExport.TabRow("Alice", "Red"),
+                        new LobbyExport.TabRow("Bob", "Blue", GameRoster.ELIMINATED)), null));
+        steps.add(new Step(LobbyExport.evaluate(false, true, true, true, "Solo", "Solos", 12000L),
+                Arrays.asList("PartyPal"), tab("Alice"), null));
+
+        List<String> old = replay(steps, false);
+        List<String> viaNull = replay(steps, true);
+        assertEquals(old, viaNull);
+        // The fixtures exercise the paths that matter: queue tab, /pl list, GAME fallback, MENU.
+        assertTrue(old.get(1).contains("\"name\":\"Alice\""));
+        assertTrue(old.get(3).contains("\"name\":\"PartyPal\""));
+    }
+
     private static final class RecordingSink implements LobbyExport.FetchSink {
         final List<String> names = new ArrayList<String>();
 

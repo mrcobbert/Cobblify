@@ -177,7 +177,9 @@ public class PlaybackNetworkGateTest {
                 }
             }
             try {
-                if (path.startsWith("/users/profiles/minecraft/")) {
+                if (path.startsWith("/session/minecraft/profile/")) {
+                    send(ex, 200, "{\"id\":\"" + name + "\",\"name\":\"profileName\"}");
+                } else if (path.startsWith("/users/profiles/minecraft/")) {
                     send(ex, 200, "{\"id\":\"0123456789abcdef0123456789abcdef\",\"name\":\"" + name + "\"}");
                 } else if (path.startsWith("/ashcon/")) {
                     send(ex, 404, "{}");
@@ -313,6 +315,29 @@ public class PlaybackNetworkGateTest {
             assertEquals("after exit the clients work again", 3, server.requests.size());
         } finally {
             setMojangBases(old[0], old[1]);
+        }
+    }
+
+    /** The UUID to name lookup ({@link MojangNameResolver#nameOf}) is refused while muted, as {@code resolve} is. */
+    @Test(timeout = 20_000)
+    public void withTheGateMutedTheProfileLookupMakesNoRequest() throws Exception {
+        final String base = server.base();
+        Field f = MojangNameResolver.class.getDeclaredField("sessionBase");
+        f.setAccessible(true);
+        String old = (String) f.get(null);
+        f.set(null, base + "/session/minecraft/profile/");
+        try {
+            final java.util.UUID id = java.util.UUID.fromString("0123abcd-4567-89ef-0123-456789abcdef");
+            gate.enter();
+            expectMuted("mojang profile", io(() -> MojangNameResolver.nameOf(id)));
+            Thread.sleep(100);
+            assertEquals("requests the server saw while muted", 0, server.requests.size());
+
+            gate.exit();
+            assertEquals("profileName", MojangNameResolver.nameOf(id));
+            assertEquals("after exit the lookup works again", 1, server.requests.size());
+        } finally {
+            f.set(null, old);
         }
     }
 

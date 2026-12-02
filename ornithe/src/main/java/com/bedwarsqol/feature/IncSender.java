@@ -22,14 +22,17 @@ public class IncSender {
     }
 
     public void onKeyInput() {
-        if (keyBinding == null || !keyBinding.isPressed()) return;
+        if (keyBinding == null) return;
+        // Asked before isPressed() takes a press: while one INC is still queued the press count keeps
+        // it for a later tick, so no press is lost.
+        long now = System.currentTimeMillis();
+        if (!OutgoingChat.get().canSubmitInc(now)) return;
+        if (!keyBinding.isPressed()) return;
         ClientSettings cfg = BedwarsQol.config;
         if (cfg == null || !cfg.pcIncKey) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null) return;
         if (mc.currentScreen != null) return;
-        long now = System.currentTimeMillis();
-        if (!OutgoingChat.get().canSubmitInc(now)) return;
         OutgoingChat.get().submitInc("/pc INC");
     }
 }
