@@ -30,8 +30,8 @@ import java.util.Map;
  * The settings sheet's rows on this platform, read from and written to {@link ClientSettings}. Every write saves.
  * The Ornithe tree has every module in {@link SheetSchema} except Lunar's top-level Inc, Bed and BG Alert, and it is
  * the platform that lists the platform-only Zoom, No Hurt Cam, Toggle Sprint, Dynamic FOV, Team Upgrades, FPS, CPS,
- * Ping, Fullbright, Item Physics, 1.7 Animations, Particles, Motion Blur, Rewind and the per-item Background rows,
- * which read and write their HUD item ({@link SheetSchema#hudItem}) through {@link HudModules}.
+ * Ping, Fullbright, Item Physics, 1.7 Animations, Particles, Motion Blur, Rewind, Cobblify Chat and the per-item
+ * Background rows, which read and write their HUD item ({@link SheetSchema#hudItem}) through {@link HudModules}.
  */
 final class SettingsBindings implements SheetValues {
 
@@ -130,6 +130,7 @@ final class SettingsBindings implements SheetValues {
                 || "motionBlur".equals(id) || "mbStrength".equals(id)
                 || "rewind".equals(id) || "rewindRecord".equals(id) || "rewindMarkerKey".equals(id)
                 || "rewindCleanKey".equals(id) || "rewindOpenFolder".equals(id)
+                || "cobblifyChat".equals(id) || "chatParty".equals(id) || "chatGlobal".equals(id)
                 || SheetSchema.hudItem(id) != null || SheetLayout.RESET_POSITIONS_ID.equals(id);
     }
 
@@ -222,6 +223,10 @@ final class SettingsBindings implements SheetValues {
             case "splitInbound": return c.splitInbound;
             case "rewind": return c.rewind;
             case "rewindRecord": return c.rewindRecordGames;
+            // Cobblify Chat's own switch is on while either channel is (both off: no connection).
+            case "cobblifyChat": return c.chatParty || c.chatGlobal;
+            case "chatParty": return c.chatParty;
+            case "chatGlobal": return c.chatGlobal;
             default: return false;
         }
     }
@@ -334,6 +339,16 @@ final class SettingsBindings implements SheetValues {
             case "splitInbound": c.splitInbound = v; break;
             case "rewind": c.rewind = v; break;
             case "rewindRecord": c.rewindRecordGames = v; break;
+            case "cobblifyChat":
+                if (!v) {
+                    c.chatParty = false;
+                    c.chatGlobal = false;
+                } else if (!c.chatParty && !c.chatGlobal) {
+                    c.chatParty = true; // Global stays opt-in
+                }
+                break;
+            case "chatParty": c.chatParty = v; break;
+            case "chatGlobal": c.chatGlobal = v; break;
             default: return;
         }
         c.save();

@@ -1,0 +1,190 @@
+package com.bedwarsqol.feature;
+
+import com.bedwarsqol.feature.chat.ChatProtocol;
+import com.bedwarsqol.stats.ChatAuthClient;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.Assume;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * The Java client against a live local relay (TASK C4; PLAN 2026-12-01 Phase 3, Amendments 18 and 25). Runs only
+ * with {@code CHAT_SMOKE_URL} set to the {@code ws://127.0.0.1:<port>} that
+ * {@code cd server/chat-worker && npm run smoke -- --keep} prints; the tickets come from the
+ * {@code .wrangler/smoke-relay.json} it writes (or {@code CHAT_SMOKE_INFO} naming that file). Run it with
+ * {@code --rerun} so Gradle never reports a cached result.
+ *
+ * <p>It signs a third player in through {@link ChatAuthClient} (the stub Mojang accepts every join), connects two
+ * {@link ChatSocket}s that list each other, exchanges a party message both ways, checks that a protocol ping gets a
+ * pong, then opens a second socket on the first ticket and checks that close 4009 reaches the first one. That is at
+ * most two upgrades per UUID, well under the relay's six a minute.
+ */
+public class ChatSocketSmokeTest {
+
+    private static final long WAIT_MS = 10_000;
+
+    private static String wsUrl;
+    private static String httpUrl;
+    private static JsonObject alice;
+    private static JsonObject bob;
+
+    @BeforeClass
+    public static void relay() throws Exception {
+        String url = System.getenv("CHAT_SMOKE_URL");
+        Assume.assumeTrue("CHAT_SMOKE_URL is not set", url != null && !url.trim().isEmpty());
+        url = url.trim();
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        wsUrl = url + "/ws";
+        httpUrl = url.replaceFirst("^ws", "http");
+        File info = infoFile();
+        assertNotNull("smoke-relay.json not found (set CHAT_SMOKE_INFO)", info);
+        JsonObject o = new JsonParser().parse(new String(Files.readAllBytes(info.toPath()), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        alice = o.getAsJsonObject("tickets").getAsJsonObject("SmokeAlice");
+        bob = o.getAsJsonObject("tickets").getAsJsonObject("SmokeBob");
+        assertTrue("the info file is for this relay", o.get("chatSmokeUrl").getAsString().equals(url));
+    }
+
+    private static File infoFile() {
+        String named = System.getenv("CHAT_SMOKE_INFO");
+        if (named != null && !named.trim().isEmpty()) {
+            File f = new File(named.trim());
+            return f.isFile() ? f : null;
+        }
+        for (File d = new File(System.getProperty("user.dir")).getAbsoluteFile(); d != null; d = d.getParentFile()) {
+            File f = new File(d, "server/chat-worker/.wrangler/smoke-relay.json");
+            if (f.isFile()) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    /** Every text frame a socket got, parsed. */
+    static final class Inbox implements ChatSocket.Listener {
+        final BlockingQueue<ChatProtocol.Frame> frames = new LinkedBlockingQueue<ChatProtocol.Frame>();
+        final List<String> raw = Collections.synchronizedList(new ArrayList<String>());
+
+        @Override
+        public void onText(ChatSocket socket, String text) {
+            raw.add(text);
+            ChatProtocol.Frame f = ChatProtocol.parse(text);
+            if (f != null) {
+                frames.add(f);
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        <T extends ChatProtocol.Frame> T next(Class<T> type) throws InterruptedException {
+            long end = System.currentTimeMillis() + WAIT_MS;
+            while (System.currentTimeMillis() < end) {
+                ChatProtocol.Frame f = frames.poll(100, TimeUnit.MILLISECONDS);
+                if (type.isInstance(f)) {
+                    return (T) f;
+                }
+            }
+            throw new AssertionError("no " + type.getSimpleName() + " frame; got " + raw);
+        }
+    }
+
+    private static ChatSocket connect(String ticket, int gen, Inbox inbox) throws InterruptedException {
+        ChatSocket s = ChatSocket.open(wsUrl, ticket, gen, () -> false, inbox);
+        ChatSocketTest.awaitTrue("handshake with the relay (refused " + s.refusedStatus() + ")",
+                () -> s.opened() || s.ended());
+        assertTrue("opened, not refused (" + s.refusedStatus() + ", " + s.closeCode() + ")", s.opened());
+        return s;
+    }
+
+    @Test
+    public void javaSocketsAuthenticateExchangeAPartyMessageGetAPongAndSeeClose4009() throws Exception {
+        // 1. Sign-in through ChatAuthClient (start, salted serverId, finish); the stub Mojang accepts the join.
+        final List<String> joined = new ArrayList<String>();
+        ChatAuthClient.Result r = new ChatAuthClient(httpUrl).authenticate("SmokeJava",
+                serverId -> joined.add(serverId), () -> true);
+        assertEquals(r.toString(), ChatAuthClient.Outcome.OK, r.outcome);
+        assertEquals("SmokeJava", r.name);
+        assertEquals(1, joined.size());
+        assertEquals(40, joined.get(0).length());
+        Inbox j = new Inbox();
+        ChatSocket js = connect(r.ticket, 1, j);
+        ChatProtocol.Welcome jw = j.next(ChatProtocol.Welcome.class);
+        assertEquals("SmokeJava", jw.name);
+        assertEquals(r.uuid, jw.uuid);
+        js.close();
+
+        // 2. Two sockets that list each other.
+        Inbox a = new Inbox();
+        Inbox b = new Inbox();
+        ChatSocket as = connect(alice.get("ticket").getAsString(), 1, a);
+        ChatSocket bs = connect(bob.get("ticket").getAsString(), 1, b);
+        String aliceId = ChatProtocol.normalizeUuid(alice.get("uuid").getAsString());
+        String bobId = ChatProtocol.normalizeUuid(bob.get("uuid").getAsString());
+        assertEquals(aliceId, a.next(ChatProtocol.Welcome.class).uuid);
+        assertEquals(bobId, b.next(ChatProtocol.Welcome.class).uuid);
+        assertTrue(as.send(ChatProtocol.hello(Collections.singletonList(bobId), false)));
+        assertTrue(bs.send(ChatProtocol.hello(Collections.singletonList(aliceId), false)));
+        barrier(as, a);
+        barrier(bs, b);
+
+        assertTrue(as.send(ChatProtocol.say(ChatProtocol.Channel.PARTY, 1, "hello from java")));
+        ChatProtocol.Msg m = b.next(ChatProtocol.Msg.class);
+        assertEquals(ChatProtocol.Channel.PARTY, m.channel);
+        assertEquals("SmokeAlice", m.name);
+        assertEquals(aliceId, m.uuid);
+        assertEquals("hello from java", m.text);
+        ChatProtocol.Ack ack = a.next(ChatProtocol.Ack.class);
+        assertEquals(1, ack.id);
+        assertEquals(1, ack.n);
+
+        assertTrue(bs.send(ChatProtocol.say(ChatProtocol.Channel.PARTY, 2, "and back")));
+        assertEquals("and back", a.next(ChatProtocol.Msg.class).text);
+        assertEquals(1, b.next(ChatProtocol.Ack.class).n);
+
+        // 3. A protocol ping gets a pong.
+        int before = as.pongs();
+        assertTrue(as.sendPing());
+        ChatSocketTest.awaitTrue("a pong from the relay", () -> as.pongs() > before);
+
+        // 4. A second socket on Alice's ticket: close 4009 reaches the first socket.
+        Inbox a2 = new Inbox();
+        ChatSocket as2 = connect(alice.get("ticket").getAsString(), 2, a2);
+        a2.next(ChatProtocol.Welcome.class);
+        ChatSocketTest.awaitTrue("the first socket closes", as::ended);
+        assertEquals(ChatProtocol.CLOSE_REPLACED, as.closeCode());
+        assertFalse(as.closedForPlayback());
+        assertTrue(as2.isOpen());
+
+        as2.close();
+        bs.close();
+        ChatSocketTest.awaitTrue("closed", () -> as2.ended() && bs.ended());
+    }
+
+    /** A malformed frame always gets {@code err bad} with no id, so its answer proves earlier frames were handled. */
+    private static void barrier(ChatSocket s, Inbox in) throws InterruptedException {
+        assertTrue(s.send("sync"));
+        while (true) {
+            ChatProtocol.Err e = in.next(ChatProtocol.Err.class);
+            if (e.id == null && "bad".equals(e.code)) {
+                return;
+            }
+        }
+    }
+}

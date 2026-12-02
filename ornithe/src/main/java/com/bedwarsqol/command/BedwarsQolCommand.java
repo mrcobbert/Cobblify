@@ -3,6 +3,7 @@ package com.bedwarsqol.command;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.ChatNameTags;
+import com.bedwarsqol.feature.ChatRelay;
 import com.bedwarsqol.feature.FeatureTasks;
 import com.bedwarsqol.feature.HeightLimitCore;
 import com.bedwarsqol.feature.HeightLimitWatch;
@@ -33,6 +34,7 @@ import java.util.Locale;
  *   <li>{@code /cobblify <player>} / {@code /cobblify stats [player]} — print a Bedwars stats card</li>
  *   <li>{@code /cobblify mode <auto|all|solo|2s|3s|4s>} — the stats gamemode every surface shows (back-patches chat)</li>
  *   <li>{@code /cobblify statsurl|statstoken ...} — configure the stats backend</li>
+ *   <li>{@code /cobblify chat whoami|ban|unban|kill ...} — Cobblify Chat: your UUID, and the relay owner's tools</li>
  *   <li>{@code /cobblify help} — list all subcommands</li>
  * </ul>
  * A first token that isn't one of the reserved subcommands is treated as a player name for the card.
@@ -126,6 +128,11 @@ public class BedwarsQolCommand extends CommandBase {
             case "heightlimit":
                 handleHeightLimit(sender);
                 return;
+            case "chat":
+                for (String line : ChatRelay.get().admin(Arrays.copyOfRange(args, 1, args.length))) {
+                    send(sender, line);
+                }
+                return;
             default:
                 // A non-reserved first token is a player name → stats card.
                 BedwarsStatsCommand.showStats(args);
@@ -166,6 +173,8 @@ public class BedwarsQolCommand extends CommandBase {
         send(sender, "§f/cobblify urchin <player> §7— community Urchin tags for a player");
         send(sender, "§f/cobblify session [reset] §7— this session's Bedwars tally");
         send(sender, "§f/cobblify heightlimit §7— current map, build limit and how it was determined");
+        send(sender, "§f/cp <message> §7/ §f/cg <message> §7— Cobblify party / global chat (never sent to Hypixel)");
+        send(sender, "§f/cobblify chat whoami §7— your UUID for Cobblify Chat");
         send(sender, "§f/cobblify help §7— this page");
         send(sender, "§7§m------------------------------");
     }

@@ -8,6 +8,7 @@ import net.minecraft.util.BlockPos;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Client-side commands for the Ornithe build, which has no Forge {@code ClientCommandHandler} and no
@@ -17,6 +18,9 @@ import java.util.List;
  *
  * <p>Unlike Forge's handler, only input starting with {@code /} is treated as a command, so a plain
  * chat line that happens to equal a command name is still sent as chat.
+ *
+ * <p>Command names match in any case (PLAN 2026-12-01 Amendments 13 and 22): {@code /CP hi} is our {@code /cp}, so
+ * a Cobblify Chat line typed with caps lock never reaches the server. Every registered name and alias is lowercase.
  */
 public final class ClientCommands {
 
@@ -34,8 +38,12 @@ public final class ClientCommands {
         if (message == null) return null;
         String trimmed = message.trim();
         if (!trimmed.startsWith("/")) return null;
-        String name = trimmed.substring(1).split(" ")[0];
-        return HANDLER.getCommands().get(name);
+        return HANDLER.getCommands().get(name(trimmed).toLowerCase(Locale.ROOT));
+    }
+
+    /** The command name of a trimmed {@code /name args...} line, as typed. */
+    private static String name(String trimmed) {
+        return trimmed.substring(1).split(" ")[0];
     }
 
     /**
@@ -46,7 +54,10 @@ public final class ClientCommands {
      */
     public static boolean execute(ICommandSender sender, String message) {
         if (sender == null || find(message) == null) return false;
-        HANDLER.executeCommand(sender, message);
+        // The vanilla handler looks names up as typed: hand it the lowercase name, the rest unchanged.
+        String trimmed = message.trim();
+        String name = name(trimmed);
+        HANDLER.executeCommand(sender, "/" + name.toLowerCase(Locale.ROOT) + trimmed.substring(1 + name.length()));
         return true;
     }
 
