@@ -7,8 +7,14 @@ import java.util.function.LongSupplier;
 
 /**
  * When Cobblify Chat authenticates, connects and disconnects (TASK C5, C6, C8; PLAN 2026-12-01 "ChatLifecycle",
- * Amendments 8, 11, 19). A pure state machine on an injected clock (wall-clock milliseconds in production, the
- * clock ticket expiries are compared with) and an injected random source for the jitter. Client-thread state.
+ * Amendments 8, 11, 19). A pure state machine on an injected clock (monotonic milliseconds in production) and an
+ * injected random source for the jitter. Client-thread state.
+ *
+ * <p>A ticket is kept for the relay's ticket lifetime, {@link #TICKET_LIFE_MS} (12 h), less
+ * {@link #TICKET_MARGIN_MS}, measured on this clock from the moment it arrives. The relay's {@code exp} is an epoch
+ * time on the relay's clock and is not compared with this one, so a client clock that is hours off neither loops the
+ * sign-in nor keeps a ticket past the relay's 12 h. Should the relay ever expire tickets sooner, it says so with close
+ * 4001 or a {@code /ws} 401, and both re-authenticate.
  *
  * <p>Each {@link #tick} returns one action for the caller to perform:
  * <ul>
@@ -44,10 +50,8 @@ public final class ChatLifecycle {
     public static final int MAX_TICKET_REFUSALS = 3;
     /** A ticket is treated as expired this long before its expiry. */
     public static final long TICKET_MARGIN_MS = 60_000L;
-    /** The longest a ticket is kept (the relay issues 12 h tickets). */
-    public static final long TICKET_MAX_MS = 12L * 3600_000L;
-    /** The shortest a fresh ticket is kept, so a client clock far ahead of the relay's cannot loop the sign-in. */
-    public static final long TICKET_MIN_MS = 5L * 60_000L;
+    /** How long the relay's tickets live (server/chat-worker {@code TICKET_TTL_MS}, 12 h). */
+    public static final long TICKET_LIFE_MS = 12L * 3600_000L;
 
     /** What to do now. */
     public enum Action { IDLE, AUTH, CONNECT, DISCONNECT }
@@ -141,9 +145,8 @@ public final class ChatLifecycle {
         long now = clock.getAsLong();
         switch (r.outcome) {
             case OK: {
-                long life = Math.max(TICKET_MIN_MS, Math.min(TICKET_MAX_MS, r.exp - now));
                 ticket = r.ticket;
-                ticketValidUntil = now + life - TICKET_MARGIN_MS;
+                ticketValidUntil = now + TICKET_LIFE_MS - TICKET_MARGIN_MS;
                 ticketOpened = false;
                 return;
             }

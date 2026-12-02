@@ -177,6 +177,37 @@ public class ChatSocketSmokeTest {
         ChatSocketTest.awaitTrue("closed", () -> as2.ended() && bs.ended());
     }
 
+    /**
+     * Code review 1, O1 (not reproduced): a socket that has sent no frame at all, replaced 300 ms after its welcome,
+     * still gets close 4009 from the local relay. The lost close the review measured came from Node's built-in
+     * WebSocket client; raw-socket and Netty clients get it. One sign-in and two upgrades for a fresh name.
+     */
+    @Test
+    public void aSocketReplacedRightAfterItsUpgradeStillSeesClose4009() throws Exception {
+        String name = "SmokeEarly" + (System.nanoTime() & 0xFFFF); // a fresh UUID per run: six upgrades a minute
+        ChatAuthClient.Result r = new ChatAuthClient(httpUrl).authenticate(name, serverId -> { }, () -> true);
+        assertEquals(r.toString(), ChatAuthClient.Outcome.OK, r.outcome);
+        Inbox first = new Inbox();
+        ChatSocket s1 = ChatSocket.open(wsUrl, r.ticket, 1, () -> false, first);
+        ChatSocketTest.awaitTrue("first upgrade", () -> s1.opened() || s1.ended());
+        assertTrue("first opened (" + s1.refusedStatus() + ", " + s1.closeCode() + ")", s1.opened());
+        first.next(ChatProtocol.Welcome.class);
+        Thread.sleep(300); // the relay has settled the first socket (the gap where the close was lost)
+
+        Inbox second = new Inbox();
+        ChatSocket s2 = connect(r.ticket, 2, second);
+        second.next(ChatProtocol.Welcome.class);
+        long end = System.currentTimeMillis() + 5_000;
+        while (!s1.ended() && System.currentTimeMillis() < end) {
+            Thread.sleep(10);
+        }
+        assertTrue("the replaced socket was told (got " + first.raw + ")", s1.ended());
+        assertEquals(ChatProtocol.CLOSE_REPLACED, s1.closeCode());
+        s1.close();
+        s2.close();
+        ChatSocketTest.awaitTrue("closed", s2::ended);
+    }
+
     /** A malformed frame always gets {@code err bad} with no id, so its answer proves earlier frames were handled. */
     private static void barrier(ChatSocket s, Inbox in) throws InterruptedException {
         assertTrue(s.send("sync"));

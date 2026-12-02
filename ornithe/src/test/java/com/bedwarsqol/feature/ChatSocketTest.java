@@ -233,6 +233,93 @@ public class ChatSocketTest {
         awaitTrue("ended", s::ended);
     }
 
+    // ------------------------------------------------------------------ code review 1
+
+    /** A lookup that waits for the test to answer it, recording the thread that asked. */
+    static final class SlowResolver implements ChatSocket.Resolver {
+        final java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        final AtomicReference<Thread> thread = new AtomicReference<Thread>();
+        final AtomicReference<String> host = new AtomicReference<String>();
+        final AtomicInteger calls = new AtomicInteger();
+
+        @Override
+        public InetAddress resolve(String h) throws java.io.IOException {
+            calls.incrementAndGet();
+            thread.set(Thread.currentThread());
+            host.set(h);
+            try {
+                if (!answer.await(WAIT_MS * 2, TimeUnit.MILLISECONDS)) {
+                    throw new java.net.UnknownHostException(h);
+                }
+            } catch (InterruptedException e) {
+                throw new java.net.UnknownHostException(h);
+            }
+            return InetAddress.getLoopbackAddress();
+        }
+    }
+
+    private int serverPort() {
+        return ((InetSocketAddress) server.channel.localAddress()).getPort();
+    }
+
+    /**
+     * I2: the host name lookup never runs on the caller (the client thread): {@code open} returns while a slow lookup
+     * is still waiting, the lookup runs on the chat loop, and the upgrade still names the original host.
+     */
+    @Test
+    public void aSlowHostLookupNeverBlocksTheCaller() throws Exception {
+        SlowResolver dns = new SlowResolver();
+        long t0 = System.nanoTime();
+        ChatSocket s = ChatSocket.open("ws://localhost:" + serverPort() + "/ws", "T1", 7, muted::get, frames, clientGroup,
+                clock::get, CHECK_MS, dns);
+        long tookMs = (System.nanoTime() - t0) / 1_000_000L;
+        try {
+            assertTrue("open returned while the lookup waits (" + tookMs + " ms)", tookMs < 1_000);
+            awaitTrue("the lookup started", () -> dns.calls.get() == 1);
+            assertTrue("the lookup is not on the caller's thread", dns.thread.get() != Thread.currentThread());
+            assertEquals("localhost", dns.host.get());
+            assertFalse(s.ended());
+            assertFalse(s.opened());
+        } finally {
+            dns.answer.countDown();
+        }
+        awaitTrue("handshake completes with the resolved address", s::opened);
+        assertEquals("the upgrade names the host from the URL", "localhost:" + serverPort(), server.host.get());
+        s.close();
+        awaitTrue("ended", s::ended);
+    }
+
+    /** I2: a close that arrives while the lookup runs (no channel yet) ends the attempt and never connects. */
+    @Test
+    public void aCloseDuringTheLookupNeverConnects() throws Exception {
+        SlowResolver dns = new SlowResolver();
+        ChatSocket s = ChatSocket.open("ws://localhost:" + serverPort() + "/ws", "T1", 7, muted::get, frames, clientGroup,
+                clock::get, CHECK_MS, dns);
+        try {
+            awaitTrue("the lookup started", () -> dns.calls.get() == 1);
+            s.close();
+        } finally {
+            dns.answer.countDown();
+        }
+        awaitTrue("ended", s::ended);
+        assertEquals(ChatSocket.ABNORMAL, s.closeCode());
+        assertFalse(s.opened());
+        Thread.sleep(CHECK_MS * 5);
+        assertEquals("never reached the server", 0, server.connections.get());
+    }
+
+    /** I2: a failed lookup ends the attempt like a failed connect. */
+    @Test
+    public void aFailedLookupEndsTheAttempt() throws Exception {
+        ChatSocket s = ChatSocket.open("ws://localhost:" + serverPort() + "/ws", "T1", 7, muted::get, frames, clientGroup,
+                clock::get, CHECK_MS, h -> {
+                    throw new java.net.UnknownHostException(h);
+                });
+        awaitTrue("ended", s::ended);
+        assertEquals(ChatSocket.ABNORMAL, s.closeCode());
+        assertEquals(0, server.connections.get());
+    }
+
     /** The wss engine, without network (the CHAT_TLS_PROBE test runs it against Cloudflare). */
     @Test
     public void theTlsEngineChecksTheHostNameSendsSniAndSpeaksTls12() {
@@ -281,6 +368,7 @@ public class ChatSocketTest {
         final AtomicInteger pings = new AtomicInteger();
         final AtomicInteger pongs = new AtomicInteger();
         final AtomicReference<String> authorization = new AtomicReference<String>();
+        final AtomicReference<String> host = new AtomicReference<String>();
         final AtomicReference<Channel> peer = new AtomicReference<Channel>();
         final BlockingQueue<String> texts = new LinkedBlockingQueue<String>();
         final BlockingQueue<Integer> closeReplies = new LinkedBlockingQueue<Integer>();
@@ -319,6 +407,7 @@ public class ChatSocketTest {
                 if (msg instanceof FullHttpRequest) {
                     FullHttpRequest req = (FullHttpRequest) msg;
                     authorization.set(req.headers().get("Authorization"));
+                    host.set(req.headers().get("Host"));
                     if (!answer.get()) {
                         return;
                     }

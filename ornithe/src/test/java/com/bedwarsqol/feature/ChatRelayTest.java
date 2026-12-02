@@ -1,17 +1,30 @@
 package com.bedwarsqol.feature;
 
+import com.bedwarsqol.feature.chat.ChatLifecycle;
 import com.bedwarsqol.feature.chat.ChatLines;
 import com.bedwarsqol.feature.chat.ChatProtocol;
 import com.bedwarsqol.feature.chat.ChatSendTracker;
+import com.bedwarsqol.rewind.watch.PlaybackConnection;
+import com.bedwarsqol.stats.ChatAuthClient;
+import com.mojang.authlib.GameProfile;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static com.bedwarsqol.feature.chat.ChatLifecycle.Action.AUTH;
+import static com.bedwarsqol.feature.chat.ChatLifecycle.Action.CONNECT;
+import static com.bedwarsqol.feature.chat.ChatLifecycle.Action.DISCONNECT;
+import static com.bedwarsqol.feature.chat.ChatLifecycle.Action.IDLE;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * How {@link ChatRelay} routes server frames to chat lines (TASK C7, C8; PLAN 2026-12-01 Phase 2 contracts,
@@ -97,5 +110,91 @@ public class ChatRelayTest {
                 relay.admin(new String[]{"kill", "on"}));
         assertEquals(1, relay.admin(new String[]{"nonsense"}).size());
         assertNull("no socket", relay.socketForTest());
+    }
+
+    // ------------------------------------------------------------------ code review 1
+
+    private static final UUID SELF = UUID.fromString("6b8a5e1c-2d3f-4a5b-9c8d-7e6f5a4b3c2d");
+    private static final UUID BOB = UUID.fromString("c0ffee00-c0ff-ee00-c0ff-ee00c0ffee00");
+    private static final UUID MOD = new UUID(3, 3);
+
+    /** A play handler on an open connection (vanilla's NetworkManager on an embedded channel), fake profile. */
+    private static PlaybackConnection connection() {
+        return PlaybackConnection.open(null, new GameProfile(SELF, "Alice"));
+    }
+
+    private static PartyRoster party(long at, UUID... members) {
+        PartyNames names = new PartyNames();
+        names.setSelf(SELF, "Alice");
+        PartyRoster r = new PartyRoster(names);
+        java.util.List<HypixelPartyCodec.Member> list = new java.util.ArrayList<HypixelPartyCodec.Member>();
+        list.add(new HypixelPartyCodec.Member(SELF, HypixelPartyCodec.Role.LEADER));
+        for (UUID m : members) {
+            list.add(new HypixelPartyCodec.Member(m, HypixelPartyCodec.Role.MEMBER));
+        }
+        r.onReply(HypixelPartyCodec.Reply.ok(true, list), at);
+        return r;
+    }
+
+    /** Ticks with Party on, Global off, not muted, 10 s after the connect. */
+    private ChatLifecycle.Action decide(NetHandlerPlayClient net, boolean hypixelServer, boolean world) {
+        return relay.decide(net, hypixelServer, world, 10_000, false, true, false);
+    }
+
+    /** I1: Hypixel means the server data says so AND the play connection is open, as Party Roster checks it. */
+    @Test
+    public void onHypixelNeedsAnOpenPlayConnection() {
+        assertFalse("title screen: no play handler, stale Hypixel server data", ChatRelay.onHypixel(null, true));
+        PlaybackConnection c = connection();
+        NetHandlerPlayClient net = c.handler();
+        assertTrue(ChatRelay.onHypixel(net, true));
+        assertFalse("another server", ChatRelay.onHypixel(net, false));
+        c.close();
+        assertFalse("disconnected: the channel is closed", ChatRelay.onHypixel(net, true));
+        assertFalse(ChatRelay.onHypixel(new NetHandlerPlayClient(null, null, null, new GameProfile(SELF, "A")), true));
+    }
+
+    /**
+     * I1, at the call site's decision: after leaving Hypixel for the title screen the server data still says Hypixel,
+     * yet chat disconnects 30 s later and does not reconnect from the menu.
+     */
+    @Test
+    public void theTitleScreenAfterHypixelDisconnectsAfterThirtySecondsAndStaysOff() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        assertEquals(AUTH, decide(c.handler(), true, true));
+        life.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                clock.get() + 12 * 3600_000L));
+        assertEquals(CONNECT, decide(c.handler(), true, true));
+        life.onOpen(life.generation());
+        assertEquals(ChatLifecycle.Socket.OPEN, life.socket());
+
+        c.close(); // "Disconnect": the play connection closes, ServerData is never cleared
+        assertEquals(IDLE, decide(null, true, false));
+        clock.addAndGet(ChatLifecycle.LEAVE_GRACE_MS);
+        assertEquals(DISCONNECT, decide(null, true, false));
+        clock.addAndGet(3600_000L);
+        assertEquals("no reconnect from the menu", IDLE, decide(null, true, false));
+        assertEquals(ChatLifecycle.Socket.CLOSED, life.socket());
+    }
+
+    /** O2: an Error from the sign-in (say a patched authlib) is reported as UNAVAILABLE, so the lifecycle backs off. */
+    @Test
+    public void anErrorInTheSignInIsReportedAsUnavailable() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        assertEquals(AUTH, decide(c.handler(), true, true));
+        relay.signInTask(() -> {
+            throw new NoSuchMethodError("joinServer");
+        }).run();
+        ChatAuthClient.Result r = relay.pendingAuthResultForTest();
+        assertNotNull("a result reaches the tick", r);
+        assertEquals(ChatAuthClient.Outcome.UNAVAILABLE, r.outcome);
+        life.onAuthResult(r);
+        assertFalse(life.authInFlight());
+        assertEquals(1, life.failures());
+        clock.addAndGet(ChatLifecycle.BACKOFF_MAX_MS);
+        assertEquals("tries again after the backoff", AUTH, decide(c.handler(), true, true));
+        c.close();
     }
 }

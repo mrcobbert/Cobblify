@@ -11,6 +11,7 @@ import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -36,6 +37,9 @@ import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLParameters;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.Collections;
 import java.util.Locale;
@@ -48,7 +52,8 @@ import java.util.function.LongSupplier;
  * Amendments 2, 5, 9 and 18). It never touches a Minecraft type.
  *
  * <ul>
- *   <li>One daemon event loop thread for every socket, named {@code cobblify-chat}.</li>
+ *   <li>One daemon event loop thread for every socket, named {@code cobblify-chat}. The host name lookup and the
+ *       connect run there too, so {@link #open} never blocks its caller (the client thread).</li>
  *   <li>The pipeline is pinned: {@code [SslHandler (wss)] -> HttpClientCodec -> HttpObjectAggregator(8192) ->}
  *       a frame handler that drives a {@link WebSocketClientHandshaker13} itself (no
  *       {@code WebSocketClientProtocolHandler}, which hides close codes and pongs on this Netty, and no
@@ -85,6 +90,11 @@ public final class ChatSocket {
     /** Text frames, on the socket's event loop. */
     public interface Listener {
         void onText(ChatSocket socket, String text);
+    }
+
+    /** A host name lookup. */
+    interface Resolver {
+        InetAddress resolve(String host) throws IOException;
     }
 
     /** The one daemon event loop, created on first use. */
@@ -127,12 +137,19 @@ public final class ChatSocket {
     public static ChatSocket open(String wsUrl, String ticket, int generation, BooleanSupplier muted,
                                   Listener listener) {
         return open(wsUrl, ticket, generation, muted, listener, null, ChatSocket::monotonicMs,
-                ChatLink.CHECK_EVERY_MS);
+                ChatLink.CHECK_EVERY_MS, InetAddress::getByName);
     }
 
     /** With an event loop group, a clock and a check period (tests); a null group is the shared daemon loop. */
     static ChatSocket open(String wsUrl, String ticket, int generation, BooleanSupplier muted, Listener listener,
                            EventLoopGroup group, LongSupplier clock, long checkEveryMs) {
+        return open(wsUrl, ticket, generation, muted, listener, group, clock, checkEveryMs,
+                InetAddress::getByName);
+    }
+
+    /** With a host name lookup as well (tests). */
+    static ChatSocket open(String wsUrl, String ticket, int generation, BooleanSupplier muted, Listener listener,
+                           EventLoopGroup group, LongSupplier clock, long checkEveryMs, Resolver resolver) {
         ChatSocket s = new ChatSocket(generation, muted, listener, clock);
         if (muted.getAsBoolean()) {
             s.closedForPlayback = true;
@@ -145,8 +162,8 @@ public final class ChatSocket {
             return s;
         }
         try {
-            s.connect(t, ticket, group != null ? group : Loop.GROUP, checkEveryMs);
-        } catch (RuntimeException e) {
+            s.connect(t, ticket, group != null ? group : Loop.GROUP, checkEveryMs, resolver);
+        } catch (RuntimeException e) { // the loop refused the task (shut down)
             DiagLog.log("chat: socket start failed " + e.getClass().getSimpleName());
             s.end(ABNORMAL);
         }
@@ -307,13 +324,55 @@ public final class ChatSocket {
         }
     }
 
-    private void connect(final Target t, String ticket, EventLoopGroup group, final long checkEveryMs) {
+    /**
+     * Starts the attempt on the event loop and returns at once: the host name lookup blocks (Netty 4.0 has no
+     * resolver of its own, and {@code Bootstrap.connect(host, port)} looks the name up on the calling thread), so it
+     * must never run on the caller, which is the client thread. The lookup and the connect run as one task on the
+     * chat loop; TLS (SNI, endpoint identification) and the upgrade's {@code Host} still use the URL's host name. A
+     * {@link #close()} that arrives before the channel exists is seen before and after the lookup, and once the
+     * channel is assigned.
+     */
+    private void connect(final Target t, final String ticket, EventLoopGroup group, final long checkEveryMs,
+                         final Resolver resolver) {
+        final EventLoop loop = group.next();
+        loop.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (closeRequested) {
+                    end(ABNORMAL);
+                    return;
+                }
+                InetAddress address;
+                try {
+                    address = resolver.resolve(t.host);
+                } catch (IOException | RuntimeException e) {
+                    DiagLog.log("chat: lookup failed " + e.getClass().getSimpleName());
+                    end(ABNORMAL);
+                    return;
+                }
+                if (closeRequested || address == null) {
+                    end(ABNORMAL);
+                    return;
+                }
+                try {
+                    start(t, ticket, loop, checkEveryMs, new InetSocketAddress(address, t.port));
+                } catch (RuntimeException e) {
+                    DiagLog.log("chat: socket start failed " + e.getClass().getSimpleName());
+                    end(ABNORMAL);
+                }
+            }
+        });
+    }
+
+    /** Event loop: the connect to the looked-up address. */
+    private void start(final Target t, String ticket, EventLoop loop, final long checkEveryMs,
+                       InetSocketAddress address) {
         HttpHeaders headers = new DefaultHttpHeaders();
         headers.add("Authorization", "Bearer " + ticket);
         final WebSocketClientHandshaker13 handshaker = new WebSocketClientHandshaker13(t.uri, WebSocketVersion.V13,
                 null, false, headers, MAX_FRAME_PAYLOAD);
         Bootstrap b = new Bootstrap()
-                .group(group)
+                .group(loop)
                 .channel(NioSocketChannel.class)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MS)
                 .option(ChannelOption.TCP_NODELAY, true)
@@ -330,8 +389,11 @@ public final class ChatSocket {
                         frames.startChecks(ch, checkEveryMs);
                     }
                 });
-        ChannelFuture f = b.connect(t.host, t.port);
+        ChannelFuture f = b.connect(address);
         channel = f.channel();
+        if (closeRequested) {
+            f.channel().close(); // close() ran before the channel was assigned and found none
+        }
         f.channel().closeFuture().addListener(new ChannelFutureListener() {
             @Override
             public void operationComplete(ChannelFuture future) {

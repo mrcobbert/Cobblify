@@ -18,6 +18,8 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.exceptions.AuthenticationException;
 import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.network.NetHandlerPlayClient;
+import net.minecraft.network.NetworkManager;
 import net.minecraft.util.ChatComponentText;
 
 import java.util.Collections;
@@ -30,6 +32,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Cobblify Chat's owner on the client thread (TASK C5-C8; PLAN 2026-12-01 "ChatRelay", Amendments 5, 6, 8, 11, 19,
@@ -39,8 +42,9 @@ import java.util.function.LongSupplier;
  *
  * <ul>
  *   <li>Each client tick: the socket's end (or open) and the sign-in result are polled and reported to the
- *       lifecycle, then {@link ChatLifecycle#tick} runs on the wall clock (tickets expire in relay time) and its
- *       action is performed. Polling, not callbacks, so an outcome that happens while a recording plays (when the
+ *       lifecycle, then {@link ChatLifecycle#tick} runs on the monotonic clock and its action is performed. "On
+ *       Hypixel" is the Hypixel server data plus an open play connection ({@link #onHypixel}). The socket opens on
+ *       the chat thread, host name lookup included, so a slow resolver never stalls this thread. Polling, not callbacks, so an outcome that happens while a recording plays (when the
  *       tick does not run and queued work is dropped) is still seen afterwards.</li>
  *   <li>AUTH: on one daemon thread, {@link ChatAuthClient#authenticate} with authlib {@code joinServer} as the
  *       joiner. The session's access token goes only into that call. The attempt is dropped if the server connection
@@ -58,7 +62,7 @@ import java.util.function.LongSupplier;
  */
 public final class ChatRelay {
 
-    private static final ChatRelay INSTANCE = new ChatRelay(System::currentTimeMillis);
+    private static final ChatRelay INSTANCE = new ChatRelay(ChatRelay::monotonic);
     private static final ClientSettings DEFAULTS = new ClientSettings();
 
     /** The sign-in thread: one attempt at a time (the lifecycle allows only one). */
@@ -106,7 +110,10 @@ public final class ChatRelay {
         }
     };
 
-    /** {@code clock}: the wall clock in milliseconds (the relay's ticket expiries are epoch milliseconds). */
+    /**
+     * {@code clock}: milliseconds on a monotonic clock. Nothing here compares with the relay's epoch times: a ticket
+     * lives the relay's 12 h from its arrival ({@link ChatLifecycle}), so a skewed wall clock cannot shorten it.
+     */
     ChatRelay(LongSupplier clock) {
         this.clock = clock;
         this.life = new ChatLifecycle(clock, new Random());
@@ -148,7 +155,7 @@ public final class ChatRelay {
             life.onAuthResult(r);
         }
 
-        ChatLifecycle.Action a = life.tick(HypixelContext.isOnHypixel(), world, since,
+        ChatLifecycle.Action a = decide(mc.getNetHandler(), HypixelContext.isOnHypixel(), world, since,
                 PlaybackGate.muted() || closedForPlayback, party, global);
         switch (a) {
             case AUTH:
@@ -258,6 +265,23 @@ public final class ChatRelay {
     // ------------------------------------------------------------------ internals (client thread)
 
     /**
+     * On Hypixel for the lifecycle: the server data says Hypixel ({@code hypixelServer}, from
+     * {@link HypixelContext#isOnHypixel()}) and the play connection is open, the check Party Roster and Session Stats
+     * make. The server data alone is not enough: 1.8.9 never clears it on disconnect, so it still says Hypixel at the
+     * title screen and the server list.
+     */
+    static boolean onHypixel(NetHandlerPlayClient net, boolean hypixelServer) {
+        NetworkManager nm = net == null ? null : net.getNetworkManager();
+        return hypixelServer && nm != null && nm.isChannelOpen();
+    }
+
+    /** One lifecycle decision from this tick's connection state ({@code net}: {@code mc.getNetHandler()}). */
+    ChatLifecycle.Action decide(NetHandlerPlayClient net, boolean hypixelServer, boolean world, long since,
+                                boolean muted, boolean party, boolean global) {
+        return life.tick(onHypixel(net, hypixelServer), world, since, muted, party, global);
+    }
+
+    /**
      * Reports the socket's open and end to the lifecycle. True when it ended because a recording played: the caller
      * then ticks as muted, which drops it without counting a failure.
      */
@@ -303,19 +327,32 @@ public final class ChatRelay {
         final int epoch = connection.get();
         DiagLog.log("chat: sign-in start");
         try {
-            AUTH.execute(() -> {
-                ChatAuthClient.Result r;
-                try {
-                    r = new ChatAuthClient(url).authenticate(name, serverId -> join(mc, serverId),
-                            () -> connection.get() == epoch && inWorld);
-                } catch (RuntimeException e) {
-                    r = ChatAuthClient.Result.failed(ChatAuthClient.Outcome.UNAVAILABLE, 0);
-                }
-                authResult.set(r);
-            });
+            AUTH.execute(signInTask(() -> new ChatAuthClient(url).authenticate(name, serverId -> join(mc, serverId),
+                    () -> connection.get() == epoch && inWorld)));
         } catch (RejectedExecutionException e) {
             authResult.set(ChatAuthClient.Result.failed(ChatAuthClient.Outcome.UNAVAILABLE, 0));
         }
+    }
+
+    /**
+     * The sign-in thread's task: runs {@code attempt} and hands its result to the client tick. Anything it throws,
+     * an {@code Error} included (say a {@code NoSuchMethodError} from a patched authlib), is reported as
+     * {@code UNAVAILABLE}, so the lifecycle backs off and retries instead of waiting for a result forever.
+     */
+    Runnable signInTask(final Supplier<ChatAuthClient.Result> attempt) {
+        return () -> {
+            ChatAuthClient.Result r;
+            try {
+                r = attempt.get();
+                if (r == null) {
+                    r = ChatAuthClient.Result.failed(ChatAuthClient.Outcome.UNAVAILABLE, 0);
+                }
+            } catch (Throwable t) {
+                DiagLog.log("chat: sign-in failed " + t.getClass().getSimpleName());
+                r = ChatAuthClient.Result.failed(ChatAuthClient.Outcome.UNAVAILABLE, 0);
+            }
+            authResult.set(r);
+        };
     }
 
     /** Sign-in thread: the Mojang join for {@code serverId}. The access token goes only into this call. */
@@ -425,5 +462,14 @@ public final class ChatRelay {
 
     ChatSocket socketForTest() {
         return socket;
+    }
+
+    ChatLifecycle lifecycleForTest() {
+        return life;
+    }
+
+    /** The sign-in result waiting for the next tick, or null. */
+    ChatAuthClient.Result pendingAuthResultForTest() {
+        return authResult.get();
     }
 }

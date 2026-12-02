@@ -167,14 +167,34 @@ public class ChatLifecycleTest {
         assertEquals(AUTH, tick());
     }
 
+    /**
+     * Code review 1, O3: the ticket's life is the relay's (12 h) measured on this clock, whatever the client's wall
+     * clock says about {@code exp}. Here the client is 13 h ahead, so {@code exp} looks an hour old on arrival.
+     */
     @Test
-    public void aSkewedClockStillKeepsATicketForMinutes() {
+    public void aClientClockFarAheadOfTheRelayStillKeepsTheTicketForTwelveHours() {
         assertEquals(AUTH, tick());
         life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice", now - HOUR));
         assertEquals(CONNECT, tick());
         life.onOpen(life.generation());
-        now += 3 * 60_000;
+        now += 4 * 60_000 + 1;
+        assertEquals("no sign-in loop every 4 minutes", IDLE, tick());
+        now += 12 * HOUR - 60_000 - (4 * 60_000 + 1) - 1;
         assertEquals(IDLE, tick());
+        now += 1;
+        assertEquals("a minute before the relay's 12 h", DISCONNECT, tick());
+    }
+
+    /** Code review 1, O3: a client clock behind the relay cannot stretch the ticket past the relay's 12 h either. */
+    @Test
+    public void aClientClockBehindTheRelayStillDropsTheTicketAtTwelveHours() {
+        assertEquals(AUTH, tick());
+        life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                now + 25 * HOUR));
+        assertEquals(CONNECT, tick());
+        life.onOpen(life.generation());
+        now += 12 * HOUR - 60_000;
+        assertEquals(DISCONNECT, tick());
     }
 
     // ------------------------------------------------------------------ backoff
