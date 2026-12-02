@@ -60,7 +60,8 @@ public class ChatLifecycleTest {
     }
 
     private ChatAuthClient.Result okTicket() {
-        return ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice", now + 12 * HOUR);
+        return ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice", now + 12 * HOUR,
+                12 * HOUR);
     }
 
     /** Drives to an open socket and returns its generation. */
@@ -174,7 +175,8 @@ public class ChatLifecycleTest {
     @Test
     public void aClientClockFarAheadOfTheRelayStillKeepsTheTicketForTwelveHours() {
         assertEquals(AUTH, tick());
-        life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice", now - HOUR));
+        life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice", now - HOUR,
+                12 * HOUR));
         assertEquals(CONNECT, tick());
         life.onOpen(life.generation());
         now += 4 * 60_000 + 1;
@@ -190,11 +192,57 @@ public class ChatLifecycleTest {
     public void aClientClockBehindTheRelayStillDropsTheTicketAtTwelveHours() {
         assertEquals(AUTH, tick());
         life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
-                now + 25 * HOUR));
+                now + 25 * HOUR, 12 * HOUR));
         assertEquals(CONNECT, tick());
         life.onOpen(life.generation());
         now += 12 * HOUR - 60_000;
         assertEquals(DISCONNECT, tick());
+    }
+
+    /**
+     * PLAN 2026-12-02 Amendment 13: the relay ends a ticket with the player certificate (min(12 h, keyExpires)) and
+     * says how long it has left ({@code ttl}); the ticket is kept that long from its arrival on this clock, less the
+     * 60 s margin, not a fixed 12 h.
+     */
+    @Test
+    public void theTicketLivesTheRelaysTtlFromArrivalLessTheMargin() {
+        assertEquals(AUTH, tick());
+        life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                now + 99 * HOUR, 8 * HOUR));
+        assertEquals(CONNECT, tick());
+        life.onOpen(life.generation());
+        now += 8 * HOUR - 60_000 - 1;
+        assertEquals(IDLE, tick());
+        now += 1;
+        assertEquals("a minute before the relay's 8 h", DISCONNECT, tick());
+        assertNull(life.ticket());
+        assertEquals(AUTH, tick());
+    }
+
+    /** A ttl over 12 h is held to the relay's documented maximum. */
+    @Test
+    public void aTtlOverTwelveHoursIsHeldToTwelve() {
+        assertEquals(AUTH, tick());
+        life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                now + 99 * HOUR, 48 * HOUR));
+        assertEquals(CONNECT, tick());
+        life.onOpen(life.generation());
+        now += 12 * HOUR - 60_000;
+        assertEquals(DISCONNECT, tick());
+    }
+
+    /** A ticket with no more than the margin left is no ticket: back off (no sign-in loop), then sign in again. */
+    @Test
+    public void aTicketWithinTheMarginOfItsEndBacksOff() {
+        assertEquals(AUTH, tick());
+        life.onAuthResult(ChatAuthClient.Result.ok("t", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                now + 60_000, 60_000));
+        assertNull(life.ticket());
+        assertFalse(life.authInFlight());
+        assertEquals(1, life.failures());
+        assertEquals("backing off", IDLE, tick());
+        now += 1_000;
+        assertEquals(AUTH, tick());
     }
 
     // ------------------------------------------------------------------ backoff

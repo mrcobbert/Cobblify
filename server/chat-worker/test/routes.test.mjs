@@ -1,20 +1,25 @@
 /**
- * The Worker router (C1, Amendments 12, 17, 19), driven in-process with an injected env: a HUB
- * namespace stub records every call, so "refused before the Durable Object" is asserted directly.
- * Mojang is a stubbed fetch. Statuses: /auth/finish 400/401/403/502, /ws 401/403/426/429.
+ * The Worker router (C1, Amendments 12, 17, 19; TASK 2026-12-02 S1), driven in-process with an injected env: a HUB
+ * namespace stub records every call, so "refused before the Durable Object" is asserted directly. /auth/finish
+ * verifies a Mojang-signed proof with baked keys (a test "Mojang" key through MOJANG_TEST_KEYS on a loopback host)
+ * and makes no outbound request: both deps.fetch and globalThis.fetch are spies that must stay unused.
+ * Statuses: /auth/finish 400/401 {code}/403/503, /ws 401/403/426/429.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { route } from "../src/router.js";
 import { createUpgradeLimiter } from "../src/limits.js";
-import { deriveServerId, issueTicket, verifyTicket } from "../src/auth.js";
+import { issueTicket, verifyTicket } from "../src/auth.js";
+import { createFakeMojang } from "../scripts/fake-mojang.mjs";
 
 const KEY = "dev-only-test-key-0123456789abcdef0123456789abcdef";
 const T = 1_764_633_600_000;
 const ALICE = "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d";
 const BOB = "9f0e1d2c3b4a59687766554433221100";
-const SALT = "0123456789abcdef0123456789abcdef";
-const BASE = "http://mojang.test";
+const LOCAL = "http://127.0.0.1:8787";
+const AUTH = JSON.parse(readFileSync(new URL("./fixtures/frames.json", import.meta.url), "utf8")).auth;
+const MOJANG = createFakeMojang();
 
 function makeHub({ banned = [], wsResponse = null, banThrows = false } = {}) {
   const calls = { idFromName: [], get: [], fetch: [], isBanned: [] };
@@ -36,27 +41,39 @@ function makeHub({ banned = [], wsResponse = null, banThrows = false } = {}) {
   return { ns, calls };
 }
 
-function mojang(handler) {
+/** A fetch that must never be called: the sign-in makes no outbound request. */
+function forbiddenFetch() {
   const calls = [];
-  const f = async (url, init) => { calls.push(String(url)); return handler(new URL(String(url)), calls.length); };
+  const f = async (url) => { calls.push(String(url)); throw new Error("outbound fetch during sign-in: " + url); };
   f.calls = calls;
   return f;
 }
 
-const joinedAs = (id, name) => mojang(() => Response.json({ id, name }));
-
-function setup({ hub = makeHub(), fetch = joinedAs(ALICE, "Alice"), env: extra = {}, now = T } = {}) {
+function setup({ hub = makeHub(), env: extra = {}, now = T, origin = LOCAL } = {}) {
   const clock = { t: now };
-  const sleeps = [];
-  const deps = {
-    now: () => clock.t,
-    fetch,
-    sleep: async (ms) => { sleeps.push(ms); },
-    upgrades: createUpgradeLimiter(),
-  };
-  const env = { TOKEN_KEY: KEY, HUB: hub.ns, MOJANG_SESSION_URL: BASE, ...extra };
-  const call = (path, init = {}) => route(new Request("https://chat.test" + path, init), env, deps);
-  return { hub, fetch, deps, env, clock, sleeps, call };
+  const fetch = forbiddenFetch();
+  const deps = { now: () => clock.t, fetch, upgrades: createUpgradeLimiter() };
+  const env = { TOKEN_KEY: KEY, HUB: hub.ns, MOJANG_TEST_KEYS: MOJANG.publicKeyB64, ...extra };
+  const call = (path, init = {}) => route(new Request(origin + path, init), env, deps);
+  return { hub, fetch, deps, env, clock, call };
+}
+
+/** Runs fn with globalThis.fetch and console.log replaced; returns the log lines. fn must leave fetch unused. */
+async function guarded(fn) {
+  const realFetch = globalThis.fetch;
+  const realLog = console.log;
+  const global = forbiddenFetch();
+  const logs = [];
+  globalThis.fetch = global;
+  console.log = (...parts) => { logs.push(parts.join(" ")); };
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = realFetch;
+    console.log = realLog;
+  }
+  assert.deepEqual(global.calls, [], "globalThis.fetch was never called");
+  return logs;
 }
 
 const post = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -92,99 +109,135 @@ test("POST /auth/start returns a signed nonce valid 60 s", async () => {
   assert.match(nonce, /^[0-9a-f]{40}\.\d+\.[A-Za-z0-9_-]{43}$/);
 });
 
-test("POST /auth/finish: salted serverId to hasJoined, identity from Mojang, a 12 h ticket", async () => {
-  const s = setup();
+async function proofFor(s, { uuid = ALICE, name = "Alice", ...rest } = {}) {
   const { nonce } = await startNonce(s);
-  const r = await s.call("/auth/finish", post({ name: "alice", nonce, salt: SALT }));
-  assert.equal(r.status, 200);
-  const body = await r.json();
-  assert.equal(body.uuid, ALICE);
-  assert.equal(body.name, "Alice", "Mojang's spelling, not the request's");
-  assert.equal(body.exp, T + 12 * 3600 * 1000);
-  assert.deepEqual(await verifyTicket(s.env, body.ticket, T), { uuid: ALICE, name: "Alice", exp: body.exp });
-  const sid = await deriveServerId(nonce.split(".")[0], SALT);
-  assert.deepEqual(s.fetch.calls, [`${BASE}/session/minecraft/hasJoined?username=alice&serverId=${sid}`]);
-  assert.notEqual(sid, nonce.split(".")[0], "the raw nonce is never the serverId");
+  return MOJANG.proof({ nonce, uuid, name, now: s.clock.t, ...rest });
+}
+
+test("POST /auth/finish: a Mojang-signed proof gets a ticket for the certificate's UUID and the textures' name, with no outbound request", async () => {
+  let s;
+  const logs = await guarded(async () => {
+    s = setup();
+    const r = await s.call("/auth/finish", post(await proofFor(s)));
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.deepEqual(Object.keys(body), ["ticket", "uuid", "name", "exp", "ttl"]);
+    assert.equal(body.uuid, ALICE);
+    assert.equal(body.name, "Alice");
+    assert.equal(body.exp, T + 12 * 3600 * 1000);
+    assert.equal(body.ttl, 12 * 3600 * 1000);
+    assert.deepEqual(await verifyTicket(s.env, body.ticket, T), { uuid: ALICE, name: "Alice", exp: body.exp });
+  });
+  assert.deepEqual(s.fetch.calls, [], "deps.fetch was never called");
   assert.deepEqual(s.hub.calls.isBanned, [ALICE], "one ban RPC");
   assert.deepEqual(s.hub.calls.idFromName, ["hub"]);
+  assert.deepEqual(logs, []);
 });
 
-test("POST /auth/finish defaults to Mojang's real session server", async () => {
-  const s = setup({ env: { MOJANG_SESSION_URL: undefined } });
-  const { nonce } = await startNonce(s);
-  assert.equal((await s.call("/auth/finish", post({ name: "Alice", nonce, salt: SALT }))).status, 200);
-  assert.ok(s.fetch.calls[0].startsWith("https://sessionserver.mojang.com/session/minecraft/hasJoined?"));
+test("POST /auth/finish: the shared fixture's body (the Java client's exact bytes) gets the fixture's ticket identity", async () => {
+  await guarded(async () => {
+    const s = setup({ now: AUTH.now, env: { TOKEN_KEY: AUTH.tokenKey, MOJANG_TEST_KEYS: AUTH.mojangTestPublicKeys.join(",") } });
+    const r = await s.call("/auth/finish", post(AUTH.finishBody));
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.deepEqual({ uuid: body.uuid, name: body.name, exp: body.exp, ttl: body.ttl }, AUTH.ticket);
+    assert.deepEqual(s.fetch.calls, []);
+  });
 });
 
-test("POST /auth/finish: malformed requests are 400 and never reach Mojang", async () => {
+test("POST /auth/finish: the ticket never outlives the certificate; ttl says how long it has left", async () => {
   const s = setup();
-  const { nonce } = await startNonce(s);
+  const cert = MOJANG.issueCertificate(ALICE, { keyExpires: T + 5 * 3600_000 });
+  const r = await s.call("/auth/finish", post(await proofFor(s, { cert })));
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.equal(body.exp, T + 5 * 3600_000);
+  assert.equal(body.ttl, 5 * 3600_000);
+});
+
+test("POST /auth/finish: test keys are ignored on a non-loopback host, so a test-signed proof is refused (key)", async () => {
+  await guarded(async () => {
+    const s = setup({ origin: "https://chat.test" });
+    const r = await s.call("/auth/finish", post(await proofFor(s)));
+    assert.equal(r.status, 401);
+    assert.deepEqual(await r.json(), { code: "key" });
+    assert.equal(s.hub.calls.isBanned.length, 0);
+  });
+});
+
+test("POST /auth/finish: each refusal is 401 with its code, logged as {auth:code} with no identity, before the hub", async () => {
+  const other = createFakeMojang();
+  const make = {
+    nonce: async (s) => ({ ...(await proofFor(s)), nonce: "00".repeat(20) + ".1.x" }),
+    "key-expired": (s) => proofFor(s, { cert: MOJANG.issueCertificate(ALICE, { keyExpires: T }) }),
+    key: (s) => proofFor(s, { cert: other.issueCertificate(ALICE, { keyExpires: T + 3600_000 }) }),
+    sig: async (s) => {
+      const p = await proofFor(s);
+      return { ...p, sig: (await proofFor(s)).sig };
+    },
+    profile: (s) => proofFor(s, { textures: MOJANG.signTextures({ profileId: BOB, profileName: "Alice", timestamp: T }) }),
+  };
+  for (const [code, build] of Object.entries(make)) {
+    let s;
+    const logs = await guarded(async () => {
+      s = setup();
+      const r = await s.call("/auth/finish", post(await build(s)));
+      assert.equal(r.status, 401, code);
+      assert.deepEqual(await r.json(), { code });
+    });
+    assert.deepEqual(logs, [JSON.stringify({ auth: code })], code);
+    assert.deepEqual(s.fetch.calls, []);
+    assert.equal(s.hub.calls.get.length, 0, "the hub is not touched");
+    for (const l of logs) assert.ok(!l.includes(ALICE) && !l.includes("Alice"), "no identity in the log");
+  }
+});
+
+test("POST /auth/finish: an expired nonce is 401 nonce", async () => {
+  const s = setup();
+  const p = await proofFor(s);
+  s.clock.t = T + 60_001;
+  const r = await s.call("/auth/finish", post(p));
+  assert.equal(r.status, 401);
+  assert.deepEqual(await r.json(), { code: "nonce" });
+});
+
+test("POST /auth/finish: malformed requests are 400 and never reach the hub", async () => {
+  const s = setup();
+  const good = await proofFor(s);
   for (const body of [
     "not json", "[]", "null",
-    { nonce, salt: SALT },
-    { name: "Alice", salt: SALT },
-    { name: "Alice", nonce },
-    { name: "Alice", nonce, salt: "short" },
-    { name: "Alice", nonce, salt: SALT.toUpperCase() },
-    { name: "bad name!", nonce, salt: SALT },
-    { name: "x".repeat(17), nonce, salt: SALT },
-    { name: "Alice", nonce: 5, salt: SALT },
-    JSON.stringify({ name: "Alice", nonce, salt: SALT, pad: "x".repeat(1100) }),
+    { ...good, nonce: undefined },
+    { ...good, uuid: "short" },
+    { ...good, key: "%%%" },
+    { ...good, keyExpires: "soon" },
+    { ...good, sig: undefined },
+    { ...good, textures: null },
+    { name: "Alice", nonce: good.nonce, salt: "0123456789abcdef0123456789abcdef" },
+    JSON.stringify({ ...good, pad: "x".repeat(8200) }),
   ]) {
     const r = await s.call("/auth/finish", post(body));
     assert.equal(r.status, 400, JSON.stringify(body).slice(0, 60));
   }
-  assert.equal(s.fetch.calls.length, 0);
-});
-
-test("POST /auth/finish: a bad or expired nonce is 401 and never reaches Mojang", async () => {
-  const s = setup();
-  const { nonce } = await startNonce(s);
-  const [hex, e, sig] = nonce.split(".");
-  const tampered = `${hex.slice(0, -1)}${hex.endsWith("0") ? "1" : "0"}.${e}.${sig}`;
-  assert.equal((await s.call("/auth/finish", post({ name: "Alice", nonce: tampered, salt: SALT }))).status, 401);
-  s.clock.t = T + 60_001;
-  assert.equal((await s.call("/auth/finish", post({ name: "Alice", nonce, salt: SALT }))).status, 401);
-  assert.equal(s.fetch.calls.length, 0);
-});
-
-test("POST /auth/finish: hasJoined not 200 is 401", async () => {
-  for (const res of [() => new Response(null, { status: 204 }), () => new Response("x", { status: 403 })]) {
-    const s = setup({ fetch: mojang(res) });
-    const { nonce } = await startNonce(s);
-    assert.equal((await s.call("/auth/finish", post({ name: "Alice", nonce, salt: SALT }))).status, 401);
-    assert.equal(s.hub.calls.isBanned.length, 0);
-  }
-});
-
-test("POST /auth/finish: Mojang unreachable twice is 502, after one retry 250 ms later", async () => {
-  const s = setup({ fetch: mojang(() => { throw new TypeError("network"); }) });
-  const { nonce } = await startNonce(s);
-  const r = await s.call("/auth/finish", post({ name: "Alice", nonce, salt: SALT }));
-  assert.equal(r.status, 502);
-  assert.equal(s.fetch.calls.length, 2);
-  assert.deepEqual(s.sleeps, [250]);
+  assert.equal(s.hub.calls.get.length, 0);
 });
 
 test("POST /auth/finish: a banned UUID is 403 {code:'banned'}", async () => {
   const s = setup({ hub: makeHub({ banned: [ALICE] }) });
-  const { nonce } = await startNonce(s);
-  const r = await s.call("/auth/finish", post({ name: "Alice", nonce, salt: SALT }));
+  const r = await s.call("/auth/finish", post(await proofFor(s)));
   assert.equal(r.status, 403);
   assert.deepEqual(await r.json(), { code: "banned" });
 });
 
 test("POST /auth/finish: an unreachable hub fails closed with 503", async () => {
   const s = setup({ hub: makeHub({ banThrows: true }) });
-  const { nonce } = await startNonce(s);
-  assert.equal((await s.call("/auth/finish", post({ name: "Alice", nonce, salt: SALT }))).status, 503);
+  assert.equal((await s.call("/auth/finish", post(await proofFor(s)))).status, 503);
 });
 
 test("no TOKEN_KEY (or a short one): auth and /ws answer 503, health still works", async () => {
   for (const TOKEN_KEY of [undefined, "", "short"]) {
     const s = setup({ env: { TOKEN_KEY } });
     assert.equal((await s.call("/auth/start", { method: "POST" })).status, 503);
-    assert.equal((await s.call("/auth/finish", post({ name: "Alice", nonce: "x", salt: SALT }))).status, 503);
+    assert.equal((await s.call("/auth/finish", post({ nonce: "x" }))).status, 503);
     assert.equal((await s.call("/ws", { headers: { upgrade: "websocket", authorization: "Bearer x" } })).status, 503);
     assert.equal((await s.call("/health")).status, 200);
     assert.equal(s.hub.calls.get.length, 0);

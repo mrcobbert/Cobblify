@@ -1,15 +1,22 @@
 /**
- * Auth primitives (C1): the stateless signed nonce (60 s), the 12 h ticket with a key id for
- * rotation, the salted serverId, and the Mojang hasJoined call (one retry after 250 ms on a network
- * error, the identity taken from Mojang's answer, never from the request).
+ * Auth primitives: the stateless signed nonce (60 s), the ticket with a key id for rotation (12 h at most, never
+ * past the player certificate), and the proof check (TASK 2026-12-02 S1): a Mojang-signed player certificate, a
+ * signature by its key over our nonce, and Mojang's signed textures for the name. Verified with baked keys and no
+ * network: the fixture's vector, every refusal code, the real captured Mojang textures, and the test-key guard.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
-  issueNonce, verifyNonce, issueTicket, verifyTicket, deriveServerId, hasJoined, lookupProfile,
-  NONCE_TTL_MS, TICKET_TTL_MS, signingKeys,
+  issueNonce, verifyNonce, issueTicket, verifyTicket, lookupProfile, parseProof, verifyProof, verifyTextures,
+  certificatePayload, mojangKeys, NONCE_TTL_MS, TICKET_TTL_MS, CHALLENGE_PREFIX, signingKeys,
 } from "../src/auth.js";
+import { PLAYER_CERTIFICATE_KEYS, PROFILE_PROPERTY_KEYS } from "../src/mojang-keys.js";
+import { createFakeMojang, certificatePayload as fakePayload } from "../scripts/fake-mojang.mjs";
+
+const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/frames.json", import.meta.url), "utf8"));
+const AUTH = FIXTURE.auth;
 
 const KEY = "dev-only-test-key-0123456789abcdef0123456789abcdef";
 const KEY2 = "second-dev-only-key-fedcba9876543210fedcba98765432";
@@ -132,11 +139,6 @@ test("ticket: the signing format is reproducible, and a signed payload with bad 
   await assert.rejects(issueTicket(env, { uuid: ALICE, name: "bad name" }, T));
 });
 
-test("deriveServerId hashes the prefix, nonce hex and salt", async () => {
-  const id = await deriveServerId("a".repeat(40), "b".repeat(32));
-  assert.equal(id, "33ad50dcb2b1eded2b00550537e0092866c120b5");
-});
-
 function fakeFetch(handler) {
   const calls = [];
   const f = async (url, init) => {
@@ -147,54 +149,152 @@ function fakeFetch(handler) {
   return f;
 }
 
-test("hasJoined: exact URL with username and serverId, no ip; identity from Mojang's answer", async () => {
-  const fetchImpl = fakeFetch(() => Response.json({ id: ALICE, name: "Alice", properties: [] }));
-  const r = await hasJoined({ base: "https://sessionserver.mojang.com", name: "alice", serverId: "ab".repeat(20), fetchImpl, sleep: async () => {} });
-  assert.deepEqual(r, { status: "ok", uuid: ALICE, name: "Alice" });
-  assert.deepEqual(fetchImpl.calls, [
-    `https://sessionserver.mojang.com/session/minecraft/hasJoined?username=alice&serverId=${"ab".repeat(20)}`,
-  ]);
-  assert.ok(!fetchImpl.calls[0].includes("ip="));
+test("ticket: never outlives the player certificate (min(12 h, notAfter))", async () => {
+  const early = await issueTicket(env, { uuid: ALICE, name: "Alice" }, T, T + 3600_000);
+  assert.equal(early.exp, T + 3600_000);
+  const late = await issueTicket(env, { uuid: ALICE, name: "Alice" }, T, T + 47 * 3600_000);
+  assert.equal(late.exp, T + TICKET_TTL_MS);
+  assert.deepEqual(await verifyTicket(env, early.ticket, T), { uuid: ALICE, name: "Alice", exp: T + 3600_000 });
 });
 
-test("hasJoined: a dashed Mojang id is normalized; a trailing slash on the base is tolerated", async () => {
-  const fetchImpl = fakeFetch(() => Response.json({ id: "6b8a5e1c-2d3f-4a5b-9c8d-7e6f5a4b3c2d", name: "Alice" }));
-  const r = await hasJoined({ base: "http://127.0.0.1:9/", name: "Alice", serverId: "c".repeat(40), fetchImpl, sleep: async () => {} });
-  assert.equal(r.uuid, ALICE);
-  assert.equal(fetchImpl.calls[0], `http://127.0.0.1:9/session/minecraft/hasJoined?username=Alice&serverId=${"c".repeat(40)}`);
+// ---------------------------------------------------------------- the proof (S1)
+
+const MOJANG = createFakeMojang();
+const TEST_KEYS = { certificate: [MOJANG.publicKeyB64], profile: [MOJANG.publicKeyB64] };
+const NONCE_HEX = "ab".repeat(20);
+const NONCE = `${NONCE_HEX}.${T + 60_000}.sig`;
+
+test("the challenge prefix is domain-separated", () => {
+  assert.equal(CHALLENGE_PREFIX, "cobblify-chat-auth:");
 });
 
-test("hasJoined: 204, other statuses and a malformed body are refusals", async () => {
-  for (const res of [
-    () => new Response(null, { status: 204 }),
-    () => new Response("no", { status: 403 }),
-    () => new Response("busy", { status: 503 }),
-    () => new Response("not json", { status: 200 }),
-    () => Response.json({ id: "nope", name: "Alice" }),
-    () => Response.json({ id: ALICE, name: "bad name!" }),
-  ]) {
-    const r = await hasJoined({ base: "https://x", name: "Alice", serverId: "c".repeat(40), fetchImpl: fakeFetch(res), sleep: async () => {} });
-    assert.equal(r.status, "refused");
-    assert.ok(!("uuid" in r) && !("name" in r));
+test("certificatePayload: uuid msb, uuid lsb, expiry ms (big-endian), then the X.509 DER (Velocity's v2 layout)", () => {
+  const der = Uint8Array.from([0x30, 0x82, 0x01, 0x22]);
+  const p = certificatePayload("0102030405060708090a0b0c0d0e0f10", 0x0000018c_00000001, der);
+  assert.equal(Buffer.from(p).toString("hex"),
+    "0102030405060708" + "090a0b0c0d0e0f10" + "0000018c00000001" + "30820122");
+  assert.deepEqual(Buffer.from(p), fakePayload("0102030405060708090a0b0c0d0e0f10", 0x0000018c_00000001, der));
+});
+
+test("proof: the shared fixture's /auth/finish body verifies with the fixture's test Mojang key", async () => {
+  const body = parseProof(JSON.parse(AUTH.finishBody));
+  assert.ok(body, "the fixture body is well-formed");
+  const keys = { certificate: AUTH.mojangTestPublicKeys, profile: AUTH.mojangTestPublicKeys };
+  assert.deepEqual(await verifyProof(body, AUTH.nonceHex, AUTH.now, keys), { ok: true, uuid: AUTH.uuid, name: AUTH.name });
+  assert.equal(body.keyExpires, AUTH.keyExpires);
+  // The same body against the real (baked) keys: the test certificate is not Mojang's.
+  assert.deepEqual(await verifyProof(body, AUTH.nonceHex, AUTH.now, mojangKeys({}, "https://chat.test/")), { code: "key" });
+});
+
+test("proof: a good proof made by the fake Mojang verifies; the name comes from the signed textures", async () => {
+  const body = parseProof(MOJANG.proof({ nonce: NONCE, uuid: ALICE, name: "Alice", now: T }));
+  assert.deepEqual(await verifyProof(body, NONCE_HEX, T, TEST_KEYS), { ok: true, uuid: ALICE, name: "Alice" });
+});
+
+test("proof: every failure is refused with its code, checked in order", async () => {
+  const other = createFakeMojang();
+  const BOB = "9f0e1d2c3b4a59687766554433221100";
+  const cert = MOJANG.issueCertificate(ALICE, { keyExpires: T + 47 * 3600_000 });
+  const base = { nonce: NONCE, uuid: ALICE, name: "Alice", now: T, cert };
+  const cases = [
+    ["key-expired", MOJANG.proof({ ...base, cert: MOJANG.issueCertificate(ALICE, { keyExpires: T }) })],
+    ["key-expired", MOJANG.proof({ ...base, cert: MOJANG.issueCertificate(ALICE, { keyExpires: T - 1 }) })],
+    ["key", MOJANG.proof({ ...base, cert: other.issueCertificate(ALICE, { keyExpires: T + 3600_000 }) })],
+    ["key", MOJANG.proof({ ...base, cert: MOJANG.issueCertificate(ALICE, { keyExpires: T + 3600_000, signedUuid: BOB }) })],
+    ["key", MOJANG.proof({ ...base, cert: MOJANG.issueCertificate(ALICE, { keyExpires: T + 3600_000, signedExpires: T + 7200_000 }) })],
+    ["key", { ...MOJANG.proof(base), keyExpires: cert.keyExpires + 1 }],
+    ["key", { ...MOJANG.proof(base), key: MOJANG.issueCertificate(ALICE, { keyExpires: T + 1 }).keyB64 }],
+    ["key", { ...MOJANG.proof(base), uuid: BOB }],
+    ["sig", MOJANG.proof({ ...base, sig: Buffer.from(createHash("sha256").update("x").digest()).toString("base64") })],
+    ["sig", MOJANG.proof({ ...base, nonce: `${"cd".repeat(20)}.1.sig` })],
+    ["sig", { ...MOJANG.proof({ ...base, nonce: `${"cd".repeat(20)}.1.sig` }), nonce: NONCE }],
+    ["sig", MOJANG.proof({ ...base, sig: MOJANG.proof({ ...base, cert: MOJANG.issueCertificate(ALICE, { keyExpires: T + 1 }) }).sig })],
+    ["profile", MOJANG.proof({ ...base, textures: other.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: T }) })],
+    ["profile", MOJANG.proof({ ...base, textures: MOJANG.signTextures({ profileId: BOB, profileName: "Alice", timestamp: T }) })],
+    ["profile", MOJANG.proof({ ...base, textures: MOJANG.signTextures({ profileId: ALICE, profileName: "bad name!", timestamp: T }) })],
+    ["profile", MOJANG.proof({ ...base, textures: MOJANG.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: T - 3600_000 - 1 }) })],
+    ["profile", MOJANG.proof({ ...base, textures: MOJANG.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: T + 300_001 }) })],
+    ["profile", MOJANG.proof({ ...base, textures: MOJANG.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: "now" }) })],
+    ["profile", MOJANG.proof({ ...base, textures: MOJANG.signTextures({ raw: "not json" }) })],
+    ["profile", MOJANG.proof({ ...base, textures: { ...MOJANG.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: T }), value: MOJANG.signTextures({ profileId: ALICE, profileName: "Mallory", timestamp: T }).value } })],
+  ];
+  for (const [code, raw] of cases) {
+    const body = parseProof(raw);
+    assert.ok(body, `well-formed: ${code}`);
+    assert.deepEqual(await verifyProof(body, NONCE_HEX, T, TEST_KEYS), { code }, JSON.stringify(raw).slice(0, 80));
   }
-  const r = await hasJoined({ base: "https://x", name: "Alice", serverId: "c".repeat(40), fetchImpl: fakeFetch(() => new Response("no", { status: 403 })), sleep: async () => {} });
-  assert.equal(r.mojang, 403, "a refused answer carries Mojang's status for the live-tail log");
+  // The edges that still pass: textures exactly 1 h old or 5 min ahead; a dashed profileId.
+  for (const textures of [
+    MOJANG.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: T - 3600_000 }),
+    MOJANG.signTextures({ profileId: ALICE, profileName: "Alice", timestamp: T + 300_000 }),
+    MOJANG.signTextures({ profileId: "6b8a5e1c-2d3f-4a5b-9c8d-7e6f5a4b3c2d", profileName: "Alice", timestamp: T }),
+  ]) {
+    assert.deepEqual(await verifyProof(parseProof(MOJANG.proof({ ...base, textures })), NONCE_HEX, T, TEST_KEYS),
+      { ok: true, uuid: ALICE, name: "Alice" });
+  }
 });
 
-test("hasJoined: a network error retries once after 250 ms; two errors mean unreachable", async () => {
-  const sleeps = [];
-  const sleep = async (ms) => { sleeps.push(ms); };
-  const flaky = fakeFetch((url, init, n) => {
-    if (n === 1) throw new TypeError("network");
-    return Response.json({ id: ALICE, name: "Alice" });
-  });
-  assert.equal((await hasJoined({ base: "https://x", name: "Alice", serverId: "c".repeat(40), fetchImpl: flaky, sleep })).status, "ok");
-  assert.deepEqual(sleeps, [250]);
-  assert.equal(flaky.calls.length, 2);
+test("parseProof: shape and caps; anything else is null (400)", () => {
+  const good = MOJANG.proof({ nonce: NONCE, uuid: ALICE, name: "Alice", now: T });
+  assert.ok(parseProof(good));
+  const big = (n) => "A".repeat(n);
+  for (const bad of [
+    null, [], "x", 5,
+    { ...good, nonce: undefined }, { ...good, nonce: 5 },
+    { ...good, uuid: "6b8a5e1c-2d3f-4a5b-9c8d-7e6f5a4b3c2d" }, { ...good, uuid: ALICE.toUpperCase() }, { ...good, uuid: undefined },
+    { ...good, key: undefined }, { ...good, key: "not base64!" }, { ...good, key: big(1028) }, { ...good, key: "" },
+    { ...good, keyExpires: "1" }, { ...good, keyExpires: 1.5 }, { ...good, keyExpires: -1 }, { ...good, keyExpires: 2 ** 60 },
+    { ...good, keySig: undefined }, { ...good, keySig: big(1028) },
+    { ...good, sig: undefined }, { ...good, sig: big(1028) },
+    { ...good, textures: undefined }, { ...good, textures: [] }, { ...good, textures: "x" },
+    { ...good, textures: { ...good.textures, value: undefined } }, { ...good, textures: { ...good.textures, value: big(4100) } },
+    { ...good, textures: { ...good.textures, signature: big(1028) } }, { ...good, textures: { value: good.textures.value } },
+  ]) assert.equal(parseProof(bad), null, JSON.stringify(bad)?.slice(0, 60));
+});
 
-  const down = fakeFetch(() => { throw new TypeError("network"); });
-  assert.deepEqual(await hasJoined({ base: "https://x", name: "Alice", serverId: "c".repeat(40), fetchImpl: down, sleep }), { status: "unreachable" });
-  assert.equal(down.calls.length, 2);
+test("real Mojang textures (captured) verify against the baked profile keys; a tampered value does not", async () => {
+  const r = AUTH.realTextures;
+  const baked = mojangKeys({}, "https://chat.test/");
+  assert.equal(await verifyTextures(r.value, r.signature, baked.profile), true);
+  const decoded = JSON.parse(Buffer.from(r.value, "base64").toString("utf8"));
+  assert.equal(decoded.profileId, r.uuid);
+  assert.equal(decoded.profileName, r.profileName);
+  const tampered = Buffer.from(JSON.stringify({ ...decoded, profileName: "Mallory" })).toString("base64");
+  assert.equal(await verifyTextures(tampered, r.signature, baked.profile), false);
+  assert.equal(await verifyTextures(r.value, r.signature, [MOJANG.publicKeyB64]), false, "not with a foreign key");
+});
+
+test("the baked Mojang keys: two of each, RSA SPKI; entry 0 is shared by both lists", () => {
+  assert.equal(PLAYER_CERTIFICATE_KEYS.length, 2);
+  assert.equal(PROFILE_PROPERTY_KEYS.length, 2);
+  for (const k of [...PLAYER_CERTIFICATE_KEYS, ...PROFILE_PROPERTY_KEYS]) {
+    assert.equal(Buffer.from(k, "base64").length, 550);
+  }
+  assert.equal(PLAYER_CERTIFICATE_KEYS[0], PROFILE_PROPERTY_KEYS[0]);
+  assert.deepEqual(mojangKeys({}, "https://cobblify-chat.example.workers.dev/auth/finish"),
+    { certificate: PLAYER_CERTIFICATE_KEYS, profile: PROFILE_PROPERTY_KEYS });
+});
+
+test("MOJANG_TEST_KEYS replaces the baked keys only for a loopback request host", () => {
+  const env = { MOJANG_TEST_KEYS: `${MOJANG.publicKeyB64}, ${AUTH.mojangTestPublicKeys[0]}` };
+  const test = { certificate: [MOJANG.publicKeyB64, AUTH.mojangTestPublicKeys[0]], profile: [MOJANG.publicKeyB64, AUTH.mojangTestPublicKeys[0]] };
+  for (const url of ["http://127.0.0.1:8787/auth/finish", "http://localhost:1/auth/finish", "http://[::1]:9/auth/finish"]) {
+    assert.deepEqual(mojangKeys(env, url), test, url);
+  }
+  const baked = { certificate: PLAYER_CERTIFICATE_KEYS, profile: PROFILE_PROPERTY_KEYS };
+  for (const url of ["https://cobblify-chat.example.workers.dev/auth/finish", "http://127.0.0.1.example.com/x",
+    "http://localhost.example/x", "http://10.0.0.1/x", "http://127.0.0.2/x"]) {
+    assert.deepEqual(mojangKeys(env, url), baked, url);
+  }
+  assert.deepEqual(mojangKeys({}, "http://127.0.0.1/x"), baked, "unset: baked");
+  assert.deepEqual(mojangKeys({ MOJANG_TEST_KEYS: "" }, "http://127.0.0.1/x"), baked, "empty: baked");
+});
+
+test("wrangler.toml never defines MOJANG_TEST_KEYS (it exists only in the smoke's .dev.vars)", () => {
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const config = toml.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  assert.ok(!config.includes("MOJANG_TEST_KEYS"), "no MOJANG_TEST_KEYS outside comments");
+  assert.ok(!/^\s*\[vars\]/m.test(config) || !/MOJANG/.test(config.slice(config.indexOf("[vars]"))), "no Mojang var");
 });
 
 test("lookupProfile: Mojang name lookup for owner bans", async () => {

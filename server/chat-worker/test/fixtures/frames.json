@@ -1,12 +1,59 @@
 {
   "version": 1,
   "about": "Canonical Cobblify Chat wire shapes, shared by node (server/chat-worker/test) and Java (ornithe ChatProtocolTest reads ../server/chat-worker/test/fixtures/frames.json). Every frame is JSON text. UUIDs are 32 lowercase hex characters without dashes. Timestamps (ts, exp) are epoch milliseconds. Each canonical frame parses and re-encodes to equal JSON. Change this file only together with both protocol implementations.",
-  "serverId": {
-    "about": "serverId = lowercase hex SHA-1(prefix + nonceHex + ':' + salt). nonceHex is the 40-hex part of the /auth/start nonce before the first '.', salt is 32 lowercase hex characters made by the client per attempt.",
-    "prefix": "cobblify-chat:",
+  "auth": {
+    "about": "Sign-in with Mojang-signed player keys (PLAN 2026-12-02 rev 2, Amendment 3). Everything here except realTextures is made with throwaway test keys: a test \"Mojang\" key pair (public half in mojangTestPublicKeys; it signs both the certificate and the textures, as Mojang's one session key does) and a test player key pair (inside certificateResponse, shaped like POST https://api.minecraftservices.com/player/certificates: PEM labels \"RSA PRIVATE KEY\"/\"RSA PUBLIC KEY\" around PKCS#8/X.509 DER, ISO instants with sub-millisecond digits). keySig = SHA1withRSA over uuid msb (8 bytes BE) || uuid lsb (8) || keyExpires epoch ms (8 BE) || public key X.509 DER. sig = SHA256withRSA by the player key over UTF-8 challenge. textures.signature = SHA1withRSA over the UTF-8 bytes of the base64 value. RSASSA-PKCS1-v1_5 is deterministic, so Java must build finishBody byte for byte; node runs the route on finishBody at `now` with tokenKey and gets ticket. tokenKey is a test value only.",
+    "now": 1796256000000,
+    "tokenKey": "dev-only-fixture-key-0123456789abcdef0123456789abcdef",
+    "mojangTestPublicKeys": [
+      "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvqBbl7h2Yoic2TcSF0mLwVudzfVgtAaGYAIOuu7nhW8QX+8+p8TpbUsn72ezfkb+WDEXZb/kFJYNIEP/cgDW3OSw48yTCS5/05/GmrvF5ZQHqhShqb96e3HrXbKR6lDvS+RzIKuaIJqYFEfEGoLRRYiZwHAQAmpoePWvZ5/NRl4ZOtBroUX1llkl5I3l3e/eW34LUYGY+Qg12D43+k8ej6VKNmBL0Dm9qkzy93Vd7EguwxHYSN0vbBSyEvAY7Knn3VG9cESeBK59+r2f7jE049VfuAEzSUbnhC9k5yZXQlNYyjt96gmT/RFYCz3XttjsVikqvOoToHgHwe2KcJt5hQIDAQAB"
+    ],
+    "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+    "name": "Alice",
+    "certificateResponse": {
+      "keyPair": {
+        "privateKey": "-----BEGIN RSA PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDsLLlk1C7m7owFkPJ0cOiUVg3+24y9ipE6bsc0vjV3LIzttSGI2JfVaXOWRkI7dkYvHkvclYqsCOmbw1Zy6wFRDTbtib5GZnw/qoaBZhACT/raGk1D54xCdPlueCKumFwOWMz7RWVWpd4LDV+CpRNeHf4t9/mDcReixou03tMkaQ1Geckv9m2rwMSLvNAoCSLM5yUNAZK8rMZPGQGQ93qhyfK/AAWss+BL68pGvED0o5YEMG0QUg8W2E9YkjN7O3Ih1dx43+mcwcdCt//1AUrxjnl0axQe2668QP9yDx8+Bbor9WxGoTeoPpztBPgX6AqZfYBm/bCPxcz3KYgku8NjAgMBAAECggEAYWlFAnB98+QaPsV9K0fStjQUS7UUhK0dn4NHiNqXRNNMQVM/RKlJXs3Czg2mjc4HvrF5Sr8nVjPK3uMfygBiJ6MSr8DriTAGOWBFYCPPoJSKe+DzU3myoUqMAuNsMqVG+ufnjBAgby+0uMxIQ6OArIYka6Nm967yt8G6p9xsLAyZaXoOlk/KDhwGdyPQ2tkoOO8lez9wWfUZU+7rAS8RDnFFyU0tpO0bH9aeVkem7hDtGk3LFWa/NXfs4JVXlRDtoFOVu6oQJZYaD0u0KsVXxgkSX3jCqUSoI6nopXwwJ1N78ZSQF1gNyv2cjpIsoXwh+zgWpBT8zBTNxOrPIM+yKQKBgQD+H81mRYsrcg1kKvCF1QUna1cRqOprEkxckArK33sNGGdqguaev02dOAGzidgoCqSRPrr23/ysTmzvB5dcpmUo0NmmDnmj40VIH+BoDmGlcNlofSPm4qPrOQfCfF9kT+55ITUPerqXY5D/2vnla1i+Qfn+TowyhgPD3e0RXc+bhQKBgQDt6wENkpNVt4RXCd1Y0UcPxTzJi3+XVGhbMI71KkrdrF2/UeHIHR1gMOMu3rOAa8X05Xrdn/vwjkwLUBP7aZi2Hyr1e5cwmVTMl6oSv8U2E9WrcgGh/RVwOZusNQvfh3E9wU1TfN4GgzVx/xXsokR3bgZRSrUV0Dy8942gbEMTxwKBgQCkDF2pTu2Xf0n7xuh8TNbF6rpLcTLbKfXXrzj4XCpwereP/67m/fIZsyUOBMdgmfZAuTEy28eeaAZUjB7/NX+KSMCoPSHzVWzNMZ7JLbeFeIMwu9AoZViSKb/DokxmUl9NHM3HD2BTCHh7Yp39pz2jnK3IqGZC21ak46f9lQTHjQKBgQDNOFJ2NKKl42Bh+35UaGBVeBqQ9qUeEY7aaa5GRy7Auzc6GhUZGhQGruSnvy0ybsQYFAHBPYiB3Rw2/eHekR1KquPRT8QABaKhv4jSF1yy4rUB55sE8VsWrHpdNnyBWUEStbRPeXvCPldRd2if7vAD3IHSiRBeOnrJvPcLE5dgbQKBgDBuKe9pmxqYBuYIvv6g6mbr7LEy+lCQPOfvVIkrhzjG5MBxBzs6FVlQ/8eR0SmuqGta0dP5ood3fs4Dl30uGxwgI11u8l/WZrHgDVQ1Q1xJ4FeYkcQI3UOveB116AC5+dysvZ+FTowJlomnrzw1jqAEvla+8hecZFG4PZFQllcd\n-----END RSA PRIVATE KEY-----\n",
+        "publicKey": "-----BEGIN RSA PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7Cy5ZNQu5u6MBZDydHDolFYN/tuMvYqROm7HNL41dyyM7bUhiNiX1WlzlkZCO3ZGLx5L3JWKrAjpm8NWcusBUQ027Ym+RmZ8P6qGgWYQAk/62hpNQ+eMQnT5bngirphcDljM+0VlVqXeCw1fgqUTXh3+Lff5g3EXosaLtN7TJGkNRnnJL/Ztq8DEi7zQKAkizOclDQGSvKzGTxkBkPd6ocnyvwAFrLPgS+vKRrxA9KOWBDBtEFIPFthPWJIzeztyIdXceN/pnMHHQrf/9QFK8Y55dGsUHtuuvED/cg8fPgW6K/VsRqE3qD6c7QT4F+gKmX2AZv2wj8XM9ymIJLvDYwIDAQAB\n-----END RSA PUBLIC KEY-----\n"
+      },
+      "publicKeySignature": "TRqkJFxE5gt2IcX3E+iYmVcl4fqildOZhoN+XExeJo+CDtpv0t6EGgJUsLuVSz2pLhvPOeUBFEQ75GBkbxq4e+xTbUBKtht6O0Sy7BDMwOHtEPCzhHeh/mbnpmReCLgHDsDztbfWW3SHD598CQatN8pDgXIfa+3D7EqaJMBa8QtrAKP4KoRnAt4xAvwW8fLj+hkF/XmBK+pzE0FrlzO37Agf5R48semDcd43945G3SYaeJ8Ukpe0MOYeqMSVfK76d9+ZVanDfaRxQ99mi1F2oLkB9f/sD5d+LmwIapIrE66+5dKKa0NmnpZZhN7n/aD22wJmwmo3k8IMhEpD7xRJWg==",
+      "publicKeySignatureV2": "au6DgBeawabxjZUR+KWQskN6I3LLuJC/7iTAIyNtLzTXWKCUrpCNwViqMFI/XrBEJMlfBM7oMRaUb+xrsD0Z1z+N6RkMtWyA9n8niWT/bGpW2FQo7yZCRK867GuMZhL91IJ5c4926VXgEws0H/Qjs2O81VhWCesf4IaFHQohFlQMNFbquhuNbL8ZKz5jSoBv1+SCrKjJIbB9yEnCDAfBaWr7jtptYHJozCgrD+rUvY7LN7eYE416ti9g+t0JyT51czAAISwmlSin32BwnW41AP/9p9K3bWmFdNOk+xrRDHcGAUvsUQxuM8uZRGTLaphDJlkP8sX5AbMb6u/SGjBtuw==",
+      "expiresAt": "2026-12-04T23:00:00.123456Z",
+      "refreshedAfter": "2026-12-04T15:00:00.123456Z"
+    },
+    "keyExpires": 1796425200123,
+    "refreshedAfterMillis": 1796396400123,
+    "profileResponse": {
+      "id": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+      "name": "Alice",
+      "properties": [
+        {
+          "name": "textures",
+          "value": "ewogICJ0aW1lc3RhbXAiOiAxNzk2MjU1OTk4MDAwLAogICJwcm9maWxlSWQiOiAiNmI4YTVlMWMyZDNmNGE1YjljOGQ3ZTZmNWE0YjNjMmQiLAogICJwcm9maWxlTmFtZSI6ICJBbGljZSIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIjogdHJ1ZSwKICAidGV4dHVyZXMiOiB7CiAgICAiU0tJTiI6IHsKICAgICAgInVybCI6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiCiAgICB9CiAgfQp9",
+          "signature": "VNK/uUn4hujOo9re6Qn7w899C8kPz6utkOVs5wOQ2s1ELO4aFDXrfJ3EttdZVbggF6QB4vezjSz8JI3v1E22iFybO3Yiaq/yGPTNjhoCbqg+gdy4a0oejKw3yyPNdD25yJUSsqKcJypcyvzSxK+UL0hBoSUy2cf5GPVIeqWZ2YliuZU+LWa0Y4DA1S2SySTZF4JjEXzulWlTLE5Tw+uEEkW9Bz1JFh1USFKSP5iyIgKzX5HCE4Or1K1NSR9mrYNeZA3/0VYgopB6sMSNvSa+r9GhS2ErdjgASoFVwAlc0PuuwuJxM6MEQfpBm02RuO6fvEaH/4ima6TI5zIdBmHSgg=="
+        }
+      ],
+      "profileActions": []
+    },
+    "nonce": "00112233445566778899aabbccddeeff00112233.1796256060000.eilS46LgrPrlNlP42bYDOS5k6gF0uxQIcCPSwUcj4CU",
     "nonceHex": "00112233445566778899aabbccddeeff00112233",
-    "salt": "0123456789abcdef0123456789abcdef",
-    "serverId": "e50c9aece1fbf29c1f6cb52c5f01a1e9ec80333c"
+    "challenge": "cobblify-chat-auth:00112233445566778899aabbccddeeff00112233:6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+    "sig": "vQL+mrvZzFwVZOboGhY1DEf2XJqMr6QCFdzz/r/IEmV+OAfBZNgzJBbf111UhwgZRp3TWGxfGpf40ROPe/R3bL7C70mGd2iWCFQZdWL/EfhHaunQ6J0+KZJmFvZpt3LsfIAIaNlOKC69yIzDV4mduc9m+MCxlqRoHWGmqwBZ2VwpwmNw4QIN8TNnGoQa99/RoGwyPgr8Lsoxc2rjr/oi+UTZLcfZTj5L0p2X8TZDyIj8+TykxozfQO6LlmHX0Ihq9POOOVlYggzNl9WIdEJ4m4SJUkiSkTQjuovMg3k2LSpf24AtMYMRDpp7OYkaM+H0BXJ9InNbthqEX3Cz99qaaQ==",
+    "finishBody": "{\"nonce\":\"00112233445566778899aabbccddeeff00112233.1796256060000.eilS46LgrPrlNlP42bYDOS5k6gF0uxQIcCPSwUcj4CU\",\"uuid\":\"6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d\",\"key\":\"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7Cy5ZNQu5u6MBZDydHDolFYN/tuMvYqROm7HNL41dyyM7bUhiNiX1WlzlkZCO3ZGLx5L3JWKrAjpm8NWcusBUQ027Ym+RmZ8P6qGgWYQAk/62hpNQ+eMQnT5bngirphcDljM+0VlVqXeCw1fgqUTXh3+Lff5g3EXosaLtN7TJGkNRnnJL/Ztq8DEi7zQKAkizOclDQGSvKzGTxkBkPd6ocnyvwAFrLPgS+vKRrxA9KOWBDBtEFIPFthPWJIzeztyIdXceN/pnMHHQrf/9QFK8Y55dGsUHtuuvED/cg8fPgW6K/VsRqE3qD6c7QT4F+gKmX2AZv2wj8XM9ymIJLvDYwIDAQAB\",\"keyExpires\":1796425200123,\"keySig\":\"au6DgBeawabxjZUR+KWQskN6I3LLuJC/7iTAIyNtLzTXWKCUrpCNwViqMFI/XrBEJMlfBM7oMRaUb+xrsD0Z1z+N6RkMtWyA9n8niWT/bGpW2FQo7yZCRK867GuMZhL91IJ5c4926VXgEws0H/Qjs2O81VhWCesf4IaFHQohFlQMNFbquhuNbL8ZKz5jSoBv1+SCrKjJIbB9yEnCDAfBaWr7jtptYHJozCgrD+rUvY7LN7eYE416ti9g+t0JyT51czAAISwmlSin32BwnW41AP/9p9K3bWmFdNOk+xrRDHcGAUvsUQxuM8uZRGTLaphDJlkP8sX5AbMb6u/SGjBtuw==\",\"sig\":\"vQL+mrvZzFwVZOboGhY1DEf2XJqMr6QCFdzz/r/IEmV+OAfBZNgzJBbf111UhwgZRp3TWGxfGpf40ROPe/R3bL7C70mGd2iWCFQZdWL/EfhHaunQ6J0+KZJmFvZpt3LsfIAIaNlOKC69yIzDV4mduc9m+MCxlqRoHWGmqwBZ2VwpwmNw4QIN8TNnGoQa99/RoGwyPgr8Lsoxc2rjr/oi+UTZLcfZTj5L0p2X8TZDyIj8+TykxozfQO6LlmHX0Ihq9POOOVlYggzNl9WIdEJ4m4SJUkiSkTQjuovMg3k2LSpf24AtMYMRDpp7OYkaM+H0BXJ9InNbthqEX3Cz99qaaQ==\",\"textures\":{\"value\":\"ewogICJ0aW1lc3RhbXAiOiAxNzk2MjU1OTk4MDAwLAogICJwcm9maWxlSWQiOiAiNmI4YTVlMWMyZDNmNGE1YjljOGQ3ZTZmNWE0YjNjMmQiLAogICJwcm9maWxlTmFtZSI6ICJBbGljZSIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIjogdHJ1ZSwKICAidGV4dHVyZXMiOiB7CiAgICAiU0tJTiI6IHsKICAgICAgInVybCI6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiCiAgICB9CiAgfQp9\",\"signature\":\"VNK/uUn4hujOo9re6Qn7w899C8kPz6utkOVs5wOQ2s1ELO4aFDXrfJ3EttdZVbggF6QB4vezjSz8JI3v1E22iFybO3Yiaq/yGPTNjhoCbqg+gdy4a0oejKw3yyPNdD25yJUSsqKcJypcyvzSxK+UL0hBoSUy2cf5GPVIeqWZ2YliuZU+LWa0Y4DA1S2SySTZF4JjEXzulWlTLE5Tw+uEEkW9Bz1JFh1USFKSP5iyIgKzX5HCE4Or1K1NSR9mrYNeZA3/0VYgopB6sMSNvSa+r9GhS2ErdjgASoFVwAlc0PuuwuJxM6MEQfpBm02RuO6fvEaH/4ima6TI5zIdBmHSgg==\"}}",
+    "ticket": {
+      "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+      "name": "Alice",
+      "exp": 1796299200000,
+      "ttl": 43200000
+    },
+    "realTextures": {
+      "about": "A real Mojang-signed textures property, captured for a public profile; it verifies against the baked profilePropertyKeys (src/mojang-keys.js, MojangKeys.java).",
+      "url": "https://sessionserver.mojang.com/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5?unsigned=false",
+      "fetched": "2026-12-02",
+      "uuid": "069a79f444e94726a5befca90e38aaf5",
+      "profileName": "Notch",
+      "value": "ewogICJ0aW1lc3RhbXAiIDogMTc5NjI1MjQ2MDk1NSwKICAicHJvZmlsZUlkIiA6ICIwNjlhNzlmNDQ0ZTk0NzI2YTViZWZjYTkwZTM4YWFmNSIsCiAgInByb2ZpbGVOYW1lIiA6ICJOb3RjaCIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIiA6IHRydWUsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yOTIwMDlhNDkyNWI1OGYwMmM3N2RhZGMzZWNlZjA3ZWE0Yzc0NzJmNjRlMGZkYzMyY2U1NTIyNDg5MzYyNjgwIgogICAgfQogIH0KfQ==",
+      "signature": "G5rYDfMpxI3oGI7OoZhzFFRWsIMni6bEG8EJ64dJy8rAPCjnys7s8JdmPq85KvlUKtK15FkiqzddmGffyDKclLwct+JzPVCeUkE8Ol1ZadPbIWi9qoFTzQpB5X2sVZPHp5/EC35L/iGV6gYIRN0Lfww0wBL5LPNHt+ZvHnDQd1OOW8f7ffd+YX2xC7ju2Z1DFFIb7OVGt0ppCF6HUWk8/RG1v20GcY1NclbXcDRcwsL+3kapScJY81Ge+e8rUvOy5GlT0wAMglpRksjZL47AziwlK0ftRIrzFeWPOb/I1HVQxubcKN7E6eoHkbBABlhfNOEO5Ws+6i2SVz7V5In5FMpCZwhSWTiJMGLd0j0hx8r3ErdUrPUYNHjoaHm0epIRtCMzc+Fdaux8WvnB4iA9EJk1haixTUQU7v9QzOcQEQ+Vj2vnuyd0YRZ1Q+dB7a4PWGpeGx5OnNGKCGb4zzQKzNQeURHdgcNqdi+cjOsq6ULjHln/j3lyP1veeJfFPYBbaMyuabPBLnN7/ZIkH+6nFii37TdGju5y2cn4F5jl+gCg851BRr+vCVFEnOc94W46Rv6C6oiLwSdutjuZAnFvtyxarN6i25tGmqoxfREFaRYau+eBp7lneKHkiL8xNHjLlvTk1e+ewfCzheuu8mn2GPE3oU8O62qtGumNOzAq8ts="
+    }
   },
   "uuid": [
     { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
@@ -102,12 +149,12 @@
     "maxBanHours": 8760
   },
   "http": {
-    "authStartResponse": { "nonce": "00112233445566778899aabbccddeeff00112233.1764633660000.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "exp": 1764633660000 },
-    "authFinishRequest": { "name": "Alice", "nonce": "00112233445566778899aabbccddeeff00112233.1764633660000.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "salt": "0123456789abcdef0123456789abcdef" },
-    "authFinishResponse": { "ticket": "eyJ2IjoxfQ.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice", "exp": 1764676800000 },
+    "authStartResponse": { "nonce": "00112233445566778899aabbccddeeff00112233.1796256060000.eilS46LgrPrlNlP42bYDOS5k6gF0uxQIcCPSwUcj4CU", "exp": 1796256060000 },
+    "authFinishResponse": { "ticket": "eyJ2IjoxfQ.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice", "exp": 1796299200000, "ttl": 43200000 },
     "authFinishBanned": { "code": "banned" },
+    "authFinishRefused": { "code": "key" },
     "statuses": {
-      "authFinish": { "200": "ticket issued", "400": "malformed request", "401": "nonce invalid or expired, or hasJoined not 200", "403": "banned", "502": "Mojang unreachable", "503": "relay unavailable (no TOKEN_KEY, or the hub is unreachable)" },
+      "authFinish": { "200": "ticket issued: {ticket, uuid, name, exp, ttl}; ttl = ms the ticket has left", "400": "malformed request", "401": "proof refused: {code} is nonce, key-expired, key, sig or profile", "403": "banned", "503": "relay unavailable (no TOKEN_KEY, or the hub is unreachable)" },
       "ws": { "101": "connected", "401": "missing, bad or expired ticket", "403": "banned or kill switch", "426": "not a WebSocket upgrade", "429": "more than 6 upgrades per minute for this UUID", "503": "relay unavailable" }
     }
   },

@@ -1,18 +1,16 @@
 /**
  * The wire contract, pinned against the shared fixture (test/fixtures/frames.json) that Java's
  * ChatProtocolTest also reads: every canonical client frame parses to itself, every server frame the
- * encoders build equals its canonical form, dashed UUIDs normalize, malformed frames are refused, and
- * the salted serverId test vector holds.
+ * encoders build equals its canonical form, dashed UUIDs normalize, and malformed frames are refused.
+ * The sign-in vectors (fixture "auth") are pinned in auth.test.mjs and routes.test.mjs.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import {
   parseClient, encode, normalizeUuid, ERR_CODES, CLOSE, MAX_FRAME_BYTES, MAX_PARTY, MAX_TEXT_CHARS,
   MAX_BAN_HOURS, frameBytes,
 } from "../src/protocol.js";
-import { deriveServerId } from "../src/auth.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/frames.json", import.meta.url), "utf8"));
 
@@ -96,13 +94,4 @@ test("frameBytes counts UTF-8 bytes of text and the length of binary data", () =
   assert.equal(frameBytes("\u{1F600}"), 4);
   assert.equal(frameBytes(new ArrayBuffer(7)), 7);
   assert.equal(frameBytes(new Uint8Array(9)), 9);
-});
-
-test("salted serverId: the shared test vector (node:crypto and the Worker's WebCrypto agree)", async () => {
-  const v = fixture.serverId;
-  const independent = createHash("sha1").update(v.prefix + v.nonceHex + ":" + v.salt).digest("hex");
-  assert.equal(independent, v.serverId);
-  assert.equal(v.serverId, "e50c9aece1fbf29c1f6cb52c5f01a1e9ec80333c");
-  assert.equal(await deriveServerId(v.nonceHex, v.salt), v.serverId);
-  assert.notEqual(await deriveServerId(v.nonceHex, v.salt.replace(/^0/, "1")), v.serverId);
 });

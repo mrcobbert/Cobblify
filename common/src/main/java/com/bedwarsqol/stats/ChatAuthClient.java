@@ -15,56 +15,84 @@ import java.net.HttpRetryException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.util.Random;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Cobblify Chat sign-in (TASK C5; PLAN 2026-12-01 "ChatAuthClient", Amendments 1, 6, 11, 19, 23, 26): one call runs
- * the whole flow and returns a ticket for the relay's {@code /ws}.
+ * Cobblify Chat sign-in (TASK 2026-12-02 S2; PLAN 2026-12-02 rev 2 Amendments 1, 5, 7, 13; earlier PLAN 2026-12-01
+ * Amendments 6, 19, 23, 26): one call runs the whole flow and returns a ticket for the relay's {@code /ws}.
  * <ol>
  *   <li>{@code POST /auth/start} gives a signed nonce; its 40-hex part is {@code nonceHex}.</li>
- *   <li>A fresh 16-byte salt per attempt; {@code serverId = sha1hex("cobblify-chat:" + nonceHex + ":" + salt)}, so
- *       the relay cannot choose the serverId the player joins.</li>
- *   <li>The epoch check (the client thread's connection epoch and in-world flag) runs, then the {@link Joiner} makes
- *       the Mojang join with that serverId, then the epoch check runs again; a changed epoch drops the attempt.</li>
- *   <li>{@code POST /auth/finish} with {@code {name, nonce, salt}} gives {@code {ticket, uuid, name, exp}}.</li>
+ *   <li>The epoch check (the client thread's connection epoch and in-world flag) runs, then the {@link Prover} makes
+ *       the proof for {@code nonceHex} (Mojang's player certificate and signed profile, and a signature by the
+ *       certificate key: {@code MojangKeyClient} and {@code PlayerKeys}), then the epoch check runs again; a changed
+ *       epoch drops the attempt.</li>
+ *   <li>{@code POST /auth/finish} with {@link #finishBody} gives {@code {ticket, uuid, name, exp, ttl}}.</li>
  * </ol>
  *
- * <p>The player's access token never reaches this class: the joiner (Ornithe, authlib) holds it and is handed only
- * the serverId. Nothing here logs; {@link Result#toString} leaves the ticket out. One {@link PlaybackGate} permit
- * covers start, join and finish; each connection is attached and the permit re-checked before each request and
- * before the join. While a recording plays, or once entry aborts the permit, the outcome is {@link Outcome#MUTED}.
- * Blocking: call it off the client thread.
+ * <p>The player's access token never reaches this class or the relay: the prover holds it and uses it only for the
+ * certificate request. Nothing here logs; {@link Result#toString} leaves the ticket out and shows only the relay's
+ * refusal code. One {@link PlaybackGate} permit covers start, the prover's requests and finish: it is handed to the
+ * prover, each connection is attached and the permit re-checked before each request. While a recording plays, or
+ * once entry aborts the permit, the outcome is {@link Outcome#MUTED}. Blocking: call it off the client thread.
  */
 public final class ChatAuthClient {
-
-    /** The serverId hash prefix (the Worker's {@code SERVER_ID_PREFIX}). */
-    public static final String SERVER_ID_PREFIX = "cobblify-chat:";
 
     private static final int CONNECT_TIMEOUT_MS = 6000;
     private static final int READ_TIMEOUT_MS = 8000;
     private static final int MAX_BODY_CHARS = 8192;
-    private static final int SALT_BYTES = 16;
     private static final Pattern NONCE = Pattern.compile("([0-9a-f]{40})\\.[^\\s]{1,200}");
     private static final Pattern TICKET = Pattern.compile("[A-Za-z0-9_.-]{1,1024}");
+    /** The relay's refusal codes are short lower-case words ({@code key-expired}); anything else is not kept. */
+    private static final Pattern CODE = Pattern.compile("[a-z-]{1,24}");
 
-    /** Makes the Mojang join for a serverId. The Ornithe side implements it with authlib and the session token. */
-    public interface Joiner {
-        void join(String serverId) throws JoinException;
+    /**
+     * Makes the proof for one nonce, under the sign-in's one permit: attach every connection to {@code permit} and
+     * call {@code permit.check()} before each request; never admit or end it.
+     */
+    public interface Prover {
+        Proof proof(String nonceHex, PlaybackGate.Permit permit)
+                throws ProofException, PlaybackGate.PlaybackMutedException;
     }
 
-    /** The join failed: {@code unavailable} (retry later) or refused (authlib's other authentication failures). */
-    public static final class JoinException extends Exception {
-        public final boolean unavailable;
+    /**
+     * The proof could not be made: {@code refused} when Mojang will not give this account a chat key (certificate
+     * 401/403, or no session), otherwise unavailable (retry later).
+     */
+    public static final class ProofException extends Exception {
+        public final boolean refused;
 
-        public JoinException(boolean unavailable, String message) {
+        public ProofException(boolean refused, String message) {
             super(message);
-            this.unavailable = unavailable;
+            this.refused = refused;
+        }
+    }
+
+    /** The {@code /auth/finish} fields besides the nonce. Immutable; {@link #toString} shows none of them. */
+    public static final class Proof {
+        public final String uuid;
+        public final String key;
+        public final long keyExpires;
+        public final String keySig;
+        public final String sig;
+        public final String texturesValue;
+        public final String texturesSignature;
+
+        public Proof(String uuid, String key, long keyExpires, String keySig, String sig, String texturesValue,
+                     String texturesSignature) {
+            this.uuid = uuid;
+            this.key = key;
+            this.keyExpires = keyExpires;
+            this.keySig = keySig;
+            this.sig = sig;
+            this.texturesValue = texturesValue;
+            this.texturesSignature = texturesSignature;
+        }
+
+        @Override
+        public String toString() {
+            return "ChatAuthClient.Proof";
         }
     }
 
@@ -74,17 +102,17 @@ public final class ChatAuthClient {
         OK,
         /** A recording plays (or started): nothing more was requested. */
         MUTED,
-        /** The epoch changed around the join: the attempt or its result was dropped. */
+        /** The epoch changed around the proof: the attempt or its result was dropped. */
         DISCARDED,
-        /** {@code /auth/finish} 400 or 401 (bad or expired nonce, or Mojang did not see the join). */
+        /** {@code /auth/finish} 400 or 401: the relay refused the proof ({@link Result#code} says why). */
         REJECTED,
-        /** The relay or Mojang was unreachable, or answered something else (502, 503, a network error, junk). */
+        /** The relay was unreachable, or answered something else (502, 503, a network error, junk). */
         UNAVAILABLE,
         /** {@code /auth/finish} 403: this account is banned from Cobblify Chat. */
         BANNED,
-        /** The Mojang join could not be made right now (authlib {@code AuthenticationUnavailableException}). */
+        /** Mojang's certificate or profile could not be had right now (429, 5xx, network, a malformed answer). */
         JOIN_UNAVAILABLE,
-        /** Mojang refused this account (authlib's other {@code AuthenticationException}s), or its name is invalid. */
+        /** Mojang refused this account a chat key (certificate 401/403), or the session or name is invalid. */
         JOIN_REFUSED
     }
 
@@ -97,42 +125,48 @@ public final class ChatAuthClient {
         public final String name;
         /** Ticket expiry, epoch ms on the relay's clock. */
         public final long exp;
+        /** Milliseconds the ticket had left when the relay issued it ({@link Outcome#OK} only). */
+        public final long ttl;
         /** The HTTP status behind a failure, or 0. */
         public final int status;
+        /** The relay's refusal code for {@link Outcome#REJECTED} ({@code nonce}, {@code key}, ...), or null. */
+        public final String code;
 
-        private Result(Outcome outcome, String ticket, String uuid, String name, long exp, int status) {
+        private Result(Outcome outcome, String ticket, String uuid, String name, long exp, long ttl, int status,
+                       String code) {
             this.outcome = outcome;
             this.ticket = ticket;
             this.uuid = uuid;
             this.name = name;
             this.exp = exp;
+            this.ttl = ttl;
             this.status = status;
+            this.code = code;
         }
 
-        public static Result ok(String ticket, String uuid, String name, long exp) {
-            return new Result(Outcome.OK, ticket, uuid, name, exp, 200);
+        public static Result ok(String ticket, String uuid, String name, long exp, long ttl) {
+            return new Result(Outcome.OK, ticket, uuid, name, exp, ttl, 200, null);
         }
 
         public static Result failed(Outcome outcome, int status) {
-            return new Result(outcome, null, null, null, 0L, status);
+            return failed(outcome, status, null);
+        }
+
+        public static Result failed(Outcome outcome, int status, String code) {
+            return new Result(outcome, null, null, null, 0L, 0L, status, code);
         }
 
         @Override
         public String toString() {
-            return "ChatAuthClient.Result(" + outcome + (status != 0 ? ", " + status : "") + ")";
+            return "ChatAuthClient.Result(" + outcome + (status != 0 ? ", " + status : "")
+                    + (code != null ? ", " + code : "") + ")";
         }
     }
 
     private final String base;
-    private final Random salts;
 
     /** {@code base} from {@code ChatUrl} (no trailing slash needed). */
     public ChatAuthClient(String base) {
-        this(base, new SecureRandom());
-    }
-
-    /** With a salt source (tests). */
-    ChatAuthClient(String base, Random salts) {
         if (base == null || base.trim().isEmpty()) {
             throw new IllegalArgumentException("no chat URL");
         }
@@ -141,16 +175,15 @@ public final class ChatAuthClient {
             b = b.substring(0, b.length() - 1);
         }
         this.base = b;
-        this.salts = salts;
     }
 
     /**
-     * Runs start, join and finish for {@code name} (the session's player name). {@code epochCheck} is true while the
-     * decision to authenticate still holds (same server connection, still in a world); it is read just before and
-     * just after the join. Never throws.
+     * Runs start, the proof and finish. {@code name} (the session's player name) must be valid; the relay takes the
+     * name Mojang signed, not this one. {@code epochCheck} is true while the decision to authenticate still holds
+     * (same server connection, still in a world); it is read just before and just after the proof. Never throws.
      */
-    public Result authenticate(String name, Joiner joiner, BooleanSupplier epochCheck) {
-        if (!ChatProtocol.validName(name) || joiner == null || epochCheck == null) {
+    public Result authenticate(String name, Prover prover, BooleanSupplier epochCheck) {
+        if (!ChatProtocol.validName(name) || prover == null || epochCheck == null) {
             return Result.failed(Outcome.JOIN_REFUSED, 0);
         }
         PlaybackGate.Permit permit;
@@ -160,7 +193,7 @@ public final class ChatAuthClient {
             return Result.failed(Outcome.MUTED, 0);
         }
         try {
-            return flow(name, joiner, epochCheck, permit);
+            return flow(prover, epochCheck, permit);
         } catch (PlaybackGate.PlaybackMutedException muted) {
             return Result.failed(Outcome.MUTED, 0);
         } catch (IOException e) {
@@ -172,8 +205,7 @@ public final class ChatAuthClient {
         }
     }
 
-    private Result flow(String name, Joiner joiner, BooleanSupplier epochCheck, PlaybackGate.Permit permit)
-            throws IOException {
+    private Result flow(Prover prover, BooleanSupplier epochCheck, PlaybackGate.Permit permit) throws IOException {
         // 1. the nonce
         Reply start = post("/auth/start", "{}", permit);
         if (start.status != 200) {
@@ -185,18 +217,20 @@ public final class ChatAuthClient {
             return Result.failed(Outcome.UNAVAILABLE, start.status);
         }
 
-        // 2. the salted serverId and the join, with the epoch checked on both sides
-        String salt = salt();
-        String serverId = serverId(nonceHex, salt);
+        // 2. the proof, with the epoch checked on both sides
         if (!epochCheck.getAsBoolean()) {
             return Result.failed(Outcome.DISCARDED, 0);
         }
         permit.check();
+        Proof proof;
         try {
-            joiner.join(serverId);
-        } catch (JoinException e) {
-            return Result.failed(e.unavailable ? Outcome.JOIN_UNAVAILABLE : Outcome.JOIN_REFUSED, 0);
+            proof = prover.proof(nonceHex, permit);
+        } catch (ProofException e) {
+            return Result.failed(e.refused ? Outcome.JOIN_REFUSED : Outcome.JOIN_UNAVAILABLE, 0);
         } catch (RuntimeException e) {
+            return permit.aborted() ? Result.failed(Outcome.MUTED, 0) : Result.failed(Outcome.JOIN_UNAVAILABLE, 0);
+        }
+        if (proof == null) {
             return Result.failed(Outcome.JOIN_UNAVAILABLE, 0);
         }
         if (!epochCheck.getAsBoolean()) {
@@ -204,17 +238,13 @@ public final class ChatAuthClient {
         }
 
         // 3. the ticket
-        JsonObject body = new JsonObject();
-        body.addProperty("name", name);
-        body.addProperty("nonce", nonce);
-        body.addProperty("salt", salt);
-        Reply finish = post("/auth/finish", body.toString(), permit);
+        Reply finish = post("/auth/finish", finishBody(nonce, proof), permit);
         switch (finish.status) {
             case 200:
                 return ticket(finish.json);
             case 400:
             case 401:
-                return Result.failed(Outcome.REJECTED, finish.status);
+                return Result.failed(Outcome.REJECTED, finish.status, code(finish.json));
             case 403:
                 return Result.failed(Outcome.BANNED, finish.status);
             default:
@@ -222,14 +252,23 @@ public final class ChatAuthClient {
         }
     }
 
-    /** {@code lowercase hex SHA-1(SERVER_ID_PREFIX + nonceHex + ":" + salt)}, 40 characters. */
-    static String serverId(String nonceHex, String salt) {
-        try {
-            MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
-            return hex(sha1.digest((SERVER_ID_PREFIX + nonceHex + ":" + salt).getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-1 missing", e); // every JVM has it
-        }
+    /**
+     * The {@code /auth/finish} body, in the relay's field order: {@code {nonce, uuid, key, keyExpires, keySig, sig,
+     * textures: {value, signature}}}. The shared fixture pins these exact bytes.
+     */
+    public static String finishBody(String nonce, Proof p) {
+        JsonObject body = new JsonObject();
+        body.addProperty("nonce", nonce);
+        body.addProperty("uuid", p.uuid);
+        body.addProperty("key", p.key);
+        body.addProperty("keyExpires", p.keyExpires);
+        body.addProperty("keySig", p.keySig);
+        body.addProperty("sig", p.sig);
+        JsonObject textures = new JsonObject();
+        textures.addProperty("value", p.texturesValue);
+        textures.addProperty("signature", p.texturesSignature);
+        body.add("textures", textures);
+        return body.toString();
     }
 
     /** The nonce's 40-hex part (before the first {@code .}), or null when the nonce is malformed. */
@@ -241,30 +280,35 @@ public final class ChatAuthClient {
         return m.matches() ? m.group(1) : null;
     }
 
-    private String salt() {
-        byte[] b = new byte[SALT_BYTES];
-        salts.nextBytes(b);
-        return hex(b);
+    /** The relay's refusal code when it is one of its short lower-case words, else null. */
+    private static String code(JsonObject json) {
+        String c = string(json, "code");
+        return c != null && CODE.matcher(c).matches() ? c : null;
     }
 
     private static Result ticket(JsonObject json) {
         String ticket = string(json, "ticket");
         String uuid = ChatProtocol.normalizeUuid(string(json, "uuid"));
         String name = string(json, "name");
-        Long exp = null;
-        JsonElement e = json == null ? null : json.get("exp");
-        if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) {
-            try {
-                exp = e.getAsLong();
-            } catch (RuntimeException ignored) {
-                exp = null;
-            }
-        }
+        Long exp = number(json, "exp");
+        Long ttl = number(json, "ttl");
         if (ticket == null || !TICKET.matcher(ticket).matches() || uuid == null || !ChatProtocol.validName(name)
-                || exp == null || exp <= 0) {
+                || exp == null || exp <= 0 || ttl == null || ttl <= 0) {
             return Result.failed(Outcome.UNAVAILABLE, 200);
         }
-        return Result.ok(ticket, uuid, name, exp);
+        return Result.ok(ticket, uuid, name, exp, ttl);
+    }
+
+    private static Long number(JsonObject json, String key) {
+        JsonElement e = json == null ? null : json.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        try {
+            return e.getAsLong();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     /** A response: its status and, for a JSON object body, the object (else null). */
@@ -307,10 +351,13 @@ public final class ChatAuthClient {
             } catch (HttpRetryException e) {
                 status = e.responseCode();
             }
-            if (status != 200) {
-                return new Reply(status, null);
+            if (status == 200) {
+                return new Reply(status, object(read(conn.getInputStream())));
             }
-            return new Reply(status, object(read(conn.getInputStream())));
+            if (status == 400 || status == 401) {
+                return new Reply(status, object(read(conn.getErrorStream()))); // {code}, kept for the log
+            }
+            return new Reply(status, null);
         } catch (IOException e) {
             throw permit.failure(e);
         } finally {
@@ -361,14 +408,6 @@ public final class ChatAuthClient {
             }
         } finally {
             r.close();
-        }
-        return sb.toString();
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            sb.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
         }
         return sb.toString();
     }

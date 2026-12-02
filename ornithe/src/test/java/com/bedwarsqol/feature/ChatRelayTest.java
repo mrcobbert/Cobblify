@@ -1,9 +1,11 @@
 package com.bedwarsqol.feature;
 
+import com.bedwarsqol.feature.chat.ChatFixture;
 import com.bedwarsqol.feature.chat.ChatLifecycle;
 import com.bedwarsqol.feature.chat.ChatLines;
 import com.bedwarsqol.feature.chat.ChatProtocol;
 import com.bedwarsqol.feature.chat.ChatSendTracker;
+import com.bedwarsqol.feature.chat.PlayerKeys;
 import com.bedwarsqol.rewind.watch.PlaybackConnection;
 import com.bedwarsqol.stats.ChatAuthClient;
 import com.mojang.authlib.GameProfile;
@@ -166,7 +168,7 @@ public class ChatRelayTest {
         ChatLifecycle life = relay.lifecycleForTest();
         assertEquals(AUTH, decide(c.handler(), true, true));
         life.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
-                clock.get() + 12 * 3600_000L));
+                clock.get() + 12 * 3600_000L, 12 * 3600_000L));
         assertEquals(CONNECT, decide(c.handler(), true, true));
         life.onOpen(life.generation());
         assertEquals(ChatLifecycle.Socket.OPEN, life.socket());
@@ -187,7 +189,7 @@ public class ChatRelayTest {
         ChatLifecycle life = relay.lifecycleForTest();
         assertEquals(AUTH, decide(c.handler(), true, true));
         relay.signInTask(() -> {
-            throw new NoSuchMethodError("joinServer");
+            throw new NoSuchMethodError("certificate");
         }).run();
         ChatAuthClient.Result r = relay.pendingAuthResultForTest();
         assertNotNull("a result reaches the tick", r);
@@ -200,6 +202,58 @@ public class ChatRelayTest {
         c.close();
     }
 
+    // ------------------------------------------------------------------ the certificate cache (2026-12-02 Amendment 6)
+
+    private static PlayerKeys.Certificate fixtureCertificate() {
+        PlayerKeys.Certificate c = PlayerKeys.parse(ChatFixture.object("auth").get("certificateResponse").toString(),
+                l -> { });
+        assertNotNull(c);
+        return c;
+    }
+
+    /** The relay refusing the key ({@code key}, {@code key-expired}) drops the cached certificate; nothing else does. */
+    @Test
+    public void aKeyRefusalFromTheRelayDropsTheCachedCertificate() {
+        String self = "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d";
+        long before = ChatFixture.object("auth").get("refreshedAfterMillis").getAsLong() - 1;
+        for (String code : new String[]{"key", "key-expired"}) {
+            relay.certificatesForTest().put(self, fixtureCertificate());
+            relay.onAuthResult(ChatAuthClient.Result.failed(ChatAuthClient.Outcome.REJECTED, 401, code));
+            assertNull(code, relay.certificatesForTest().get(self, before));
+        }
+        for (ChatAuthClient.Result r : new ChatAuthClient.Result[]{
+                ChatAuthClient.Result.failed(ChatAuthClient.Outcome.REJECTED, 401, "sig"),
+                ChatAuthClient.Result.failed(ChatAuthClient.Outcome.REJECTED, 401, "nonce"),
+                ChatAuthClient.Result.failed(ChatAuthClient.Outcome.REJECTED, 401, "profile"),
+                ChatAuthClient.Result.failed(ChatAuthClient.Outcome.UNAVAILABLE, 503),
+                ChatAuthClient.Result.failed(ChatAuthClient.Outcome.JOIN_UNAVAILABLE, 0),
+                ChatAuthClient.Result.ok("t", self, "Alice", 1L, 3600_000L)}) {
+            relay.certificatesForTest().put(self, fixtureCertificate());
+            relay.onAuthResult(r);
+            assertNotNull(r.toString(), relay.certificatesForTest().get(self, before));
+        }
+    }
+
+    /** The sign-in result reaches the lifecycle through the same step (its ttl sets the ticket's life). */
+    @Test
+    public void aSignInResultIsReportedToTheLifecycle() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        assertEquals(AUTH, decide(c.handler(), true, true));
+        relay.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice", 1L,
+                2 * 3600_000L));
+        assertEquals("ticket-abc", life.ticket());
+        assertEquals("Alice", relay.selfName());
+        assertEquals(CONNECT, decide(c.handler(), true, true));
+        life.onOpen(life.generation());
+        clock.addAndGet(2 * 3600_000L - 60_000L - 1);
+        assertEquals(IDLE, decide(c.handler(), true, true));
+        clock.addAndGet(1);
+        assertEquals("the relay's 2 h ttl less the margin", DISCONNECT, decide(c.handler(), true, true));
+        assertNull(life.ticket());
+        c.close();
+    }
+
     // ------------------------------------------------------------------ code review 2
 
     private static final String BANNED_ERR = "{\"t\":\"err\",\"code\":\"banned\"}";
@@ -209,7 +263,7 @@ public class ChatRelayTest {
         ChatLifecycle life = relay.lifecycleForTest();
         assertEquals(AUTH, decide(c.handler(), true, true));
         life.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
-                clock.get() + 12 * 3600_000L));
+                clock.get() + 12 * 3600_000L, 12 * 3600_000L));
         assertEquals(CONNECT, decide(c.handler(), true, true));
         return life.generation();
     }
@@ -301,7 +355,7 @@ public class ChatRelayTest {
             ChatLifecycle life = r.lifecycleForTest();
             assertEquals(AUTH, r.decide(c.handler(), true, true, 10_000, false, true, false));
             life.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
-                    clock.get() + 12 * 3600_000L));
+                    clock.get() + 12 * 3600_000L, 12 * 3600_000L));
             assertEquals(CONNECT, r.decide(c.handler(), true, true, 10_000, false, true, false));
             int gen = life.generation();
             life.onOpen(gen);

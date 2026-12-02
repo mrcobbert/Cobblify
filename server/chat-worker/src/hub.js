@@ -1,5 +1,5 @@
 // The Hub: routing and safety for every Cobblify Chat socket. Pure logic with injected sockets,
-// storage, clock and Mojang lookup; src/index.js wraps it in the Durable Object class.
+// storage, clock and Mojang lookup (owner bans of offline players only); src/index.js wraps it in the Durable Object class.
 //
 // State per socket lives in its hibernation attachment:
 //   {uuid, name, exp, cid, since, party: [uuid...], global, buckets, rateErrs}
@@ -42,7 +42,10 @@ export function identityFromHeaders(headers) {
 export class SqlStore {
   constructor(sql) {
     this.sql = sql;
-    sql.exec("CREATE TABLE IF NOT EXISTS bans (uuid TEXT PRIMARY KEY, until INTEGER, reason TEXT)");
+    sql.exec("CREATE TABLE IF NOT EXISTS bans (uuid TEXT PRIMARY KEY, until INTEGER, reason TEXT, name TEXT)");
+    // Migration: the table deployed before 2026-12-02 has no name column (unban resolves names from it).
+    const cols = sql.exec("PRAGMA table_info(bans)").toArray().map((c) => c.name);
+    if (!cols.includes("name")) sql.exec("ALTER TABLE bans ADD COLUMN name TEXT");
     sql.exec("CREATE TABLE IF NOT EXISTS flags (key TEXT PRIMARY KEY, value TEXT)");
   }
 
@@ -54,8 +57,14 @@ export class SqlStore {
     return false;
   }
 
-  ban(uuid, until, reason) {
-    this.sql.exec("INSERT OR REPLACE INTO bans (uuid, until, reason) VALUES (?, ?, ?)", uuid, until, reason);
+  ban(uuid, until, reason, name) {
+    this.sql.exec("INSERT OR REPLACE INTO bans (uuid, until, reason, name) VALUES (?, ?, ?, ?)", uuid, until, reason, name);
+  }
+
+  /** The active bans recorded under this name (any case), as {uuid, name}. Expired rows are dropped on the way. */
+  bannedNamed(name, now) {
+    const rows = this.sql.exec("SELECT uuid, name FROM bans WHERE lower(name) = lower(?)", name).toArray();
+    return rows.filter((r) => this.isBanned(r.uuid, now)).map((r) => ({ uuid: r.uuid, name: r.name }));
   }
 
   /** Removes the ban; true when an active ban was lifted. */
@@ -316,23 +325,28 @@ export class HubCore {
       return void reply(true, `Kill switch on: closed ${n} connection${n === 1 ? "" : "s"}.`);
     }
 
+    if (frame.op === "unban") {
+      // From the bans table only: a banned player is never connected, and Mojang may refuse the relay.
+      const now = this.now();
+      const rows = this.store.bannedNamed(frame.name, now);
+      if (rows.length === 0) return void reply(true, `${frame.name} was not banned.`);
+      for (const r of rows) this.store.unban(r.uuid, now);
+      return void reply(true, `Unbanned ${rows[0].name}.`);
+    }
+
     let target;
     try {
       target = await this.resolve(frame.name);
     } catch {
-      return void reply(false, "Mojang lookup failed, try again.");
+      // An offline player's UUID needs Mojang's name lookup, which may refuse Cloudflare's network.
+      return void reply(false, "Mojang lookup failed (Mojang may refuse the relay). Ban them while they are online.");
     }
     if (!target) return void reply(false, `No player named ${frame.name}.`);
-
-    if (frame.op === "unban") {
-      const lifted = this.store.unban(target.uuid, this.now());
-      return void reply(true, lifted ? `Unbanned ${target.name}.` : `${target.name} was not banned.`);
-    }
 
     // ban
     if (owners.has(target.uuid)) return void reply(false, "Owners cannot be banned.");
     const until = frame.hours === undefined ? null : this.now() + frame.hours * HOUR_MS;
-    this.store.ban(target.uuid, until, "owner");
+    this.store.ban(target.uuid, until, "owner", target.name);
     const live = this.index().get(target.uuid);
     if (live) {
       send(live.ws, encode.err("banned"));
@@ -341,7 +355,7 @@ export class HubCore {
     reply(true, frame.hours === undefined ? `Banned ${target.name} permanently.` : `Banned ${target.name} for ${frame.hours} h.`);
   }
 
-  /** A connected player's name (any case) first, then Mojang. */
+  /** Ban targets: a connected player's name (any case) first, then Mojang. */
   async resolve(name) {
     const lower = name.toLowerCase();
     for (const s of this.index().values()) {

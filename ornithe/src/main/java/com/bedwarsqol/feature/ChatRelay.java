@@ -10,13 +10,14 @@ import com.bedwarsqol.feature.chat.ChatPartyFeed;
 import com.bedwarsqol.feature.chat.ChatProtocol;
 import com.bedwarsqol.feature.chat.ChatSendTracker;
 import com.bedwarsqol.feature.chat.ChatUrl;
+import com.bedwarsqol.feature.chat.MojangKeys;
+import com.bedwarsqol.feature.chat.PlayerKeys;
 import com.bedwarsqol.ornithe.ServerConnectEvent;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
 import com.bedwarsqol.stats.ChatAuthClient;
 import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.stats.MojangKeyClient;
 import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.exceptions.AuthenticationException;
-import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.NetworkManager;
@@ -46,9 +47,12 @@ import java.util.function.Supplier;
  *       Hypixel" is the Hypixel server data plus an open play connection ({@link #onHypixel}). The socket opens on
  *       the chat thread, host name lookup included, so a slow resolver never stalls this thread. Polling, not callbacks, so an outcome that happens while a recording plays (when the
  *       tick does not run and queued work is dropped) is still seen afterwards.</li>
- *   <li>AUTH: on one daemon thread, {@link ChatAuthClient#authenticate} with authlib {@code joinServer} as the
- *       joiner. The session's access token goes only into that call. The attempt is dropped if the server connection
- *       changed or the world went away around the join.</li>
+ *   <li>AUTH: on one daemon thread, {@link ChatAuthClient#authenticate} with {@link MojangKeyClient}'s prover: the
+ *       player's Mojang chat certificate (cached in {@link #certificates} per session UUID until Mojang's
+ *       {@code refreshedAfter}, dropped when the relay refuses the key), the signed profile, and a signature over the
+ *       relay's nonce (TASK 2026-12-02; PLAN rev 2 Amendments 6, 8). The session's access token is read only for the
+ *       certificate request, its one destination. The attempt is dropped if the server connection changed or the
+ *       world went away around the proof.</li>
  *   <li>CONNECT / DISCONNECT: a {@link ChatSocket} tagged with the lifecycle's generation. On open: {@code hello}
  *       with the party list ({@link ChatPartyFeed}, from {@link PartyRosterWatch#roster()}) and the Global setting;
  *       then {@code party} when the list changes and {@code global} when the setting does. Party Chat off sends an
@@ -58,7 +62,8 @@ import java.util.function.Supplier;
  *   <li>Lines print as plain text components, marked as the mod's ({@link ModChat#mark}), with no click events; with
  *       no player yet they wait in a {@link ChatLineBuffer}.</li>
  * </ul>
- * {@link DiagLog} gets states, close codes, statuses and outcomes only: never a name, UUID, ticket or text.
+ * {@link DiagLog} gets states, close codes, statuses, outcomes, the relay's refusal code and the key self-check's
+ * {@code ok|failed} stages only: never a name, UUID, ticket, key or text.
  */
 public final class ChatRelay {
 
@@ -71,6 +76,9 @@ public final class ChatRelay {
         t.setDaemon(true);
         return t;
     });
+
+    /** Mojang's certificate and profile requests (fixed hosts). */
+    private static final MojangKeyClient MOJANG = new MojangKeyClient();
 
     public static ChatRelay get() {
         return INSTANCE;
@@ -87,6 +95,12 @@ public final class ChatRelay {
      * runs (code review 2 O2).
      */
     private volatile int bannedGen = Integer.MIN_VALUE;
+    /**
+     * The player's Mojang chat certificate, in memory only, keyed by session UUID and reused until Mojang's
+     * {@code refreshedAfter} (PLAN 2026-12-02 rev 2 Amendment 6). Filled on the sign-in thread; dropped on the client
+     * thread when the relay refuses the key ({@code key}, {@code key-expired}).
+     */
+    private final PlayerKeys.Cache certificates = new PlayerKeys.Cache();
 
     // Client-thread state.
     private final LongSupplier clock;
@@ -121,7 +135,7 @@ public final class ChatRelay {
 
     /**
      * {@code clock}: milliseconds on a monotonic clock. Nothing here compares with the relay's epoch times: a ticket
-     * lives the relay's 12 h from its arrival ({@link ChatLifecycle}), so a skewed wall clock cannot shorten it.
+     * lives the relay's ttl from its arrival ({@link ChatLifecycle}), so a skewed wall clock cannot shorten it.
      */
     ChatRelay(LongSupplier clock) {
         this.clock = clock;
@@ -156,12 +170,7 @@ public final class ChatRelay {
         boolean closedForPlayback = poll(party, global, self);
         ChatAuthClient.Result r = authResult.getAndSet(null);
         if (r != null) {
-            DiagLog.log("chat: sign-in " + r);
-            if (r.outcome == ChatAuthClient.Outcome.OK) {
-                selfName = r.name;
-                selfUuid = r.uuid;
-            }
-            life.onAuthResult(r);
+            onAuthResult(r);
         }
 
         ChatLifecycle.Action a = decide(mc.getNetHandler(), HypixelContext.isOnHypixel(), world, since,
@@ -338,6 +347,23 @@ public final class ChatRelay {
         return false;
     }
 
+    /**
+     * A sign-in result, on the client thread: logged (outcome, status and the relay's refusal code only), the
+     * certificate cache dropped when the relay refused the key, and the lifecycle told (the ticket lives the relay's
+     * {@code ttl}).
+     */
+    void onAuthResult(ChatAuthClient.Result r) {
+        DiagLog.log("chat: sign-in " + r);
+        if (r.outcome == ChatAuthClient.Outcome.OK) {
+            selfName = r.name;
+            selfUuid = r.uuid;
+        } else if (r.outcome == ChatAuthClient.Outcome.REJECTED && ("key".equals(r.code)
+                || "key-expired".equals(r.code))) {
+            certificates.drop(); // a clock far off or a revoked key: the next attempt asks Mojang for a new one
+        }
+        life.onAuthResult(r);
+    }
+
     /** An id-less {@code err banned}: the relay banned this account and closes with 4003 next. */
     private static boolean isBan(ChatProtocol.Frame f) {
         return f instanceof ChatProtocol.Err && ((ChatProtocol.Err) f).id == null
@@ -347,11 +373,14 @@ public final class ChatRelay {
     /** Starts one sign-in on the sign-in thread; its result is picked up by a later tick. */
     private void signIn(final Minecraft mc) {
         final String name = mc.getSession() == null ? null : mc.getSession().getUsername();
+        final String uuid = mc.getSession() == null ? null : ChatProtocol.normalizeUuid(mc.getSession().getPlayerID());
         final String url = base;
         final int epoch = connection.get();
         DiagLog.log("chat: sign-in start");
         try {
-            AUTH.execute(signInTask(() -> new ChatAuthClient(url).authenticate(name, serverId -> join(mc, serverId),
+            AUTH.execute(signInTask(() -> new ChatAuthClient(url).authenticate(name,
+                    MOJANG.prover(uuid, () -> mc.getSession().getToken(), certificates, MojangKeys.baked(),
+                            DiagLog::log, System::currentTimeMillis),
                     () -> connection.get() == epoch && inWorld)));
         } catch (RejectedExecutionException e) {
             authResult.set(ChatAuthClient.Result.failed(ChatAuthClient.Outcome.UNAVAILABLE, 0));
@@ -360,7 +389,7 @@ public final class ChatRelay {
 
     /**
      * The sign-in thread's task: runs {@code attempt} and hands its result to the client tick. Anything it throws,
-     * an {@code Error} included (say a {@code NoSuchMethodError} from a patched authlib), is reported as
+     * an {@code Error} included (say a {@code NoSuchMethodError} from a patched library), is reported as
      * {@code UNAVAILABLE}, so the lifecycle backs off and retries instead of waiting for a result forever.
      */
     Runnable signInTask(final Supplier<ChatAuthClient.Result> attempt) {
@@ -377,17 +406,6 @@ public final class ChatRelay {
             }
             authResult.set(r);
         };
-    }
-
-    /** Sign-in thread: the Mojang join for {@code serverId}. The access token goes only into this call. */
-    private static void join(Minecraft mc, String serverId) throws ChatAuthClient.JoinException {
-        try {
-            mc.getSessionService().joinServer(mc.getSession().getProfile(), mc.getSession().getToken(), serverId);
-        } catch (AuthenticationUnavailableException e) {
-            throw new ChatAuthClient.JoinException(true, "unavailable");
-        } catch (AuthenticationException e) {
-            throw new ChatAuthClient.JoinException(false, "refused");
-        }
     }
 
     private boolean online() {
@@ -498,6 +516,10 @@ public final class ChatRelay {
 
     ChatLifecycle lifecycleForTest() {
         return life;
+    }
+
+    PlayerKeys.Cache certificatesForTest() {
+        return certificates;
     }
 
     /** The sign-in result waiting for the next tick, or null. */
