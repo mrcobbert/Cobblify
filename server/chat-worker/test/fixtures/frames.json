@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "about": "Canonical Cobblify Chat wire shapes, shared by node (server/chat-worker/test) and Java (ornithe ChatProtocolTest reads ../server/chat-worker/test/fixtures/frames.json). Every frame is JSON text. UUIDs are 32 lowercase hex characters without dashes. Timestamps (ts, exp) are epoch milliseconds. Each canonical frame parses and re-encodes to equal JSON. Change this file only together with both protocol implementations.",
+  "serverId": {
+    "about": "serverId = lowercase hex SHA-1(prefix + nonceHex + ':' + salt). nonceHex is the 40-hex part of the /auth/start nonce before the first '.', salt is 32 lowercase hex characters made by the client per attempt.",
+    "prefix": "cobblify-chat:",
+    "nonceHex": "00112233445566778899aabbccddeeff00112233",
+    "salt": "0123456789abcdef0123456789abcdef",
+    "serverId": "e50c9aece1fbf29c1f6cb52c5f01a1e9ec80333c"
+  },
+  "uuid": [
+    { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
+    { "input": "6b8a5e1c-2d3f-4a5b-9c8d-7e6f5a4b3c2d", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
+    { "input": "6B8A5E1C-2D3F-4A5B-9C8D-7E6F5A4B3C2D", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
+    { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2", "canonical": null },
+    { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2g", "canonical": null },
+    { "input": "", "canonical": null }
+  ],
+  "clientToServer": {
+    "hello": { "t": "hello", "party": ["9f0e1d2c3b4a59687766554433221100"], "global": false },
+    "party": { "t": "party", "m": ["9f0e1d2c3b4a59687766554433221100", "c0ffee00c0ffee00c0ffee00c0ffee00"] },
+    "partyEmpty": { "t": "party", "m": [] },
+    "globalOn": { "t": "global", "on": true },
+    "globalOff": { "t": "global", "on": false },
+    "sayParty": { "t": "say", "ch": "p", "id": 1, "text": "hi team" },
+    "sayGlobal": { "t": "say", "ch": "g", "id": 2, "text": "hello everyone" },
+    "adminBan": { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 24 },
+    "adminBanForever": { "t": "admin", "op": "ban", "name": "Griefer_1" },
+    "adminUnban": { "t": "admin", "op": "unban", "name": "Griefer_1" },
+    "adminKillOn": { "t": "admin", "op": "kill", "on": true },
+    "adminKillOff": { "t": "admin", "op": "kill", "on": false }
+  },
+  "serverToClient": {
+    "welcome": { "t": "welcome", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice" },
+    "msgParty": { "t": "msg", "ch": "p", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice", "text": "hi team", "ts": 1764633600000 },
+    "msgGlobal": { "t": "msg", "ch": "g", "uuid": "9f0e1d2c3b4a59687766554433221100", "name": "Bob_2", "text": "hello everyone", "ts": 1764633600500 },
+    "ack": { "t": "ack", "id": 1, "n": 1 },
+    "ackNobody": { "t": "ack", "id": 3, "n": 0 },
+    "errWithId": { "t": "err", "id": 2, "code": "link" },
+    "errNoId": { "t": "err", "code": "notowner" },
+    "adminReply": { "t": "admin", "ok": true, "text": "Banned Griefer_1 for 24 h." },
+    "adminRefused": { "t": "admin", "ok": false, "text": "No player named Griefer_1." }
+  },
+  "normalize": [
+    {
+      "about": "dashed or upper-case party UUIDs are normalized, invalid entries and duplicates dropped",
+      "input": { "t": "hello", "party": ["9F0E1D2C-3B4A-5968-7766-554433221100", "nope", "9f0e1d2c3b4a59687766554433221100"], "global": true },
+      "canonical": { "t": "hello", "party": ["9f0e1d2c3b4a59687766554433221100"], "global": true }
+    },
+    {
+      "about": "a hello without fields means an empty party and Global off",
+      "input": { "t": "hello" },
+      "canonical": { "t": "hello", "party": [], "global": false }
+    },
+    {
+      "about": "unknown fields are dropped",
+      "input": { "t": "say", "ch": "g", "id": 7, "text": "yo", "uuid": "00000000000000000000000000000000", "name": "Spoof" },
+      "canonical": { "t": "say", "ch": "g", "id": 7, "text": "yo" }
+    }
+  ],
+  "rejectedClientToServer": [
+    { "t": "say", "ch": "x", "id": 1, "text": "a" },
+    { "t": "say", "ch": "p", "id": 1.5, "text": "a" },
+    { "t": "say", "ch": "p", "id": -1, "text": "a" },
+    { "t": "say", "ch": "p", "id": 2147483648, "text": "a" },
+    { "t": "say", "ch": "p", "id": 1 },
+    { "t": "say", "ch": "p", "id": 1, "text": 5 },
+    { "t": "global" },
+    { "t": "global", "on": "yes" },
+    { "t": "party" },
+    { "t": "party", "m": "9f0e1d2c3b4a59687766554433221100" },
+    { "t": "hello", "party": "x" },
+    { "t": "hello", "global": 1 },
+    { "t": "admin", "op": "nuke" },
+    { "t": "admin", "op": "ban" },
+    { "t": "admin", "op": "ban", "name": "bad name!" },
+    { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 0 },
+    { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 8761 },
+    { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 1.5 },
+    { "t": "admin", "op": "unban" },
+    { "t": "admin", "op": "kill" },
+    { "t": "welcome", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice" },
+    { "t": "nope" },
+    { "x": 1 },
+    [1, 2],
+    "hello",
+    null,
+    42
+  ],
+  "errCodes": ["rate", "link", "filter", "banned", "off", "bad", "notowner", "offline-target"],
+  "closeCodes": {
+    "4001": "ticket expired: re-authenticate, then connect",
+    "4003": "banned, or the kill switch is on",
+    "4009": "replaced by a newer connection for the same UUID",
+    "1008": "sustained flood (more than 20 rate errors in 10 s)",
+    "1009": "frame over 1024 bytes"
+  },
+  "limits": {
+    "maxFrameBytes": 1024,
+    "maxPartyUuids": 20,
+    "maxTextChars": 100,
+    "maxBanHours": 8760
+  },
+  "http": {
+    "authStartResponse": { "nonce": "00112233445566778899aabbccddeeff00112233.1764633660000.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "exp": 1764633660000 },
+    "authFinishRequest": { "name": "Alice", "nonce": "00112233445566778899aabbccddeeff00112233.1764633660000.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "salt": "0123456789abcdef0123456789abcdef" },
+    "authFinishResponse": { "ticket": "eyJ2IjoxfQ.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice", "exp": 1764676800000 },
+    "authFinishBanned": { "code": "banned" },
+    "statuses": {
+      "authFinish": { "200": "ticket issued", "400": "malformed request", "401": "nonce invalid or expired, or hasJoined not 200", "403": "banned", "502": "Mojang unreachable", "503": "relay unavailable (no TOKEN_KEY, or the hub is unreachable)" },
+      "ws": { "101": "connected", "401": "missing, bad or expired ticket", "403": "banned or kill switch", "426": "not a WebSocket upgrade", "429": "more than 6 upgrades per minute for this UUID", "503": "relay unavailable" }
+    }
+  }
+}
