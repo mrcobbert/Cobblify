@@ -267,7 +267,7 @@ export class HubCore {
 
   say(session, { ch, id, text: raw }, now) {
     const att = session.att;
-    const text = clean(raw);
+    const text = clean(raw, ch); // what Global checks below is exactly what is delivered
     if (text === null) return void send(session.ws, encode.err("bad", id));
     if (ch === "g") {
       if (!att.global) return void send(session.ws, encode.err("off", id));

@@ -59,6 +59,15 @@ public class ChatSendTrackerTest {
     }
 
     @Test
+    public void aGlobalEchoShowsWhatTheRelayDelivered() {
+        ChatSendTracker t = new ChatSendTracker();
+        String emoji = new String(Character.toChars(0x1F600));
+        int id = t.send(ChatProtocol.Channel.GLOBAL, "\uff47\uff47 \u4e2d " + emoji + " wp", 0).id;
+        assertEquals("fullwidth folds by NFKC, CJK and emoji are not delivered",
+                Collections.singletonList("§3Cobblify §bGlobal §8> §7Alice§f: gg wp"), t.onAck(id, 1, "Alice", 10));
+    }
+
+    @Test
     public void aPartyMessageThatReachedNobodyGetsOneHintAMinute() {
         ChatSendTracker t = new ChatSendTracker();
         String echo = ChatLines.party("Alice", "hi");

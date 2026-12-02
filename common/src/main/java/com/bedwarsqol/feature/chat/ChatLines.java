@@ -1,12 +1,14 @@
 package com.bedwarsqol.feature.chat;
 
+import java.text.Normalizer;
 import java.util.regex.Pattern;
 
 /**
  * The text of every Cobblify Chat line (TASK C7; PLAN 2026-12-01 "ChatLines", Amendments 8 and 29). A line is a
- * fixed prefix, the server's verified name and the message as plain text: the client removes formatting codes and
- * control characters again (the relay already did) and puts line breaks back to spaces. Lines are plain strings; the
- * platform prints them as text components with no click or hover events.
+ * fixed prefix, the server's verified name and the message as plain text: the client removes formatting codes,
+ * control and invisible characters again (the relay already did) and puts line breaks back to spaces. Global text also
+ * keeps only the relay's Global allow-list, so the own echo shows what the relay delivered. Lines are plain strings;
+ * the platform prints them as text components with no click or hover events.
  */
 public final class ChatLines {
 
@@ -35,9 +37,25 @@ public final class ChatLines {
 
     /** Control whitespace (tab, LF, VT, FF, CR, NEL) becomes a space, as on the relay. */
     private static final Pattern CONTROL_WHITESPACE = Pattern.compile("[\\t\\n\\u000b\\f\\r\\u0085]");
-    /** The section sign, C0/C1 controls, DEL, zero-width and bidi controls, as the relay strips them. */
-    private static final Pattern STRIP = Pattern.compile(
-            "[§\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]");
+    /**
+     * BMP code points removed on both channels, as the relay's {@code clean()} removes them (inclusive pairs): the
+     * section sign, C0/C1 controls and DEL, lone surrogates, and every Default_Ignorable_Code_Point (zero-width and
+     * bidi controls, variation selectors, fillers). Every code point above U+FFFF goes too: Minecraft 1.8.9 draws a
+     * surrogate at width 0, so an emoji or a tag character inside a word would vanish on screen. Same list as the
+     * shared fixture's {@code cleaning.removedBmp} ({@code server/chat-worker/test/fixtures/frames.json}).
+     */
+    private static final int[] REMOVED_BMP = {
+        0x0000, 0x0008, 0x000E, 0x001F, 0x007F, 0x0084, 0x0086, 0x009F, 0x00A7, 0x00A7, 0x00AD, 0x00AD,
+        0x034F, 0x034F, 0x061C, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180F, 0x200B, 0x200F,
+        0x202A, 0x202E, 0x2060, 0x206F, 0x3164, 0x3164, 0xD800, 0xDFFF, 0xFE00, 0xFE0F, 0xFEFF, 0xFEFF,
+        0xFFA0, 0xFFA0, 0xFFF0, 0xFFF8,
+    };
+    /**
+     * What Global keeps (inclusive pairs), as the relay: printable ASCII, Latin-1 Supplement and Latin Extended-A,
+     * without the section sign and U+00AD. Each has a nonzero width in the 1.8.9 font ({@code glyph_sizes.bin} from
+     * the 1.8.9 client jar; ASCII from the default font). The fixture's {@code cleaning.globalAllow}.
+     */
+    private static final int[] GLOBAL_ALLOW = {0x0020, 0x007E, 0x00A1, 0x00A6, 0x00A8, 0x00AC, 0x00AE, 0x017F};
     private static final Pattern SPACES = Pattern.compile("\\s+");
 
     private ChatLines() {}
@@ -47,9 +65,9 @@ public final class ChatLines {
         return PARTY + plain(name) + SAYS + plain(text);
     }
 
-    /** {@code §3Cobblify §bGlobal §8> §7<name>§f: <text>}. */
+    /** {@code §3Cobblify §bGlobal §8> §7<name>§f: <text>}, the text as {@link #globalText}. */
     public static String global(String name, String text) {
-        return GLOBAL + plain(name) + SAYS + plain(text);
+        return GLOBAL + plain(name) + SAYS + globalText(text);
     }
 
     public static String line(ChatProtocol.Channel ch, String name, String text) {
@@ -94,15 +112,53 @@ public final class ChatLines {
     }
 
     /**
-     * {@code text} as plain chat text: control whitespace becomes a space, the section sign and other control,
-     * zero-width and bidi characters go, whitespace runs collapse, ends are trimmed. Null gives "".
+     * {@code text} as plain chat text: control whitespace becomes a space, the section sign and every other character
+     * the relay removes on both channels goes ({@link #REMOVED_BMP}, and everything above U+FFFF), whitespace runs
+     * collapse, ends are trimmed. Any script stays. Null gives "".
      */
     public static String plain(String text) {
+        return tidy(text, false);
+    }
+
+    /**
+     * {@code text} as the relay delivers it on Global: NFKC, then {@link #plain}'s removals, then only characters
+     * {@link #globalAllows} keeps, then whitespace runs collapse and ends are trimmed. Null gives "".
+     */
+    public static String globalText(String text) {
+        return tidy(text == null ? null : Normalizer.normalize(text, Normalizer.Form.NFKC), true);
+    }
+
+    /** True for a code point Global keeps: printable ASCII, Latin-1 Supplement, Latin Extended-A (see the list). */
+    static boolean globalAllows(int codePoint) {
+        return inPairs(GLOBAL_ALLOW, codePoint);
+    }
+
+    private static boolean removed(int codePoint) {
+        return codePoint > 0xFFFF || inPairs(REMOVED_BMP, codePoint);
+    }
+
+    private static boolean inPairs(int[] pairs, int codePoint) {
+        for (int i = 0; i < pairs.length; i += 2) {
+            if (codePoint >= pairs[i] && codePoint <= pairs[i + 1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String tidy(String text, boolean global) {
         if (text == null) {
             return "";
         }
         String s = CONTROL_WHITESPACE.matcher(text).replaceAll(" ");
-        s = STRIP.matcher(s).replaceAll("");
-        return SPACES.matcher(s).replaceAll(" ").trim();
+        StringBuilder out = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i); // a lone surrogate comes back as itself
+            i += Character.charCount(cp);
+            if (!removed(cp) && (!global || globalAllows(cp))) {
+                out.appendCodePoint(cp);
+            }
+        }
+        return SPACES.matcher(out).replaceAll(" ").trim();
     }
 }

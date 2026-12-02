@@ -333,18 +333,22 @@ public class ChatRelayTest {
         String tooLong = "§cNot sent: at most 100 characters.";
         StringBuilder a = new StringBuilder();
         StringBuilder emoji = new StringBuilder();
+        StringBuilder cjk = new StringBuilder();
         for (int i = 0; i < 100; i++) {
             a.append('a');
             emoji.appendCodePoint(0x1F600);
+            cjk.append('\u4e2d');
         }
         assertEquals(Collections.singletonList(tooLong), relay.say(ChatProtocol.Channel.PARTY, a + "b", true));
         assertEquals(Collections.singletonList(tooLong), relay.say(ChatProtocol.Channel.GLOBAL, a + "b", true));
         assertEquals(Collections.singletonList(tooLong),
-                relay.say(ChatProtocol.Channel.PARTY, emoji.toString() + "!", true));
+                relay.say(ChatProtocol.Channel.PARTY, cjk.toString() + "!", true));
         assertEquals("100 is fine (offline here)", Collections.singletonList(ChatLines.OFFLINE),
                 relay.say(ChatProtocol.Channel.PARTY, a.toString(), true));
-        assertEquals("200 UTF-16 units, 100 code points", Collections.singletonList(ChatLines.OFFLINE),
-                relay.say(ChatProtocol.Channel.PARTY, emoji.toString(), true));
+        assertEquals("emoji are removed, as on the relay", Collections.singletonList(ChatLines.OFFLINE),
+                relay.say(ChatProtocol.Channel.PARTY, a.toString() + emoji, true));
+        assertEquals("Global counts only the Latin text the relay keeps", Collections.singletonList(ChatLines.OFFLINE),
+                relay.say(ChatProtocol.Channel.GLOBAL, a.toString() + cjk, true));
         assertEquals("spaces collapse as on the relay", Collections.singletonList(ChatLines.OFFLINE),
                 relay.say(ChatProtocol.Channel.PARTY, "a" + a.toString().replace('a', ' ') + "b", true));
         assertEquals("a channel that is off says so first", Collections.singletonList(ChatLines.PARTY_OFF),

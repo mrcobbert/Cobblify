@@ -165,16 +165,18 @@ public final class ChatProtocol {
     }
 
     /**
-     * True when {@code text} is over {@link #MAX_TEXT_CHARS} code points after the relay's cleaning: NFKC, then the
-     * formatting codes and control characters stripped and whitespace runs collapsed ({@link ChatLines#plain}). The
-     * relay also caps combining marks, so for text heavy with them this can say too long where the relay would not.
-     * Null is not too long.
+     * True when {@code text} is over {@link #MAX_TEXT_CHARS} code points after the relay's cleaning for that channel:
+     * NFKC, then {@link ChatLines#plain} (Party) or {@link ChatLines#globalText} (Global, which counts only the Latin
+     * text the relay keeps). On Party the relay also caps combining marks, so for text heavy with them this can say too
+     * long where the relay would not; Global removes every combining mark, so there the two agree. Null is not too
+     * long.
      */
-    public static boolean textTooLong(String text) {
+    public static boolean textTooLong(Channel ch, String text) {
         if (text == null) {
             return false;
         }
-        String s = ChatLines.plain(Normalizer.normalize(text, Normalizer.Form.NFKC));
+        String s = ch == Channel.GLOBAL ? ChatLines.globalText(text)
+                : ChatLines.plain(Normalizer.normalize(text, Normalizer.Form.NFKC));
         return s.codePointCount(0, s.length()) > MAX_TEXT_CHARS;
     }
 

@@ -211,7 +211,7 @@ public final class ChatRelay {
             return Collections.singletonList(channel == ChatProtocol.Channel.GLOBAL ? ChatLines.GLOBAL_OFF
                     : ChatLines.PARTY_OFF);
         }
-        if (ChatProtocol.textTooLong(text)) {
+        if (ChatProtocol.textTooLong(channel, text)) {
             return Collections.singletonList(ChatLines.TOO_LONG); // the relay would refuse it as "bad"
         }
         if (!online()) {

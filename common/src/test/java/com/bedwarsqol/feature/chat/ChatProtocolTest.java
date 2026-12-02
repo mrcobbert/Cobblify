@@ -312,21 +312,32 @@ public class ChatProtocolTest {
     /** Over {@link ChatProtocol#MAX_TEXT_CHARS} code points after the relay's cleaning (NFKC, strip, collapse). */
     @Test
     public void textTooLongCountsCodePointsAfterCleaningAsTheRelayDoes() {
+        ChatProtocol.Channel p = ChatProtocol.Channel.PARTY;
+        ChatProtocol.Channel g = ChatProtocol.Channel.GLOBAL;
         StringBuilder a = new StringBuilder();
         StringBuilder emoji = new StringBuilder();
+        StringBuilder cjk = new StringBuilder();
         for (int i = 0; i < ChatProtocol.MAX_TEXT_CHARS; i++) {
             a.append('a');
             emoji.appendCodePoint(0x1F600);
+            cjk.append('\u4e2d');
         }
-        assertFalse(ChatProtocol.textTooLong(a.toString()));
-        assertTrue(ChatProtocol.textTooLong(a + "b"));
-        assertFalse("200 UTF-16 units", ChatProtocol.textTooLong(emoji.toString()));
-        assertTrue(ChatProtocol.textTooLong(emoji + "!"));
-        assertFalse("whitespace runs collapse", ChatProtocol.textTooLong("x" + a.toString().replace('a', ' ') + "y"));
-        assertFalse("formatting codes are stripped", ChatProtocol.textTooLong(a.toString().replace("aa", "§a")
+        assertFalse(ChatProtocol.textTooLong(p, a.toString()));
+        assertTrue(ChatProtocol.textTooLong(p, a + "b"));
+        assertTrue(ChatProtocol.textTooLong(g, a + "b"));
+        assertFalse("emoji are removed, as on the relay", ChatProtocol.textTooLong(p, a + emoji.toString()));
+        assertFalse("a tag character is removed", ChatProtocol.textTooLong(p, a + new String(Character.toChars(0xE0041))));
+        assertTrue("Party keeps any script", ChatProtocol.textTooLong(p, a + "\u4e2d"));
+        assertFalse("Global keeps Latin only, as the relay counts it", ChatProtocol.textTooLong(g, a + cjk.toString()));
+        assertTrue(ChatProtocol.textTooLong(p, cjk + "!"));
+        assertFalse("Global drops combining marks, so they never count", ChatProtocol.textTooLong(g,
+                a.substring(1) + "e\u0301\u0302\u0303\u0304"));
+        assertFalse("whitespace runs collapse", ChatProtocol.textTooLong(p, "x" + a.toString().replace('a', ' ') + "y"));
+        assertFalse("formatting codes are stripped", ChatProtocol.textTooLong(p, a.toString().replace("aa", "§a")
                 + a.substring(50)));
-        assertTrue("NFKC can lengthen a message", ChatProtocol.textTooLong(a.substring(1) + "\ufb03"));
-        assertFalse(ChatProtocol.textTooLong(null));
+        assertTrue("NFKC can lengthen a message", ChatProtocol.textTooLong(p, a.substring(1) + "\ufb03"));
+        assertTrue("NFKC can lengthen a Global message", ChatProtocol.textTooLong(g, a.substring(1) + "\ufb03"));
+        assertFalse(ChatProtocol.textTooLong(p, null));
         assertEquals("§cNot sent: at most 100 characters.", ChatLines.TOO_LONG);
     }
 }

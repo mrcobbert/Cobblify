@@ -31,6 +31,20 @@ in `test/fixtures/frames.json`.
 WebSocket close codes: 4001 ticket expired (re-authenticate), 4003 banned or kill switch, 4009
 replaced by a newer connection, 1008 flood, 1009 frame over 1024 bytes.
 
+## Message cleaning
+
+`src/clean.js`, the same on both channels: NFKC; then the section sign, control characters, lone
+surrogates, every `Default_Ignorable_Code_Point` and every character above U+FFFF are removed
+(Minecraft 1.8.9 draws surrogates at width 0, so an emoji or a tag character inside a word would
+vanish on screen); combining marks are capped at two; whitespace collapses; 100 characters at most.
+
+Global then keeps only printable ASCII, Latin-1 Supplement and Latin Extended-A, which a 1.8.9
+player can see and the English filter can judge. The link block and the word filter run on that
+text, and that text is what is delivered. **v1 limitation: Global carries Latin text only.**
+Cyrillic, CJK and other scripts are removed from Global messages (a message with nothing else
+left is `err bad`). Party keeps any script. The sets are in `test/fixtures/frames.json`
+(`cleaning`), which the Java client's tests read too.
+
 ## Deploy (the owner's terminal; needs a Cloudflare login)
 
 ```sh

@@ -8,8 +8,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import { HubCore, SqlStore, parseOwners } from "../src/hub.js";
 
+const CLEANING = JSON.parse(readFileSync(new URL("./fixtures/frames.json", import.meta.url), "utf8")).cleaning;
 const T = 1_764_633_600_000;
 const H12 = 12 * 3600 * 1000;
 const A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -202,6 +204,35 @@ test("global only: links are err link and profanity is err filter; party allows 
   assert.deepEqual(b.take(), []);
   await say(a, h.core, "p", 4, "my server is mc.example.net");
   assert.equal(frames(b, "msg").length, 1);
+});
+
+test("characters 1.8.9 draws at width 0 cannot hide a link or a filtered word on Global; Party gets them removed", async () => {
+  const h = makeHub();
+  const a = h.join(A, "Alice", { hello: { party: [B], global: true } });
+  const b = h.join(B, "Bob", { hello: { party: [A], global: true } });
+  a.take(); b.take();
+  let id = 1;
+  for (const v of CLEANING.vectors) {
+    const gid = id++;
+    await say(a, h.core, "g", gid, v.input);
+    if (v.check === null) {
+      assert.deepEqual(b.take().map((f) => f.text), [v.global], `global delivered: ${v.about}`);
+      assert.deepEqual(a.take(), [{ t: "ack", id: gid, n: 1 }], v.about);
+    } else {
+      assert.deepEqual(a.take(), [{ t: "err", id: gid, code: v.check }], `global: ${v.about}`);
+      assert.deepEqual(b.take(), [], `global not delivered: ${v.about}`);
+    }
+    h.clock.t += 2_000; // refill the Global bucket
+    const pid = id++;
+    await say(a, h.core, "p", pid, v.input);
+    if (v.party === null) {
+      assert.deepEqual(a.take(), [{ t: "err", id: pid, code: "bad" }], `party: ${v.about}`);
+      assert.deepEqual(b.take(), []);
+    } else {
+      assert.deepEqual(b.take().map((f) => f.text), [v.party], `party delivered: ${v.about}`);
+      assert.deepEqual(a.take(), [{ t: "ack", id: pid, n: 1 }], v.about);
+    }
+  }
 });
 
 test("one socket per UUID: a newer connection closes the older with 4009 and takes over routing", async () => {

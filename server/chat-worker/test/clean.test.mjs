@@ -5,7 +5,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clean, hasLink, hasProfanity, checkGlobal } from "../src/clean.js";
+import { readFileSync } from "node:fs";
+import { clean, strip, keepGlobal, hasLink, hasProfanity, checkGlobal } from "../src/clean.js";
+
+const CLEANING = JSON.parse(readFileSync(new URL("./fixtures/frames.json", import.meta.url), "utf8")).cleaning;
+const hex = (h) => parseInt(h, 16);
+const inRanges = (ranges, c) => ranges.some(([a, b]) => c >= hex(a) && c <= hex(b));
+const show = (s) => JSON.stringify(s) + " " + [...String(s)].map((c) => c.codePointAt(0).toString(16)).join(" ");
 
 test("plain text passes unchanged", () => {
   assert.equal(clean("hi team, rush mid"), "hi team, rush mid");
@@ -51,8 +57,8 @@ test("rejects empty, whitespace-only and over-100-character text", () => {
   assert.equal(clean("​​"), null);
   assert.equal(clean("x".repeat(100)), "x".repeat(100));
   assert.equal(clean("x".repeat(101)), null);
-  // The cap counts code points, not UTF-16 units.
-  assert.equal([...clean("\u{1F600}".repeat(100))].length, 100);
+  // Characters above U+FFFF are removed before the cap is counted.
+  assert.equal(clean("x".repeat(100) + "\u{1F600}"), "x".repeat(100));
   assert.equal(clean("\u{1F600}".repeat(101)), null);
   assert.equal(clean(null), null);
   assert.equal(clean(42), null);
@@ -79,4 +85,46 @@ test("checkGlobal: link before filter, null when allowed", () => {
   assert.equal(checkGlobal("visit evil.com"), "link");
   assert.equal(checkGlobal("fuck"), "filter");
   assert.equal(checkGlobal("good game everyone"), null);
+});
+
+test("shared cleaning vectors: Party removes invisible characters; Global keeps only what 1.8.9 draws and checks that", () => {
+  for (const v of CLEANING.vectors) {
+    assert.equal(clean(v.input), v.party, `party: ${v.about}: ${show(v.input)}`);
+    assert.equal(clean(v.input, "p"), v.party, `party: ${v.about}`);
+    const g = clean(v.input, "g");
+    assert.equal(g, v.global, `global: ${v.about}: got ${show(g)}`);
+    assert.equal(g === null ? "bad" : checkGlobal(g), v.check, `global check: ${v.about}`);
+  }
+});
+
+test("strip() removes exactly the shared set on every BMP code point and everything above U+FFFF", () => {
+  const spaces = new Set(CLEANING.spaces.map(hex));
+  for (let c = 0; c <= 0xffff; c++) {
+    const ch = String.fromCharCode(c);
+    const want = spaces.has(c) ? " " : inRanges(CLEANING.removedBmp, c) ? "" : ch;
+    assert.equal(strip(ch), want, `U+${c.toString(16)}`);
+  }
+  for (const c of [0x10000, 0x1f600, 0x1f3fd, 0xe0001, 0xe0041, 0xe007f, 0xe0100, 0xf0000, 0x10ffff]) {
+    assert.equal(strip("a" + String.fromCodePoint(c) + "b"), "ab", `U+${c.toString(16)}`);
+  }
+});
+
+test("keepGlobal() keeps exactly the shared allow-list (printable ASCII, Latin-1, Latin Extended-A)", () => {
+  for (let c = 0; c <= 0xffff; c++) {
+    const ch = String.fromCharCode(c);
+    assert.equal(keepGlobal(ch), inRanges(CLEANING.globalAllow, c) ? ch : "", `U+${c.toString(16)}`);
+  }
+  assert.equal(keepGlobal("a\u{1F600}b"), "ab");
+});
+
+test("the Global allow-list holds no character that clean() removes on both channels", () => {
+  for (const [a, b] of CLEANING.globalAllow) {
+    for (let c = hex(a); c <= hex(b); c++) assert.ok(!inRanges(CLEANING.removedBmp, c), `U+${c.toString(16)}`);
+  }
+});
+
+test("Global's length cap counts what is left after the allow-list, as delivered", () => {
+  assert.equal(clean("x".repeat(100) + "\u4e2d\u6587", "g"), "x".repeat(100));
+  assert.equal(clean("x".repeat(100) + "\u4e2d\u6587", "p"), null);
+  assert.equal(clean("x".repeat(101) + "\u4e2d", "g"), null);
 });
