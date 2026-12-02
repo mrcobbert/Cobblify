@@ -88,7 +88,9 @@ public class ChatRelayTest {
 
     @Test
     public void errorsAndOwnerRepliesBecomeTheirLines() {
-        assertEquals(Collections.singletonList(ChatLines.BANNED), frame("{\"t\":\"err\",\"code\":\"banned\"}"));
+        // An id-less ban comes from the lifecycle's one notice (code review 2 O2), not as a line of its own.
+        assertEquals(NOTHING, frame("{\"t\":\"err\",\"code\":\"banned\"}"));
+        assertEquals(ChatLines.BANNED, relay.lifecycleForTest().pollNotice());
         assertEquals(Collections.singletonList(ChatLines.NOT_ALLOWED), frame("{\"t\":\"err\",\"code\":\"notowner\"}"));
         assertEquals(Collections.singletonList(ChatLines.admin(true, "Banned Griefer_1 for 24 h.")),
                 frame("{\"t\":\"admin\",\"ok\":true,\"text\":\"Banned Griefer_1 for 24 h.\"}"));
@@ -196,5 +198,157 @@ public class ChatRelayTest {
         clock.addAndGet(ChatLifecycle.BACKOFF_MAX_MS);
         assertEquals("tries again after the backoff", AUTH, decide(c.handler(), true, true));
         c.close();
+    }
+
+    // ------------------------------------------------------------------ code review 2
+
+    private static final String BANNED_ERR = "{\"t\":\"err\",\"code\":\"banned\"}";
+
+    /** Drives the lifecycle to CONNECTING (on Hypixel, ticket in hand) and returns the socket generation. */
+    private int connecting(PlaybackConnection c) {
+        ChatLifecycle life = relay.lifecycleForTest();
+        assertEquals(AUTH, decide(c.handler(), true, true));
+        life.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                clock.get() + 12 * 3600_000L));
+        assertEquals(CONNECT, decide(c.handler(), true, true));
+        return life.generation();
+    }
+
+    /** As {@link #connecting}, then the lifecycle has seen the upgrade complete. */
+    private int open(PlaybackConnection c) {
+        int gen = connecting(c);
+        relay.lifecycleForTest().onOpen(gen);
+        return gen;
+    }
+
+    /** O1: close 4009 (another game took over) ends the session with its one notice, not a failure. */
+    @Test
+    public void pollTurnsClose4009IntoAStopWithTheOtherGameNotice() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        int gen = open(c);
+        relay.useSocketForTest(ChatSocket.endedForTest(gen, ChatProtocol.CLOSE_REPLACED, 0));
+        assertFalse(relay.poll(true, false, SELF));
+        assertNull("the socket is let go", relay.socketForTest());
+        assertTrue(life.stopped());
+        assertEquals(0, life.failures());
+        assertEquals(ChatLines.OTHER_GAME, life.pollNotice());
+        assertNull(life.pollNotice());
+        clock.addAndGet(3600_000L);
+        assertEquals("never reconnects", IDLE, decide(c.handler(), true, true));
+        c.close();
+    }
+
+    /** O1: a /ws 403 (ban or kill switch) is a refusal and stops; it must not read as close 1006 and back off. */
+    @Test
+    public void pollTurnsAWs403RefusalIntoAStop() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        int gen = connecting(c);
+        relay.useSocketForTest(ChatSocket.endedForTest(gen, ChatSocket.ABNORMAL, 403));
+        assertFalse(relay.poll(true, false, SELF));
+        assertTrue(life.stopped());
+        assertEquals("not a backoff", 0, life.failures());
+        assertEquals(ChatLines.UNAVAILABLE, life.pollNotice());
+        clock.addAndGet(ChatLifecycle.BACKOFF_MAX_MS);
+        assertEquals(IDLE, decide(c.handler(), true, true));
+        c.close();
+    }
+
+    /** O1: a socket closed because a recording plays is a muted tick: dropped, no failure, no notice. */
+    @Test
+    public void pollTurnsAPlaybackCloseIntoAMutedTickWithoutAFailure() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        int gen = open(c);
+        ChatSocket ended = ChatSocket.open("ws://127.0.0.1:1/ws", "ticket-abc", gen, () -> true,
+                relay.listenerForTest());
+        assertTrue(ended.ended());
+        assertTrue(ended.closedForPlayback());
+        relay.useSocketForTest(ended);
+        assertTrue("the tick runs as muted", relay.poll(true, false, SELF));
+        assertEquals(DISCONNECT, relay.decide(c.handler(), true, true, 10_000, true, true, false));
+        assertFalse(life.stopped());
+        assertEquals(0, life.failures());
+        assertNull(life.pollNotice());
+        assertEquals("after playback it reconnects at once", CONNECT, decide(c.handler(), true, true));
+        c.close();
+    }
+
+    /** O1 control: any other close backs off once and keeps the session. */
+    @Test
+    public void pollTurnsAnOrdinaryCloseIntoABackoff() {
+        PlaybackConnection c = connection();
+        ChatLifecycle life = relay.lifecycleForTest();
+        int gen = open(c);
+        relay.useSocketForTest(ChatSocket.endedForTest(gen, ChatSocket.ABNORMAL, 0));
+        assertFalse(relay.poll(true, false, SELF));
+        assertFalse(life.stopped());
+        assertEquals(1, life.failures());
+        assertNull(life.pollNotice());
+        c.close();
+    }
+
+    /**
+     * O2: the relay bans a connected player with an id-less {@code err banned}, then close 4003. Only the ban notice
+     * shows, whether the close is polled before or after the frame's client-thread task runs.
+     */
+    @Test
+    public void aBanMidSessionShowsOnlyTheBanNotice() {
+        for (boolean frameTaskFirst : new boolean[]{false, true}) {
+            ChatRelay r = new ChatRelay(clock::get);
+            PlaybackConnection c = PlaybackConnection.open(null, new GameProfile(SELF, "Alice"));
+            ChatLifecycle life = r.lifecycleForTest();
+            assertEquals(AUTH, r.decide(c.handler(), true, true, 10_000, false, true, false));
+            life.onAuthResult(ChatAuthClient.Result.ok("ticket-abc", "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "Alice",
+                    clock.get() + 12 * 3600_000L));
+            assertEquals(CONNECT, r.decide(c.handler(), true, true, 10_000, false, true, false));
+            int gen = life.generation();
+            life.onOpen(gen);
+            ChatSocket s = ChatSocket.endedForTest(gen, ChatProtocol.CLOSE_REFUSED, 0);
+            r.listenerForTest().onText(s, BANNED_ERR); // the event loop: the err arrives before the close
+            List<String> printed = new java.util.ArrayList<String>();
+            if (frameTaskFirst) {
+                printed.addAll(r.onFrame(gen, BANNED_ERR, true, true));
+            }
+            r.useSocketForTest(s);
+            r.poll(true, false, SELF);
+            if (!frameTaskFirst) {
+                printed.addAll(r.onFrame(gen, BANNED_ERR, true, true));
+            }
+            String n = life.pollNotice();
+            if (n != null) {
+                printed.add(n);
+            }
+            assertEquals("frame task first: " + frameTaskFirst, Collections.singletonList(ChatLines.BANNED), printed);
+            assertNull(life.pollNotice());
+            assertTrue(life.stopped());
+            c.close();
+        }
+    }
+
+    /** O4: over 100 characters (code points, as the relay counts) is refused here, with the limit, and never sent. */
+    @Test
+    public void aMessageOverOneHundredCharactersIsNotSent() {
+        String tooLong = "§cNot sent: at most 100 characters.";
+        StringBuilder a = new StringBuilder();
+        StringBuilder emoji = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            a.append('a');
+            emoji.appendCodePoint(0x1F600);
+        }
+        assertEquals(Collections.singletonList(tooLong), relay.say(ChatProtocol.Channel.PARTY, a + "b", true));
+        assertEquals(Collections.singletonList(tooLong), relay.say(ChatProtocol.Channel.GLOBAL, a + "b", true));
+        assertEquals(Collections.singletonList(tooLong),
+                relay.say(ChatProtocol.Channel.PARTY, emoji.toString() + "!", true));
+        assertEquals("100 is fine (offline here)", Collections.singletonList(ChatLines.OFFLINE),
+                relay.say(ChatProtocol.Channel.PARTY, a.toString(), true));
+        assertEquals("200 UTF-16 units, 100 code points", Collections.singletonList(ChatLines.OFFLINE),
+                relay.say(ChatProtocol.Channel.PARTY, emoji.toString(), true));
+        assertEquals("spaces collapse as on the relay", Collections.singletonList(ChatLines.OFFLINE),
+                relay.say(ChatProtocol.Channel.PARTY, "a" + a.toString().replace('a', ' ') + "b", true));
+        assertEquals("a channel that is off says so first", Collections.singletonList(ChatLines.PARTY_OFF),
+                relay.say(ChatProtocol.Channel.PARTY, a + "b", false));
+        assertEquals("nothing is waiting for an ack", 0, relay.tracker().pending());
     }
 }

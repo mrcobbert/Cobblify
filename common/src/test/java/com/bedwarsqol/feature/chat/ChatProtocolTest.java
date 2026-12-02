@@ -18,6 +18,7 @@ import java.util.UUID;
 import static com.bedwarsqol.feature.chat.ChatFixture.json;
 import static com.bedwarsqol.feature.chat.ChatFixture.object;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -305,4 +306,28 @@ public class ChatProtocolTest {
         }
         assertEquals(closes, ours);
     }
+
+    // ------------------------------------------------------------------ code review 2 O4
+
+    /** Over {@link ChatProtocol#MAX_TEXT_CHARS} code points after the relay's cleaning (NFKC, strip, collapse). */
+    @Test
+    public void textTooLongCountsCodePointsAfterCleaningAsTheRelayDoes() {
+        StringBuilder a = new StringBuilder();
+        StringBuilder emoji = new StringBuilder();
+        for (int i = 0; i < ChatProtocol.MAX_TEXT_CHARS; i++) {
+            a.append('a');
+            emoji.appendCodePoint(0x1F600);
+        }
+        assertFalse(ChatProtocol.textTooLong(a.toString()));
+        assertTrue(ChatProtocol.textTooLong(a + "b"));
+        assertFalse("200 UTF-16 units", ChatProtocol.textTooLong(emoji.toString()));
+        assertTrue(ChatProtocol.textTooLong(emoji + "!"));
+        assertFalse("whitespace runs collapse", ChatProtocol.textTooLong("x" + a.toString().replace('a', ' ') + "y"));
+        assertFalse("formatting codes are stripped", ChatProtocol.textTooLong(a.toString().replace("aa", "§a")
+                + a.substring(50)));
+        assertTrue("NFKC can lengthen a message", ChatProtocol.textTooLong(a.substring(1) + "\ufb03"));
+        assertFalse(ChatProtocol.textTooLong(null));
+        assertEquals("§cNot sent: at most 100 characters.", ChatLines.TOO_LONG);
+    }
 }
+

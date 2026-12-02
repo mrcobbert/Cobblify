@@ -482,4 +482,36 @@ public class ChatLifecycleTest {
         life.onClosed(gen, 4003);
         assertNull("a stopped lifecycle gives no second notice", life.pollNotice());
     }
+
+    // ------------------------------------------------------------------ code review 2 O2
+
+    /** An id-less {@code err banned} stops the session with the ban notice; the 4003 that follows adds none. */
+    @Test
+    public void aBanFollowedByClose4003GivesOnlyTheBanNotice() {
+        int gen = open();
+        life.onBanned(gen);
+        assertTrue(life.stopped());
+        assertEquals(DISCONNECT, tick());
+        life.onClosed(gen, ChatProtocol.CLOSE_REFUSED);
+        assertEquals(ChatLines.BANNED, life.pollNotice());
+        assertNull("one notice", life.pollNotice());
+        assertEquals(0, life.failures());
+
+        setUp();
+        gen = open();
+        life.onBanned(gen);
+        life.onClosed(gen, ChatProtocol.CLOSE_REFUSED); // closed before the tick saw the stop
+        assertEquals(ChatLines.BANNED, life.pollNotice());
+        assertNull(life.pollNotice());
+    }
+
+    @Test
+    public void aBanFromAStaleSocketIsIgnored() {
+        int old = open();
+        assertEquals(DISCONNECT, life.tick(true, true, 10_000, true, true, false));
+        life.onBanned(old);
+        assertFalse(life.stopped());
+        assertNull(life.pollNotice());
+    }
 }
+

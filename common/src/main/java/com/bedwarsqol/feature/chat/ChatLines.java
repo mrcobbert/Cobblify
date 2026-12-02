@@ -28,6 +28,8 @@ public final class ChatLines {
     /** A party message that reached nobody (at most once a minute). */
     public static final String NO_PARTYMATES = "§7No partymate with Cobblify Chat on got that.";
     public static final String TIMEOUT = "§cNot sent: no reply from Cobblify chat.";
+    /** A message over {@link ChatProtocol#MAX_TEXT_CHARS}, refused before it is sent. */
+    public static final String TOO_LONG = "§cNot sent: at most " + ChatProtocol.MAX_TEXT_CHARS + " characters.";
     public static final String NOT_ALLOWED = "§cNot allowed.";
     private static final String NOT_SENT = "§cNot sent.";
 

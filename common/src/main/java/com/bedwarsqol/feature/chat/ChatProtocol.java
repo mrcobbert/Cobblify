@@ -8,6 +8,7 @@ import com.google.gson.JsonPrimitive;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -161,6 +162,20 @@ public final class ChatProtocol {
         JsonObject o = frame("global");
         o.addProperty("on", on);
         return fit(o);
+    }
+
+    /**
+     * True when {@code text} is over {@link #MAX_TEXT_CHARS} code points after the relay's cleaning: NFKC, then the
+     * formatting codes and control characters stripped and whitespace runs collapsed ({@link ChatLines#plain}). The
+     * relay also caps combining marks, so for text heavy with them this can say too long where the relay would not.
+     * Null is not too long.
+     */
+    public static boolean textTooLong(String text) {
+        if (text == null) {
+            return false;
+        }
+        String s = ChatLines.plain(Normalizer.normalize(text, Normalizer.Form.NFKC));
+        return s.codePointCount(0, s.length()) > MAX_TEXT_CHARS;
     }
 
     /** {@code {t:"say", ch, id, text}}, or null without a channel or text, with a negative id, or over the cap. */

@@ -170,6 +170,19 @@ public final class ChatSocket {
         return s;
     }
 
+    /**
+     * An attempt that has already ended, for {@code ChatRelayTest}: refused with HTTP {@code refusedStatus} when it
+     * is above 0, else closed with {@code closeCode}. Set through the same {@link #refuse}/{@link #end} as a real one.
+     */
+    static ChatSocket endedForTest(int generation, int closeCode, int refusedStatus) {
+        ChatSocket s = new ChatSocket(generation, () -> false, null, ChatSocket::monotonicMs);
+        if (refusedStatus > 0) {
+            s.refuse(refusedStatus);
+        }
+        s.end(closeCode);
+        return s;
+    }
+
     // ------------------------------------------------------------------ state (any thread)
 
     /** The lifecycle generation this socket was opened for. */

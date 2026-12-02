@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Client-side commands for the Ornithe build, which has no Forge {@code ClientCommandHandler} and no
@@ -21,6 +22,9 @@ import java.util.Locale;
  *
  * <p>Command names match in any case (PLAN 2026-12-01 Amendments 13 and 22): {@code /CP hi} is our {@code /cp}, so
  * a Cobblify Chat line typed with caps lock never reaches the server. Every registered name and alias is lowercase.
+ *
+ * <p>Tab completion of a line of ours stays on the client too ({@link #staysLocal}, {@code ClientCompletion}): vanilla
+ * would send the text left of the cursor to the server as a tab-complete request (code review 2 I1).
  */
 public final class ClientCommands {
 
@@ -59,6 +63,30 @@ public final class ClientCommands {
         String name = name(trimmed);
         HANDLER.executeCommand(sender, "/" + name.toLowerCase(Locale.ROOT) + trimmed.substring(1 + name.length()));
         return true;
+    }
+
+    /**
+     * True when Tab in {@code leftOfCursor} must not reach the server: one of our commands with text after its name
+     * ({@code /cp rush blue, Ste}, {@code /cobblify statstoken ...}). The line would never go to the server on Enter,
+     * so its text must not go on Tab either. A bare command name being completed ({@code /c}, {@code /cp}) still goes,
+     * so server commands keep completing.
+     */
+    public static boolean staysLocal(String leftOfCursor) {
+        return staysLocal(leftOfCursor, HANDLER.getCommands().keySet());
+    }
+
+    /**
+     * {@link #staysLocal(String)} for the command names (and aliases, lowercase) in {@code names}: leading whitespace
+     * skipped, then {@code /}, a name in any case, and a space. The name is read as {@link #find} reads it.
+     */
+    static boolean staysLocal(String leftOfCursor, Set<String> names) {
+        if (leftOfCursor == null || names == null) return false;
+        int start = 0;
+        while (start < leftOfCursor.length() && leftOfCursor.charAt(start) <= ' ') start++;
+        if (!leftOfCursor.startsWith("/", start)) return false;
+        int space = leftOfCursor.indexOf(' ', start + 1);
+        if (space < 0) return false;
+        return names.contains(leftOfCursor.substring(start + 1, space).toLowerCase(Locale.ROOT));
     }
 
     /**

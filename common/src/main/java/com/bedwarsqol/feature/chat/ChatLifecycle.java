@@ -34,7 +34,7 @@ import java.util.function.LongSupplier;
  * fresh tickets; a ban at {@code /auth/finish}; Mojang refusing the account.
  *
  * <p>Close codes: 4001 drops the ticket and re-authenticates (after a backoff step); 4003 stops with
- * {@link ChatLines#UNAVAILABLE}; 4009 stops with {@link ChatLines#OTHER_GAME}; 1008 and 1009 stop without a notice;
+ * {@link ChatLines#UNAVAILABLE}, or adds nothing after {@link #onBanned} already stopped with {@link ChatLines#BANNED}; 4009 stops with {@link ChatLines#OTHER_GAME}; 1008 and 1009 stop without a notice;
  * anything else backs off. {@code /ws} statuses: 401 drops the ticket and re-authenticates (a ticket that never
  * opened a socket counts towards the three); 403 stops with {@link ChatLines#UNAVAILABLE}; 426, 429, 503 and the rest
  * back off.
@@ -200,6 +200,18 @@ public final class ChatLifecycle {
             default:
                 backoff(now);
         }
+    }
+
+    /**
+     * The relay said the socket of {@code gen} is banned (an id-less {@code err banned}, sent just before close 4003):
+     * stop for this session with {@link ChatLines#BANNED}, so the close that follows adds no second notice (code
+     * review 2 O2).
+     */
+    public void onBanned(int gen) {
+        if (gen != generation) {
+            return;
+        }
+        stop(ChatLines.BANNED);
     }
 
     /** The upgrade of {@code gen} was answered with HTTP {@code status} instead of 101. */

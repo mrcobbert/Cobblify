@@ -81,6 +81,12 @@ public final class ChatRelay {
     private volatile long connectedAt = -1;
     private volatile boolean inWorld;
     private final AtomicReference<ChatAuthClient.Result> authResult = new AtomicReference<ChatAuthClient.Result>();
+    /**
+     * The generation of the socket that got an id-less {@code err banned}, set on the event loop before that socket's
+     * close 4003 is seen, so the tick reports the ban first even when the close is polled before the frame's task
+     * runs (code review 2 O2).
+     */
+    private volatile int bannedGen = Integer.MIN_VALUE;
 
     // Client-thread state.
     private final LongSupplier clock;
@@ -103,6 +109,9 @@ public final class ChatRelay {
         public void onText(ChatSocket s, final String text) {
             final PlaybackGate.Ticket ticket = PlaybackGate.ticket(); // the moment the frame arrived
             final int gen = s.generation();
+            if (isBan(ChatProtocol.parse(text))) {
+                bannedGen = gen;
+            }
             FeatureTasks.schedule(ticket, () -> {
                 ClientSettings c = settings();
                 print(onFrame(gen, text, c.chatParty, c.chatGlobal));
@@ -194,12 +203,16 @@ public final class ChatRelay {
 
     /**
      * A {@code /cp} or {@code /cg} message: the lines to print now (the echo comes with the ack). {@code channelOn}
-     * is that channel's setting. Nothing is sent while offline or with the channel off.
+     * is that channel's setting. Nothing is sent while offline, with the channel off, or over
+     * {@link ChatProtocol#MAX_TEXT_CHARS} characters ({@link ChatLines#TOO_LONG}).
      */
     public List<String> say(ChatProtocol.Channel channel, String text, boolean channelOn) {
         if (!channelOn) {
             return Collections.singletonList(channel == ChatProtocol.Channel.GLOBAL ? ChatLines.GLOBAL_OFF
                     : ChatLines.PARTY_OFF);
+        }
+        if (ChatProtocol.textTooLong(text)) {
+            return Collections.singletonList(ChatLines.TOO_LONG); // the relay would refuse it as "bad"
         }
         if (!online()) {
             return Collections.singletonList(ChatLines.OFFLINE);
@@ -253,6 +266,8 @@ public final class ChatRelay {
         } else if (f instanceof ChatProtocol.Ack) {
             ChatProtocol.Ack ack = (ChatProtocol.Ack) f;
             return tracker.onAck(ack.id, ack.n, selfName, now);
+        } else if (isBan(f)) {
+            life.onBanned(gen); // its notice is the lifecycle's one notice; the close 4003 that follows adds none
         } else if (f instanceof ChatProtocol.Err) {
             ChatProtocol.Err err = (ChatProtocol.Err) f;
             return tracker.onErr(err.id, err.code);
@@ -285,7 +300,7 @@ public final class ChatRelay {
      * Reports the socket's open and end to the lifecycle. True when it ended because a recording played: the caller
      * then ticks as muted, which drops it without counting a failure.
      */
-    private boolean poll(boolean party, boolean global, UUID self) {
+    boolean poll(boolean party, boolean global, UUID self) {
         ChatSocket s = socket;
         if (s == null) {
             return false;
@@ -316,8 +331,17 @@ public final class ChatRelay {
             return true;
         }
         DiagLog.log("chat: closed code=" + s.closeCode());
+        if (bannedGen == gen) {
+            life.onBanned(gen);
+        }
         life.onClosed(gen, s.closeCode());
         return false;
+    }
+
+    /** An id-less {@code err banned}: the relay banned this account and closes with 4003 next. */
+    private static boolean isBan(ChatProtocol.Frame f) {
+        return f instanceof ChatProtocol.Err && ((ChatProtocol.Err) f).id == null
+                && "banned".equals(((ChatProtocol.Err) f).code);
     }
 
     /** Starts one sign-in on the sign-in thread; its result is picked up by a later tick. */
@@ -462,6 +486,14 @@ public final class ChatRelay {
 
     ChatSocket socketForTest() {
         return socket;
+    }
+
+    void useSocketForTest(ChatSocket s) {
+        socket = s;
+    }
+
+    ChatSocket.Listener listenerForTest() {
+        return frames;
     }
 
     ChatLifecycle lifecycleForTest() {
