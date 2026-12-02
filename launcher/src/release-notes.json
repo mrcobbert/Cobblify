@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.19.0-dev.115",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["New", [
+        "Cobblify Chat: /cp sends a message to your Hypixel partymates who use Cobblify, and /cg sends one to every Cobblify player with Global Chat on. Neither is ever sent to Hypixel.",
+        "Settings has a new Cobblify Chat section: Party Chat is on and Global Chat is off to start."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.114",
     "channel": "dev",
     "date": "2026-12-01",
