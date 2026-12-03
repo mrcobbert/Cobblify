@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.0-dev.120",
+    "channel": "dev",
+    "date": "2026-12-03",
+    "sections": [
+      ["New", [
+        "Own Nametag: your own name tag shows above your head in third person (F5), the same as other players see it. On by default; the switch is under Visuals."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.119",
     "channel": "dev",
     "date": "2026-12-02",
