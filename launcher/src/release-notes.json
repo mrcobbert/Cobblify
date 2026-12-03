@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.0-dev.119",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["New", [
+        "/cp or /cg on its own switches your chat to that Cobblify channel, like /chat p: what you type goes there until you send the same command again. A tag above the chat box shows the channel."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.118",
     "channel": "dev",
     "date": "2026-12-02",
