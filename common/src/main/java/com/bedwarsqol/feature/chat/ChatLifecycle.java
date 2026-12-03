@@ -10,11 +10,13 @@ import java.util.function.LongSupplier;
  * Amendments 8, 11, 19). A pure state machine on an injected clock (monotonic milliseconds in production) and an
  * injected random source for the jitter. Client-thread state.
  *
- * <p>A ticket is kept for the relay's ticket lifetime, {@link #TICKET_LIFE_MS} (12 h), less
+ * <p>A ticket is kept for the {@code ttl} the relay reports with it (the ticket ends with the player certificate, so
+ * it can be under 12 h; PLAN 2026-12-02 Amendment 13), at most {@link #TICKET_LIFE_MS} (12 h), less
  * {@link #TICKET_MARGIN_MS}, measured on this clock from the moment it arrives. The relay's {@code exp} is an epoch
  * time on the relay's clock and is not compared with this one, so a client clock that is hours off neither loops the
- * sign-in nor keeps a ticket past the relay's 12 h. Should the relay ever expire tickets sooner, it says so with close
- * 4001 or a {@code /ws} 401, and both re-authenticate.
+ * sign-in nor keeps a ticket past the relay's end. A ticket with no more than the margin left counts as a failure
+ * (backoff). Should the relay expire a ticket sooner, it says so with close 4001 or a {@code /ws} 401, and both
+ * re-authenticate.
  *
  * <p>Each {@link #tick} returns one action for the caller to perform:
  * <ul>
@@ -50,7 +52,7 @@ public final class ChatLifecycle {
     public static final int MAX_TICKET_REFUSALS = 3;
     /** A ticket is treated as expired this long before its expiry. */
     public static final long TICKET_MARGIN_MS = 60_000L;
-    /** How long the relay's tickets live (server/chat-worker {@code TICKET_TTL_MS}, 12 h). */
+    /** The longest a relay ticket lives (server/chat-worker {@code TICKET_TTL_MS}, 12 h); a longer ttl is held here. */
     public static final long TICKET_LIFE_MS = 12L * 3600_000L;
 
     /** What to do now. */
@@ -145,8 +147,13 @@ public final class ChatLifecycle {
         long now = clock.getAsLong();
         switch (r.outcome) {
             case OK: {
+                long life = Math.min(r.ttl, TICKET_LIFE_MS) - TICKET_MARGIN_MS;
+                if (life <= 0) {
+                    backoff(now); // ends within the margin: not a usable ticket
+                    return;
+                }
                 ticket = r.ticket;
-                ticketValidUntil = now + TICKET_LIFE_MS - TICKET_MARGIN_MS;
+                ticketValidUntil = now + life;
                 ticketOpened = false;
                 return;
             }

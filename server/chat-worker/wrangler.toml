@@ -15,8 +15,9 @@ enabled = false
 #   TOKEN_KEY_OLD  optional: the previous TOKEN_KEY, still accepted while a rotation settles (up to 12 h).
 #   OWNER_UUIDS    optional comma list of owner UUIDs (dashes allowed). Empty means no owner.
 #                  A secret, not a [vars] entry, so a deploy never overwrites it.
-# MOJANG_SESSION_URL / MOJANG_API_URL are only overridden in local `wrangler dev` through .dev.vars
-# (the smoke test's stub Mojang); deployed, they default to Mojang's real hosts.
+# Sign-in makes no Mojang request: Mojang's public keys are baked into src/mojang-keys.js.
+# MOJANG_API_URL (owner bans of offline players) and the smoke's test signing key are only set in local
+# `wrangler dev` through .dev.vars, never here; the test key is honoured only for a loopback request host.
 
 [[durable_objects.bindings]]
 name = "HUB"

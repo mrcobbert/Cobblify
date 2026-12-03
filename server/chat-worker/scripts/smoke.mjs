@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// End-to-end smoke test on a local relay (C4). No Cloudflare login is needed.
+// End-to-end smoke test on a local relay (C4; TASK 2026-12-02 S5). No Cloudflare login is needed.
 //
 //   npm run smoke                 run the checks, then tear everything down
-//   npm run smoke -- --keep       run the checks, then keep the relay and stub Mojang running
-//                                 (prints CHAT_SMOKE_URL and two ready tickets; Ctrl-C stops)
+//   npm run smoke -- --keep       run the checks, then keep the relay running (prints CHAT_SMOKE_URL and two
+//                                 ready tickets; writes test certificates for the Java smoke; Ctrl-C stops)
 //   node scripts/smoke.mjs --mint <name> --url http://127.0.0.1:<port>
 //                                 mint a ticket from a relay started with --keep
 //
-// What it does: starts a stub Mojang HTTP server (hasJoined answers 200 with a UUID derived from
-// the username), writes .dev.vars (TOKEN_KEY, MOJANG_SESSION_URL, MOJANG_API_URL, OWNER_UUIDS;
-// gitignored, any existing file is restored afterwards), runs `wrangler dev --local` on a free
-// port with throwaway state, and drives Node's global WebSocket clients through auth, a mutual
-// party message (delivered), a one-sided one (not delivered), global on/off, acks, a refused
-// hasJoined, a /ws upgrade without a ticket, and one-socket-per-UUID (4009).
+// What it does: makes a test "Mojang" key pair (scripts/fake-mojang.mjs) that signs player certificates and
+// textures for the smoke players, writes .dev.vars (TOKEN_KEY, MOJANG_TEST_KEYS = that public key, MOJANG_API_URL
+// = a stub for owner-ban name lookups, OWNER_UUIDS; gitignored, any existing file is restored afterwards), runs
+// `wrangler dev --local` on a free port with throwaway state, and drives Node's global WebSocket clients through
+// sign-in (no request may reach the stub), each refusal code, a mutual party message (delivered), a one-sided one
+// (not delivered), global on/off, acks, a /ws upgrade without a ticket, and one-socket-per-UUID (4009).
 
 import http from "node:http";
 import net from "node:net";
@@ -22,18 +22,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createFakeMojang } from "./fake-mojang.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEV_VARS = path.join(ROOT, ".dev.vars");
 const DEV_VARS_BACKUP = path.join(ROOT, ".dev.vars.smoke-backup");
 const MARKER = "# written by scripts/smoke.mjs";
 const RELAY_INFO = path.join(ROOT, ".wrangler", "smoke-relay.json");
-const SERVER_ID_PREFIX = "cobblify-chat:";
-const REFUSED_NAME = "SmokeRefused"; // the stub answers 204 for this name
 const OWNER_NAME = "SmokeOwner";
+const HOUR = 3600_000;
 
 const sha1 = (s) => createHash("sha1").update(s).digest("hex");
-/** The stub's UUID for a username: deterministic, so callers can predict it. */
+/** The smoke's UUID for a username: deterministic, so callers can predict it. */
 export const smokeUuid = (name) => sha1("cobblify-chat-smoke:" + name.toLowerCase()).slice(0, 32);
 
 const args = process.argv.slice(2);
@@ -46,23 +46,22 @@ function log(...parts) {
   console.log("[smoke]", ...parts);
 }
 
-// ---------- auth client (what the Java ChatAuthClient does, minus authlib) ----------
+// ---------- auth client (what the Java ChatAuthClient does, with the fake Mojang's certificate) ----------
 
-async function mint(base, name) {
+/** Signs name in: /auth/start, a proof (overrides replace proof fields; make(nonce) builds it outright), /auth/finish. */
+async function mint(base, name, mojang, { make = null } = {}) {
   const start = await fetch(`${base}/auth/start`, { method: "POST" });
   if (start.status !== 200) return { status: start.status };
   const { nonce } = await start.json();
-  const nonceHex = nonce.split(".")[0];
-  const salt = randomBytes(16).toString("hex");
-  const serverId = sha1(SERVER_ID_PREFIX + nonceHex + ":" + salt);
-  // A real client calls authlib joinServer(profile, token, serverId) here; the stub accepts any join.
+  const uuid = smokeUuid(name);
+  const proof = make ? make(nonce, uuid) : mojang.proof({ nonce, uuid, name, now: Date.now() });
   const finish = await fetch(`${base}/auth/finish`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name, nonce, salt }),
+    body: JSON.stringify(proof),
   });
   const body = await finish.json().catch(() => null);
-  return { status: finish.status, body, nonceHex, serverId };
+  return { status: finish.status, body };
 }
 
 if (args.includes("--mint")) {
@@ -72,7 +71,14 @@ if (args.includes("--mint")) {
     console.error("usage: node scripts/smoke.mjs --mint <name> --url http://127.0.0.1:<port>");
     process.exit(2);
   }
-  const r = await mint(base, name);
+  let info;
+  try {
+    info = JSON.parse(readFileSync(RELAY_INFO, "utf8"));
+  } catch {
+    console.error("mint needs a relay started with --keep (.wrangler/smoke-relay.json)");
+    process.exit(2);
+  }
+  const r = await mint(base, name, createFakeMojang({ privateKeyPem: info.mojangTestKey }));
   if (r.status !== 200) {
     console.error(`mint failed: HTTP ${r.status} ${JSON.stringify(r.body)}`);
     process.exit(1);
@@ -95,21 +101,16 @@ function freePort() {
   });
 }
 
+/** Stands in for api.mojang.com's name lookup (owner bans). Every request is recorded: sign-in must make none. */
 function startStubMojang() {
-  const seen = []; // {username, serverId} per hasJoined call
+  const seen = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://stub");
+    seen.push(`${req.method} ${url.pathname}`);
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(body === undefined ? "" : JSON.stringify(body));
     };
-    if (req.method === "GET" && url.pathname === "/session/minecraft/hasJoined") {
-      const username = url.searchParams.get("username") ?? "";
-      const serverId = url.searchParams.get("serverId") ?? "";
-      seen.push({ username, serverId, ip: url.searchParams.get("ip") });
-      if (username.toLowerCase() === REFUSED_NAME.toLowerCase() || !/^[0-9a-f]{40}$/.test(serverId)) return send(204);
-      return send(200, { id: smokeUuid(username), name: username, properties: [] });
-    }
     const m = /^\/users\/profiles\/minecraft\/([A-Za-z0-9_]{1,16})$/.exec(url.pathname);
     if (req.method === "GET" && m) return send(200, { id: smokeUuid(m[1]), name: m[1] });
     send(404, { error: "not found" });
@@ -117,20 +118,19 @@ function startStubMojang() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port, seen })));
 }
 
-function writeDevVars(stubPort) {
+function writeDevVars(stubPort, mojang) {
   let backedUp = false;
   if (existsSync(DEV_VARS) && !readFileSync(DEV_VARS, "utf8").startsWith(MARKER)) {
     renameSync(DEV_VARS, DEV_VARS_BACKUP);
     backedUp = true;
   }
-  const stub = `http://127.0.0.1:${stubPort}`;
   writeFileSync(
     DEV_VARS,
     [
       `${MARKER}; local dev only, never deployed, removed on exit`,
       `TOKEN_KEY=dev-only-smoke-${randomBytes(24).toString("hex")}`,
-      `MOJANG_SESSION_URL=${stub}`,
-      `MOJANG_API_URL=${stub}`,
+      `MOJANG_TEST_KEYS=${mojang.publicKeyB64}`,
+      `MOJANG_API_URL=http://127.0.0.1:${stubPort}`,
       `OWNER_UUIDS=${smokeUuid(OWNER_NAME)}`,
       "",
     ].join("\n"),
@@ -297,20 +297,35 @@ function check(cond, message) {
 
 // ---------- the checks ----------
 
-async function runChecks(base, port, stub) {
+async function runChecks(base, port, stub, mojang) {
   const wsUrl = `ws://127.0.0.1:${port}/ws`;
 
-  const alice = await mint(base, "SmokeAlice");
+  const alice = await mint(base, "SmokeAlice", mojang);
   check(alice.status === 200 && alice.body.uuid === smokeUuid("SmokeAlice") && alice.body.name === "SmokeAlice",
-    "auth: /auth/start + /auth/finish issue a ticket naming the stub's UUID and name");
-  const seen = stub.seen.at(-1);
-  check(seen?.username === "SmokeAlice", "auth: the Worker called the stub's hasJoined for the player");
-  check(seen.serverId === alice.serverId && seen.serverId !== alice.nonceHex && seen.ip === null,
-    "auth: hasJoined got the salted serverId (not the raw nonce) and no ip");
-  const bob = await mint(base, "SmokeBob");
-  const carol = await mint(base, "SmokeCarol");
-  check(bob.status === 200 && carol.status === 200, "auth: two more players authenticate");
-  check((await mint(base, REFUSED_NAME)).status === 401, "auth: a refused hasJoined is 401");
+    "auth: a Mojang-signed proof gets a ticket naming the certificate's UUID and the textures' name");
+  check(alice.body.ttl > 11 * HOUR && alice.body.ttl <= 12 * HOUR && Number.isSafeInteger(alice.body.exp),
+    "auth: /auth/finish reports the ticket's ttl (12 h at most)");
+  const bob = await mint(base, "SmokeBob", mojang);
+  const carol = await mint(base, "SmokeCarol", mojang);
+  check(bob.status === 200 && carol.status === 200, "auth: two more players sign in");
+  // The stub sees only MOJANG_API_URL requests; routes.test.mjs proves no fetch of any URL during sign-in.
+  check(stub.seen.length === 0, "auth: no request reached the MOJANG_API_URL stub during sign-in (all URLs: routes.test.mjs)");
+
+  const other = createFakeMojang();
+  const refused = async (code, make) => {
+    const r = await mint(base, "SmokeRefused", mojang, { make });
+    check(r.status === 401 && r.body?.code === code, `auth: ${code} is refused with 401 {code:"${code}"}`);
+  };
+  const now = () => Date.now();
+  await refused("key-expired", (nonce, uuid) =>
+    mojang.proof({ nonce, uuid, name: "SmokeRefused", now: now(), cert: mojang.issueCertificate(uuid, { keyExpires: now() - 1000 }) }));
+  await refused("key", (nonce, uuid) =>
+    mojang.proof({ nonce, uuid, name: "SmokeRefused", now: now(), cert: other.issueCertificate(uuid, { keyExpires: now() + HOUR }) }));
+  await refused("sig", (nonce, uuid) =>
+    ({ ...mojang.proof({ nonce, uuid, name: "SmokeRefused", now: now() }), sig: mojang.proof({ nonce: "00.1.x", uuid, name: "x", now: now() }).sig }));
+  await refused("profile", (nonce, uuid) =>
+    mojang.proof({ nonce, uuid, name: "SmokeRefused", now: now(), textures: mojang.signTextures({ profileId: smokeUuid("SmokeBob"), profileName: "SmokeBob", timestamp: now() }) }));
+  check(stub.seen.length === 0, "auth: still no request to the MOJANG_API_URL stub after the refusals");
   check((await rawUpgradeStatus(port)) === 401, "ws: an upgrade without a ticket is 401");
   check((await rawUpgradeStatus(port, { Authorization: "Bearer junk.junk" })) === 401, "ws: an upgrade with a bad ticket is 401");
 
@@ -357,6 +372,19 @@ async function runChecks(base, port, stub) {
     clients.push(B2);
     await B2.next((f) => f.t === "welcome", "welcome");
     check((await B.closed()) === 4009, "ws: a second socket for the same UUID closes the first with 4009");
+
+    // Owner tools: ban a connected player, then unban by name from the bans table, with no Mojang lookup.
+    const owner = await mint(base, OWNER_NAME, mojang);
+    const O = new Client("owner", wsUrl, owner.body.ticket);
+    clients.push(O);
+    await O.next((f) => f.t === "welcome", "welcome");
+    O.send({ t: "admin", op: "ban", name: "smokecarol", hours: 1 });
+    check((await O.next((f) => f.t === "admin", "ban reply")).text === "Banned SmokeCarol for 1 h.", "owner: ban a connected player");
+    check((await C.closed()) === 4003, "owner: the banned player is closed with 4003");
+    O.send({ t: "admin", op: "unban", name: "SMOKECAROL" });
+    check((await O.next((f) => f.t === "admin", "unban reply")).text === "Unbanned SmokeCarol.",
+      "owner: unban resolves the name from the bans table");
+    check(stub.seen.length === 0, "owner: ban and unban made no Mojang lookup");
   } finally {
     for (const c of clients) c.end();
   }
@@ -389,30 +417,41 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
 
 let exitCode = 0;
 try {
+  const mojang = createFakeMojang();
   stub = await startStubMojang();
-  restoreDevVars = writeDevVars(stub.port);
+  restoreDevVars = writeDevVars(stub.port, mojang);
   persistTo = mkdtempSync(path.join(tmpdir(), "cobblify-chat-smoke-"));
   const port = await freePort();
   const inspectorPort = await freePort();
   const base = `http://127.0.0.1:${port}`;
   wrangler = startWrangler(port, inspectorPort, persistTo);
-  log(`stub Mojang on 127.0.0.1:${stub.port}; wrangler dev --local on ${base}`);
+  log(`test Mojang key made; stub name lookup on 127.0.0.1:${stub.port}; wrangler dev --local on ${base}`);
   try {
     await waitHealthy(base, wrangler);
   } catch (e) {
     console.error(wrangler.output());
     throw e;
   }
-  await runChecks(base, port, stub);
+  await runChecks(base, port, stub, mojang);
   log("PASS");
   if (keep) {
-    const a = await mint(base, "SmokeAlice");
-    const b = await mint(base, "SmokeBob");
+    const a = await mint(base, "SmokeAlice", mojang);
+    const b = await mint(base, "SmokeBob", mojang);
+    // Test certificates (signed by the test "Mojang" key) and signed profiles for the Java smoke, which builds its
+    // proof with PlayerKeys from these. Textures are fresh for 1 h: restart the relay after that.
+    const player = (name) => {
+      const uuid = smokeUuid(name);
+      const cert = mojang.issueCertificate(uuid, { keyExpires: Date.now() + 47 * HOUR });
+      return { uuid, name, certificate: cert.response, profile: mojang.profileResponse(uuid, name, Date.now()) };
+    };
     const info = {
       url: base,
       chatSmokeUrl: `ws://127.0.0.1:${port}`,
       tickets: { SmokeAlice: a.body, SmokeBob: b.body },
       owner: { name: OWNER_NAME, uuid: smokeUuid(OWNER_NAME) },
+      mojangTestPublicKeys: [mojang.publicKeyB64],
+      mojangTestKey: mojang.privateKeyPem,
+      players: { SmokeJava: player("SmokeJava"), SmokeEarly: player("SmokeEarly") },
     };
     mkdirSync(path.join(ROOT, ".wrangler"), { recursive: true });
     writeFileSync(RELAY_INFO, JSON.stringify(info, null, 2) + "\n", { mode: 0o600 });
@@ -423,10 +462,11 @@ Local relay is running (Ctrl-C stops it and cleans up).
   Tickets (12 h): CHAT_SMOKE_TICKET_A=${a.body.ticket}
                   CHAT_SMOKE_TICKET_B=${b.body.ticket}
   Mint more:      node scripts/smoke.mjs --mint <name> --url ${base}
-                  (any name works; the stub Mojang accepts every join except ${REFUSED_NAME};
-                   UUID = first 32 hex of sha1("cobblify-chat-smoke:" + lower-case name))
+                  (any name; UUID = first 32 hex of sha1("cobblify-chat-smoke:" + lower-case name);
+                   the test "Mojang" key signs its certificate and textures)
+  Java smoke:     test certificates for SmokeJava and SmokeEarly (textures fresh for 1 h)
   Owner:          ${OWNER_NAME} (${smokeUuid(OWNER_NAME)}) may use admin frames
-  Written to:     .wrangler/smoke-relay.json
+  Written to:     .wrangler/smoke-relay.json (throwaway test keys; removed on exit)
   Note: at most 6 /ws upgrades per minute per UUID.`);
     await new Promise(() => {}); // until a signal
   }

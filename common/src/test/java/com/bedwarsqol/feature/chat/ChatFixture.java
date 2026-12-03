@@ -44,6 +44,18 @@ public final class ChatFixture {
         throw new AssertionError("frames.json not found from " + new File(".").getAbsolutePath());
     }
 
+    /** A file under the repo root (found the same way as the fixture), e.g. {@code server/chat-worker/src/x.js}. */
+    public static File repoFile(String path) {
+        File dir = new File(System.getProperty("user.dir")).getAbsoluteFile();
+        for (int up = 0; up <= MAX_UP && dir != null; up++, dir = dir.getParentFile()) {
+            File f = new File(dir, path);
+            if (f.isFile()) {
+                return f;
+            }
+        }
+        throw new AssertionError(path + " not found from " + new File(".").getAbsolutePath());
+    }
+
     public static JsonObject object(String key) {
         return root().getAsJsonObject(key);
     }

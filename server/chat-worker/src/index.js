@@ -30,9 +30,9 @@ export class Hub extends DurableObject {
     });
   }
 
-  /** RPC from /auth/finish. */
-  async isBanned(uuid) {
-    return this.core.isBanned(uuid);
+  /** RPC from /auth/finish; `name` is the name Mojang signed for `uuid` (a banned player's row takes it). */
+  async isBanned(uuid, name) {
+    return this.core.isBanned(uuid, name);
   }
 
   async webSocketMessage(ws, message) {

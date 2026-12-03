@@ -1,6 +1,8 @@
 package com.bedwarsqol.feature;
 
 import com.bedwarsqol.feature.chat.ChatProtocol;
+import com.bedwarsqol.feature.chat.MojangKeys;
+import com.bedwarsqol.feature.chat.PlayerKeys;
 import com.bedwarsqol.stats.ChatAuthClient;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -30,10 +32,13 @@ import static org.junit.Assert.assertTrue;
  * {@code .wrangler/smoke-relay.json} it writes (or {@code CHAT_SMOKE_INFO} naming that file). Run it with
  * {@code --rerun} so Gradle never reports a cached result.
  *
- * <p>It signs a third player in through {@link ChatAuthClient} (the stub Mojang accepts every join), connects two
+ * <p>It signs a third player in through {@link ChatAuthClient} with a prover built from {@link PlayerKeys} and the
+ * test certificate and signed profile the smoke wrote for {@code SmokeJava} (signed by the smoke's test "Mojang" key,
+ * which the local relay trusts through {@code MOJANG_TEST_KEYS}; PLAN 2026-12-02 rev 2, Amendment 2), connects two
  * {@link ChatSocket}s that list each other, exchanges a party message both ways, checks that a protocol ping gets a
  * pong, then opens a second socket on the first ticket and checks that close 4009 reaches the first one. That is at
- * most two upgrades per UUID, well under the relay's six a minute.
+ * most two upgrades per UUID per run, well under the relay's six a minute. The textures in the info file are fresh
+ * for 1 h, so restart the smoke relay after that.
  */
 public class ChatSocketSmokeTest {
 
@@ -43,6 +48,8 @@ public class ChatSocketSmokeTest {
     private static String httpUrl;
     private static JsonObject alice;
     private static JsonObject bob;
+    private static JsonObject players;
+    private static MojangKeys testKeys;
 
     @BeforeClass
     public static void relay() throws Exception {
@@ -60,6 +67,12 @@ public class ChatSocketSmokeTest {
                 .getAsJsonObject();
         alice = o.getAsJsonObject("tickets").getAsJsonObject("SmokeAlice");
         bob = o.getAsJsonObject("tickets").getAsJsonObject("SmokeBob");
+        players = o.getAsJsonObject("players");
+        List<String> keys = new ArrayList<String>();
+        for (com.google.gson.JsonElement e : o.getAsJsonArray("mojangTestPublicKeys")) {
+            keys.add(e.getAsString());
+        }
+        testKeys = MojangKeys.of(keys, keys);
         assertTrue("the info file is for this relay", o.get("chatSmokeUrl").getAsString().equals(url));
     }
 
@@ -105,6 +118,16 @@ public class ChatSocketSmokeTest {
         }
     }
 
+    /**
+     * The smoke player's sign-in: PlayerKeys parses its test certificate and builds the proof from its signed profile,
+     * exactly as the production prover does after fetching them; the self-check lines go to {@code log}.
+     */
+    private static ChatAuthClient.Prover prover(String name, List<String> log) {
+        JsonObject p = players.getAsJsonObject(name);
+        return (nonceHex, permit) -> PlayerKeys.proof(PlayerKeys.parse(p.get("certificate").toString(), log::add),
+                p.get("uuid").getAsString(), nonceHex, p.get("profile").toString(), testKeys, log::add);
+    }
+
     private static ChatSocket connect(String ticket, int gen, Inbox inbox) throws InterruptedException {
         ChatSocket s = ChatSocket.open(wsUrl, ticket, gen, () -> false, inbox);
         ChatSocketTest.awaitTrue("handshake with the relay (refused " + s.refusedStatus() + ")",
@@ -115,14 +138,15 @@ public class ChatSocketSmokeTest {
 
     @Test
     public void javaSocketsAuthenticateExchangeAPartyMessageGetAPongAndSeeClose4009() throws Exception {
-        // 1. Sign-in through ChatAuthClient (start, salted serverId, finish); the stub Mojang accepts the join.
-        final List<String> joined = new ArrayList<String>();
-        ChatAuthClient.Result r = new ChatAuthClient(httpUrl).authenticate("SmokeJava",
-                serverId -> joined.add(serverId), () -> true);
+        // 1. Sign-in through ChatAuthClient (start, the PlayerKeys proof, finish) with the smoke's test certificate.
+        final List<String> log = new ArrayList<String>();
+        ChatAuthClient.Result r = new ChatAuthClient(httpUrl).authenticate("SmokeJava", prover("SmokeJava", log),
+                () -> true);
         assertEquals(r.toString(), ChatAuthClient.Outcome.OK, r.outcome);
         assertEquals("SmokeJava", r.name);
-        assertEquals(1, joined.size());
-        assertEquals(40, joined.get(0).length());
+        assertEquals(players.getAsJsonObject("SmokeJava").get("uuid").getAsString(), r.uuid);
+        assertTrue("the relay reports the ticket's ttl: " + r.ttl, r.ttl > 11 * 3600_000L && r.ttl <= 12 * 3600_000L);
+        assertTrue("every self-check stage passed: " + log, log.contains("chat: key check ok"));
         Inbox j = new Inbox();
         ChatSocket js = connect(r.ticket, 1, j);
         ChatProtocol.Welcome jw = j.next(ChatProtocol.Welcome.class);
@@ -180,12 +204,13 @@ public class ChatSocketSmokeTest {
     /**
      * Code review 1, O1 (not reproduced): a socket that has sent no frame at all, replaced 300 ms after its welcome,
      * still gets close 4009 from the local relay. The lost close the review measured came from Node's built-in
-     * WebSocket client; raw-socket and Netty clients get it. One sign-in and two upgrades for a fresh name.
+     * WebSocket client; raw-socket and Netty clients get it. One sign-in and two upgrades for SmokeEarly (the relay
+     * allows six a minute per UUID, so up to three runs a minute).
      */
     @Test
     public void aSocketReplacedRightAfterItsUpgradeStillSeesClose4009() throws Exception {
-        String name = "SmokeEarly" + (System.nanoTime() & 0xFFFF); // a fresh UUID per run: six upgrades a minute
-        ChatAuthClient.Result r = new ChatAuthClient(httpUrl).authenticate(name, serverId -> { }, () -> true);
+        ChatAuthClient.Result r = new ChatAuthClient(httpUrl).authenticate("SmokeEarly",
+                prover("SmokeEarly", new ArrayList<String>()), () -> true);
         assertEquals(r.toString(), ChatAuthClient.Outcome.OK, r.outcome);
         Inbox first = new Inbox();
         ChatSocket s1 = ChatSocket.open(wsUrl, r.ticket, 1, () -> false, first);

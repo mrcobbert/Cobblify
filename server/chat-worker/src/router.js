@@ -3,20 +3,17 @@
 //
 //   GET  /health       -> {ok:true}
 //   POST /auth/start   -> {nonce, exp}
-//   POST /auth/finish  {name, nonce, salt} -> {ticket, uuid, name, exp}
-//                      400 malformed; 401 bad/expired nonce or hasJoined not 200; 403 {code:"banned"};
-//                      502 Mojang unreachable; 503 relay unavailable
+//   POST /auth/finish  {nonce, uuid, key, keyExpires, keySig, sig, textures} (src/auth.js) -> {ticket, uuid, name, exp, ttl}
+//                      ttl = ms the ticket has left. 400 malformed; 401 {code}: nonce, key-expired, key, sig, profile;
+//                      403 {code:"banned"}; 503 relay unavailable. No outbound request: Mojang's keys are baked in.
 //   GET  /ws           Upgrade: websocket, Authorization: Bearer <ticket>
 //                      401 bad ticket; 403 banned or kill (from the hub); 426 not an upgrade; 429 rate;
 //                      503 relay unavailable
 
-import { issueNonce, verifyNonce, deriveServerId, hasJoined, issueTicket, verifyTicket, signingKeys } from "./auth.js";
+import { issueNonce, verifyNonce, issueTicket, verifyTicket, signingKeys, parseProof, verifyProof, mojangKeys } from "./auth.js";
 import { createUpgradeLimiter } from "./limits.js";
-import { validName } from "./protocol.js";
 
-export const DEFAULT_MOJANG_SESSION_URL = "https://sessionserver.mojang.com";
-const MAX_BODY_CHARS = 1024;
-const SALT_RE = /^[0-9a-f]{32}$/;
+const MAX_BODY_CHARS = 8192;
 const BEARER_RE = /^Bearer ([A-Za-z0-9_.-]+)$/i;
 const IDENTITY_HEADERS = ["x-uuid", "x-name", "x-exp"];
 
@@ -35,8 +32,8 @@ export function hubStub(env) {
 
 /**
  * @param {Request} request
- * @param {object} env  TOKEN_KEY, TOKEN_KEY_OLD?, HUB, MOJANG_SESSION_URL?
- * @param {object} deps {now, fetch, sleep, upgrades}; fetch/sleep default to the platform's
+ * @param {object} env  TOKEN_KEY, TOKEN_KEY_OLD?, HUB, MOJANG_TEST_KEYS? (loopback hosts only)
+ * @param {object} deps {now, upgrades}
  */
 export async function route(request, env, deps = {}) {
   const now = deps.now ?? Date.now;
@@ -66,44 +63,40 @@ async function configured(env) {
   return (await signingKeys(env)).length > 0;
 }
 
+/** A refusal for the live tail: the code only, never a name, UUID, nonce or key. */
+function refuse(status, code) {
+  console.log(JSON.stringify({ auth: code }));
+  return fail(status, code);
+}
+
 async function finish(request, env, deps, now) {
   const text = await request.text();
-  if (text.length > MAX_BODY_CHARS) return fail(400, "bad");
+  if (text.length > MAX_BODY_CHARS) return refuse(400, "bad");
   let body;
   try {
     body = JSON.parse(text);
   } catch {
-    return fail(400, "bad");
+    return refuse(400, "bad");
   }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return fail(400, "bad");
-  const { name, nonce, salt } = body;
-  if (!validName(name) || typeof nonce !== "string" || typeof salt !== "string" || !SALT_RE.test(salt)) {
-    return fail(400, "bad");
-  }
-  const nonceHex = await verifyNonce(env, nonce, now());
-  if (!nonceHex) return fail(401, "nonce");
+  const proof = parseProof(body);
+  if (!proof) return refuse(400, "bad");
+  const nonceHex = await verifyNonce(env, proof.nonce, now());
+  if (!nonceHex) return refuse(401, "nonce");
 
-  const serverId = await deriveServerId(nonceHex, salt);
-  const joined = await hasJoined({
-    base: env.MOJANG_SESSION_URL || DEFAULT_MOJANG_SESSION_URL,
-    name,
-    serverId,
-    fetchImpl: deps.fetch ?? ((u, i) => fetch(u, i)),
-    sleep: deps.sleep,
-  });
-  if (joined.status === "unreachable") return fail(502, "mojang-unreachable");
-  if (joined.status !== "ok") return fail(401, "not-joined");
+  const verdict = await verifyProof(proof, nonceHex, now(), mojangKeys(env, request.url));
+  if (!verdict.ok) return refuse(401, verdict.code);
 
   let banned;
   try {
-    banned = await hubStub(env).isBanned(joined.uuid);
+    banned = await hubStub(env).isBanned(verdict.uuid, verdict.name); // a banned row takes the signed name (unban)
   } catch {
     return fail(503, "unavailable");
   }
-  if (banned) return fail(403, "banned");
+  if (banned) return refuse(403, "banned");
 
-  const { ticket, exp } = await issueTicket(env, { uuid: joined.uuid, name: joined.name }, now());
-  return json({ ticket, uuid: joined.uuid, name: joined.name, exp });
+  const t = now();
+  const { ticket, exp } = await issueTicket(env, { uuid: verdict.uuid, name: verdict.name }, t, proof.keyExpires);
+  return json({ ticket, uuid: verdict.uuid, name: verdict.name, exp, ttl: exp - t });
 }
 
 async function upgrade(request, env, deps, now) {

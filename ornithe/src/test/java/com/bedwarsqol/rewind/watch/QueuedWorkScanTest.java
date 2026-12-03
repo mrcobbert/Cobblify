@@ -21,6 +21,7 @@ import static com.bedwarsqol.rewind.watch.PlaybackIsolationScanTest.read;
 import static com.bedwarsqol.rewind.watch.PlaybackIsolationScanTest.rel;
 import static com.bedwarsqol.rewind.watch.PlaybackIsolationScanTest.strip;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -33,9 +34,11 @@ import static org.junit.Assert.assertTrue;
  *   <li>no {@code openConnection(} outside the four network clients and {@code Tls}, and each client takes a
  *       permit, attaches its connection and re-checks before a request starts;</li>
  *   <li>no class in those packages starts a thread or an executor unless it is on the reviewed list;</li>
- *   <li>raw sockets and the Mojang join have their own inventory: only {@code ChatSocket} builds a Netty
- *       {@code Bootstrap}, only {@code ChatRelay} calls {@code joinServer}, and the session's access token is read
- *       only as that call's argument (Cobblify Chat, PLAN 2026-12-01 Amendment 10; TASK C5).</li>
+ *   <li>raw sockets and the access token have their own inventory: only {@code ChatSocket} builds a Netty
+ *       {@code Bootstrap}; nothing calls {@code joinServer} or authlib's session service any more; the session's
+ *       access token is read once, in {@code ChatRelay}, as the token handed to {@code MojangKeyClient}'s prover, and
+ *       the only {@code Authorization} header in common code is that client's certificate request (Cobblify Chat,
+ *       PLAN 2026-12-01 Amendment 10; PLAN 2026-12-02 rev 2 Amendments 1, 2, 8; TASK 2026-12-02 S4).</li>
  * </ul>
  * A new site fails here until a reviewer adds it to the rule (residual risk 5).
  */
@@ -59,7 +62,21 @@ public class QueuedWorkScanTest {
             "stats/ChatAuthClient.java");
     private static final Set<String> OPEN_CONNECTION_ALLOWED = set(
             "stats/ScraperBackendClient.java", "stats/MojangNameResolver.java", "hud/HttpRangeFetcher.java",
-            "stats/ChatAuthClient.java", "stats/Tls.java");
+            "stats/ChatAuthClient.java", "stats/MojangKeyClient.java", "stats/Tls.java");
+
+    /**
+     * Network clients that open connections under a permit someone else owns, and why. The reviewed exception to the
+     * admit/end rule: each must attach every connection to the handed-in permit and re-check it before a request
+     * starts, and must never admit or end a permit itself, so Rewind entry still aborts the one permit that covers the
+     * whole flow (PLAN 2026-12-02 rev 2, Amendment 1).
+     */
+    private static final Map<String, String> PERMIT_BORROWERS = new TreeMap<String, String>();
+
+    static {
+        PERMIT_BORROWERS.put("stats/MojangKeyClient.java", "Mojang's player certificate and signed profile for "
+                + "Cobblify Chat sign-in, inside ChatAuthClient's one permit (start, certificate, profile, finish); "
+                + "ChatAuthClient owns that permit, admits it and ends it");
+    }
 
     /** Reviewed classes that start a thread or executor in those packages, and why their effects are covered. */
     private static final Map<String, String> THREADS = new TreeMap<String, String>();
@@ -73,8 +90,8 @@ public class QueuedWorkScanTest {
         THREADS.put("command/BedwarsQolCommand.java", "command work; callbacks via FeatureTasks with its ticket");
         THREADS.put("command/BedwarsStatsCommand.java", "command work; callbacks via FeatureTasks with its ticket");
         THREADS.put("feature/ChatRelay.java", "Cobblify Chat sign-in on one daemon thread through ChatAuthClient, which "
-                + "holds a permit across start, join and finish; the result is a hand-off the client tick polls, no "
-                + "callback");
+                + "holds a permit across start, the Mojang certificate and profile requests, and finish; the result is "
+                + "a hand-off the client tick polls, no callback");
         THREADS.put("feature/ChatSocket.java", "the chat WebSocket's one daemon Netty event loop; it closes while a "
                 + "recording plays and refuses to connect then; frames reach the client thread only through "
                 + "FeatureTasks with the ticket of their arrival (ChatRelay)");
@@ -96,10 +113,9 @@ public class QueuedWorkScanTest {
     static {
         SOCKETS.put("\\bnew\\s+Bootstrap\\s*\\(", new String[]{"feature/ChatSocket.java",
                 "the chat WebSocket: TLS with hostname verification, closes while a recording plays"});
-        SOCKETS.put("\\.\\s*joinServer\\s*\\(", new String[]{"feature/ChatRelay.java",
-                "the Mojang join for Cobblify Chat, inside ChatAuthClient's permit, only on Hypixel in a world"});
         SOCKETS.put("\\.\\s*getToken\\s*\\(", new String[]{"feature/ChatRelay.java",
-                "the access token, read only as joinServer's argument"});
+                "the access token, read only inside the token supplier handed to MojangKeyClient's prover, whose one "
+                + "use is the certificate request's Authorization header"});
     }
 
     private static Set<String> set(String... s) {
@@ -187,7 +203,7 @@ public class QueuedWorkScanTest {
             for (File f : javaFiles(new File(r, "com/bedwarsqol"))) {
                 String p = pkgPath(r, f);
                 String src = strip(read(f));
-                if (NETWORK_CLIENTS.contains(p)) {
+                if (NETWORK_CLIENTS.contains(p) || PERMIT_BORROWERS.containsKey(p)) {
                     clientSources.put(p, src);
                 }
                 Matcher m = Pattern.compile("\\bopenConnection\\s*\\(").matcher(src);
@@ -199,13 +215,20 @@ public class QueuedWorkScanTest {
             }
         }
         assertEquals(Collections.<String>emptyList(), outside);
-        assertEquals(NETWORK_CLIENTS, clientSources.keySet());
+        Set<String> expected = new TreeSet<String>(NETWORK_CLIENTS);
+        expected.addAll(PERMIT_BORROWERS.keySet());
+        assertEquals(expected, clientSources.keySet());
         for (Map.Entry<String, String> e : clientSources.entrySet()) {
             String src = e.getValue();
-            assertTrue(e.getKey() + " takes a permit", src.contains("PlaybackGate.global().admit()"));
             assertTrue(e.getKey() + " attaches its connection", src.contains(".attach("));
             assertTrue(e.getKey() + " re-checks before a request starts", src.contains(".check()"));
-            assertTrue(e.getKey() + " ends its permit", src.contains(".end()"));
+            if (PERMIT_BORROWERS.containsKey(e.getKey())) {
+                assertFalse(e.getKey() + " never takes a permit of its own", src.contains("admit()"));
+                assertFalse(e.getKey() + " never ends the permit it borrows", src.contains(".end()"));
+            } else {
+                assertTrue(e.getKey() + " takes a permit", src.contains("PlaybackGate.global().admit()"));
+                assertTrue(e.getKey() + " ends its permit", src.contains(".end()"));
+            }
         }
     }
 
@@ -234,9 +257,10 @@ public class QueuedWorkScanTest {
     }
 
     @Test
-    public void onlyTheReviewedClassesOpenSocketsOrJoinServers() throws IOException {
+    public void onlyTheReviewedClassesOpenSocketsOrReadTheToken() throws IOException {
         Map<String, Set<String>> found = new TreeMap<String, Set<String>>();
         List<String> outside = new ArrayList<String>();
+        List<String> joins = new ArrayList<String>();
         String relay = null;
         for (File r : roots()) {
             for (File f : javaFiles(new File(r, "com/bedwarsqol"))) {
@@ -244,6 +268,10 @@ public class QueuedWorkScanTest {
                 String src = strip(read(f));
                 if (p.equals("feature/ChatRelay.java")) {
                     relay = src;
+                }
+                Matcher j = Pattern.compile("\\.\\s*joinServer\\s*\\(|\\bgetSessionService\\s*\\(").matcher(src);
+                while (j.find()) {
+                    joins.add(rel(r, f) + ":" + line(src, j.start()) + " " + j.group().trim());
                 }
                 for (Map.Entry<String, String[]> e : SOCKETS.entrySet()) {
                     Matcher m = Pattern.compile(e.getKey()).matcher(src);
@@ -261,21 +289,68 @@ public class QueuedWorkScanTest {
                 }
             }
         }
-        assertEquals("sockets, joins or token reads outside the reviewed class", Collections.<String>emptyList(),
-                outside);
+        assertEquals("sockets or token reads outside the reviewed class", Collections.<String>emptyList(), outside);
+        assertEquals("no Mojang join and no authlib session service (sign-in uses the Mojang chat key)",
+                Collections.<String>emptyList(), joins);
         for (Map.Entry<String, String[]> e : SOCKETS.entrySet()) {
             assertEquals("stale entry " + e.getKey(), set(e.getValue()[0]), found.get(e.getKey()));
         }
         Matcher token = Pattern.compile("\\.\\s*getToken\\s*\\(").matcher(relay);
         int reads = 0;
+        int at = -1;
         while (token.find()) {
             reads++;
+            at = token.start();
         }
         assertEquals("ChatRelay reads the access token once", 1, reads);
-        Matcher join = Pattern.compile("\\.\\s*joinServer\\s*\\(").matcher(relay);
-        assertTrue(join.find());
-        String call = relay.substring(join.end(), relay.indexOf(';', join.end()));
-        assertTrue("the token is read inside the joinServer call: " + call, call.contains("getToken()"));
+        Matcher prover = Pattern.compile("\\.\\s*prover\\s*\\(").matcher(relay);
+        assertTrue("ChatRelay builds MojangKeyClient's prover", prover.find());
+        int end = relay.indexOf(';', prover.end());
+        assertTrue("the token is read inside the prover call's arguments", at > prover.end() && at < end);
+    }
+
+    /**
+     * TASK 2026-12-02 S4 (PLAN rev 2 Amendment 8): within common code the only {@code Authorization} header is the
+     * certificate request in {@code MojangKeyClient} (the access token); in the Ornithe tree only {@code ChatSocket}
+     * sends one (the relay ticket). Raw sources: the header name is a string literal.
+     */
+    @Test
+    public void theAccessTokenHasOneDestination() throws IOException {
+        Map<String, Integer> common = new TreeMap<String, Integer>();
+        for (File f : javaFiles(new File(commonRoot(), "com/bedwarsqol"))) {
+            int n = count(read(f), "\"Authorization\"");
+            if (n > 0) {
+                common.put(pkgPath(commonRoot(), f), n);
+            }
+        }
+        Map<String, Integer> expected = new TreeMap<String, Integer>();
+        expected.put("stats/MojangKeyClient.java", 1);
+        assertEquals(expected, common);
+        Set<String> ornithe = new TreeSet<String>();
+        for (File f : javaFiles(new File(mainRoot(), "com/bedwarsqol"))) {
+            if (read(f).contains("\"Authorization\"")) {
+                ornithe.add(pkgPath(mainRoot(), f));
+            }
+        }
+        assertEquals(set("feature/ChatSocket.java"), ornithe);
+        String client = read(new File(commonRoot(), "com/bedwarsqol/stats/MojangKeyClient.java"));
+        String header = client.substring(client.indexOf("\"Authorization\""));
+        header = header.substring(0, header.indexOf(';'));
+        assertTrue("the header carries the bearer token: " + header, header.contains("\"Bearer \""));
+        String code = strip(client);
+        assertTrue("redirects refused", code.contains("setInstanceFollowRedirects(false)"));
+        assertFalse(code.contains("setInstanceFollowRedirects(true)"));
+        assertTrue("the bundled truststore", code.contains("Tls.apply("));
+        assertTrue("fixed production URLs",
+                client.contains("static final String CERTIFICATES_URL = \"https://api.minecraftservices.com/player/certificates\""));
+    }
+
+    private static int count(String s, String needle) {
+        int n = 0;
+        for (int i = s.indexOf(needle); i >= 0; i = s.indexOf(needle, i + 1)) {
+            n++;
+        }
+        return n;
     }
 
     @Test
