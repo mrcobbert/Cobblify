@@ -34,8 +34,9 @@ import static org.junit.Assert.assertTrue;
  *   <li>no {@code openConnection(} outside the four network clients and {@code Tls}, and each client takes a
  *       permit, attaches its connection and re-checks before a request starts;</li>
  *   <li>no class in those packages starts a thread or an executor unless it is on the reviewed list;</li>
- *   <li>raw sockets and the access token have their own inventory: only {@code ChatSocket} builds a Netty
- *       {@code Bootstrap}; nothing calls {@code joinServer} or authlib's session service any more; the session's
+ *   <li>raw sockets and the access token have their own inventory: only {@code ChatSocket} opens a
+ *       {@code java.net.Socket} or layers TLS on one, and no class builds a Netty client {@code Bootstrap} or event
+ *       loop group (the game's Netty is not ours to rely on); nothing calls {@code joinServer} or authlib's session service any more; the session's
  *       access token is read once, in {@code ChatRelay}, as the token handed to {@code MojangKeyClient}'s prover, and
  *       the only {@code Authorization} header in common code is that client's certificate request (Cobblify Chat,
  *       PLAN 2026-12-01 Amendment 10; PLAN 2026-12-02 rev 2 Amendments 1, 2, 8; TASK 2026-12-02 S4).</li>
@@ -92,9 +93,10 @@ public class QueuedWorkScanTest {
         THREADS.put("feature/ChatRelay.java", "Cobblify Chat sign-in on one daemon thread through ChatAuthClient, which "
                 + "holds a permit across start, the Mojang certificate and profile requests, and finish; the result is "
                 + "a hand-off the client tick polls, no callback");
-        THREADS.put("feature/ChatSocket.java", "the chat WebSocket's one daemon Netty event loop; it closes while a "
-                + "recording plays and refuses to connect then; frames reach the client thread only through "
-                + "FeatureTasks with the ticket of their arrival (ChatRelay)");
+        THREADS.put("feature/ChatSocket.java", "the chat WebSocket on JDK sockets: one daemon thread per socket "
+                + "(cobblify-chat: lookup, connect, TLS, upgrade, reads) and one shared daemon liveness timer "
+                + "(cobblify-chat-timer); it closes while a recording plays and refuses to connect then; frames reach "
+                + "the client thread only through FeatureTasks with the ticket of their arrival (ChatRelay)");
         THREADS.put("feature/PartyRosterWatch.java", "UUID\u2192name lookups through MojangNameResolver under a permit; "
                 + "results only fill PartyNames' concurrent map; no callbacks");
     }
@@ -111,12 +113,25 @@ public class QueuedWorkScanTest {
     private static final Map<String, String[]> SOCKETS = new TreeMap<String, String[]>();
 
     static {
-        SOCKETS.put("\\bnew\\s+Bootstrap\\s*\\(", new String[]{"feature/ChatSocket.java",
-                "the chat WebSocket: TLS with hostname verification, closes while a recording plays"});
+        SOCKETS.put("\\bnew\\s+Socket\\s*\\(", new String[]{"feature/ChatSocket.java",
+                "the chat WebSocket's TCP connection, on its own daemon thread (never the client thread); plain only "
+                + "to a loopback ws:// URL, otherwise the base of the TLS socket; closes while a recording plays"});
+        SOCKETS.put("\\.\\s*createSocket\\s*\\(", new String[]{"feature/ChatSocket.java",
+                "the chat WebSocket's TLS: Tls.sslContext() (bundled truststore), SNI and HTTPS endpoint "
+                + "identification, so a certificate for another name fails the handshake"});
         SOCKETS.put("\\.\\s*getToken\\s*\\(", new String[]{"feature/ChatRelay.java",
                 "the access token, read only inside the token supplier handed to MojangKeyClient's prover, whose one "
                 + "use is the certificate request's Authorization header"});
     }
+
+    /**
+     * Netty client constructions no main source may contain (PLAN 2026-12-02 "ChatSocket on JDK sockets"): the game
+     * and its mods load mismatched Netty versions (Minecraft's 4.0.23 next to Sarcio's nested 4.2.18), so a Netty
+     * client of ours breaks at run time. Scanned over every main source file.
+     */
+    private static final String[] NETTY_CLIENTS = {"\\bnew\\s+Bootstrap\\s*\\(", "\\bnew\\s+NioEventLoopGroup\\s*\\(",
+            "\\bnew\\s+NioSocketChannel\\s*\\(", "\\bNioSocketChannel\\s*\\.\\s*class\\b"};
+
 
     private static Set<String> set(String... s) {
         Set<String> out = new TreeSet<String>();
@@ -261,6 +276,7 @@ public class QueuedWorkScanTest {
         Map<String, Set<String>> found = new TreeMap<String, Set<String>>();
         List<String> outside = new ArrayList<String>();
         List<String> joins = new ArrayList<String>();
+        List<String> netty = new ArrayList<String>();
         String relay = null;
         for (File r : roots()) {
             for (File f : javaFiles(new File(r, "com/bedwarsqol"))) {
@@ -268,6 +284,12 @@ public class QueuedWorkScanTest {
                 String src = strip(read(f));
                 if (p.equals("feature/ChatRelay.java")) {
                     relay = src;
+                }
+                for (String n : NETTY_CLIENTS) {
+                    Matcher m = Pattern.compile(n).matcher(src);
+                    while (m.find()) {
+                        netty.add(rel(r, f) + ":" + line(src, m.start()) + " " + m.group().trim());
+                    }
                 }
                 Matcher j = Pattern.compile("\\.\\s*joinServer\\s*\\(|\\bgetSessionService\\s*\\(").matcher(src);
                 while (j.find()) {
@@ -290,6 +312,7 @@ public class QueuedWorkScanTest {
             }
         }
         assertEquals("sockets or token reads outside the reviewed class", Collections.<String>emptyList(), outside);
+        assertEquals("a Netty client in main sources", Collections.<String>emptyList(), netty);
         assertEquals("no Mojang join and no authlib session service (sign-in uses the Mojang chat key)",
                 Collections.<String>emptyList(), joins);
         for (Map.Entry<String, String[]> e : SOCKETS.entrySet()) {
