@@ -13,13 +13,13 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * {@code /cp <message>}: Cobblify Party Chat (TASK C7). A client command, so the line is consumed before
+ * {@code /cp <message>}: Cobblify Party Chat (TASK C7). {@code /cp} alone locks typed chat to the channel, or leaves
+ * it ({@code ChatChannelLock}). A client command, so the line is consumed before
  * {@code EntityPlayerSP.sendChatMessage} and never reaches Hypixel, sent or not: offline, with Party Chat off, or on
  * any failure it answers with a line of its own. The own message echoes when the relay acks it.
  */
 public class ChatPartyCommand extends CommandBase {
 
-    public static final String USAGE = "§7Usage: /cp <message>";
 
     @Override
     public String getCommandName() {
@@ -28,7 +28,7 @@ public class ChatPartyCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/cp <message>";
+        return "/cp [message]";
     }
 
     @Override
@@ -53,20 +53,21 @@ public class ChatPartyCommand extends CommandBase {
 
     @Override
     public void processCommand(ICommandSender sender, String[] args) {
-        say(sender, ChatProtocol.Channel.PARTY, args, USAGE);
+        say(sender, ChatProtocol.Channel.PARTY, args);
     }
 
     /** Shared by {@code /cp} and {@code /cg}: never throws, never lets the line through. */
-    static void say(ICommandSender sender, ChatProtocol.Channel channel, String[] args, String usage) {
+    static void say(ICommandSender sender, ChatProtocol.Channel channel, String[] args) {
         try {
             String text = args == null ? "" : String.join(" ", args).trim();
             List<String> lines;
+            boolean on = BedwarsQol.config == null ? channel == ChatProtocol.Channel.PARTY
+                    : channel == ChatProtocol.Channel.GLOBAL ? BedwarsQol.config.chatGlobal
+                    : BedwarsQol.config.chatParty;
             if (text.isEmpty()) {
-                lines = Collections.singletonList(usage);
+                // No message: lock typed chat to this channel, or leave it (like Hypixel's /chat p).
+                lines = Collections.singletonList(ChatRelay.get().toggleChannel(channel, on));
             } else {
-                boolean on = BedwarsQol.config == null ? channel == ChatProtocol.Channel.PARTY
-                        : channel == ChatProtocol.Channel.GLOBAL ? BedwarsQol.config.chatGlobal
-                        : BedwarsQol.config.chatParty;
                 lines = ChatRelay.get().say(channel, text, on);
             }
             for (String line : lines) {

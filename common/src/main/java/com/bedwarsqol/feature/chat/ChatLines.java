@@ -76,6 +76,25 @@ public final class ChatLines {
         return ch == ChatProtocol.Channel.GLOBAL ? global(name, text) : party(name, text);
     }
 
+    /** The channel's name as its lines show it: {@code §3Cobblify §9Party} or {@code §3Cobblify §bGlobal}. */
+    public static String channelTag(ChatProtocol.Channel ch) {
+        return ch == ChatProtocol.Channel.GLOBAL ? "§3Cobblify §bGlobal" : "§3Cobblify §9Party";
+    }
+
+    /** A bare {@code /cp} or {@code /cg} locked typed chat to the channel. */
+    public static String channelJoined(ChatProtocol.Channel ch) {
+        return "§7You are now in the " + channelTag(ch) + " §7channel. §f" + command(ch) + " §7again to leave.";
+    }
+
+    /** The lock was left with the same bare command. */
+    public static String channelLeft(ChatProtocol.Channel ch) {
+        return "§7You left the " + channelTag(ch) + " §7channel.";
+    }
+
+    private static String command(ChatProtocol.Channel ch) {
+        return ch == ChatProtocol.Channel.GLOBAL ? "/cg" : "/cp";
+    }
+
     /** {@code §cNot sent: <reason>}. */
     public static String notSent(String reason) {
         return "§cNot sent: " + reason;
