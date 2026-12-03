@@ -308,7 +308,8 @@ async function runChecks(base, port, stub, mojang) {
   const bob = await mint(base, "SmokeBob", mojang);
   const carol = await mint(base, "SmokeCarol", mojang);
   check(bob.status === 200 && carol.status === 200, "auth: two more players sign in");
-  check(stub.seen.length === 0, "auth: the relay made no outbound request during sign-in");
+  // The stub sees only MOJANG_API_URL requests; routes.test.mjs proves no fetch of any URL during sign-in.
+  check(stub.seen.length === 0, "auth: no request reached the MOJANG_API_URL stub during sign-in (all URLs: routes.test.mjs)");
 
   const other = createFakeMojang();
   const refused = async (code, make) => {
@@ -324,7 +325,7 @@ async function runChecks(base, port, stub, mojang) {
     ({ ...mojang.proof({ nonce, uuid, name: "SmokeRefused", now: now() }), sig: mojang.proof({ nonce: "00.1.x", uuid, name: "x", now: now() }).sig }));
   await refused("profile", (nonce, uuid) =>
     mojang.proof({ nonce, uuid, name: "SmokeRefused", now: now(), textures: mojang.signTextures({ profileId: smokeUuid("SmokeBob"), profileName: "SmokeBob", timestamp: now() }) }));
-  check(stub.seen.length === 0, "auth: still no outbound request after the refusals");
+  check(stub.seen.length === 0, "auth: still no request to the MOJANG_API_URL stub after the refusals");
   check((await rawUpgradeStatus(port)) === 401, "ws: an upgrade without a ticket is 401");
   check((await rawUpgradeStatus(port, { Authorization: "Bearer junk.junk" })) === 401, "ws: an upgrade with a bad ticket is 401");
 

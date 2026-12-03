@@ -22,10 +22,11 @@ const AUTH = JSON.parse(readFileSync(new URL("./fixtures/frames.json", import.me
 const MOJANG = createFakeMojang();
 
 function makeHub({ banned = [], wsResponse = null, banThrows = false } = {}) {
-  const calls = { idFromName: [], get: [], fetch: [], isBanned: [] };
+  const calls = { idFromName: [], get: [], fetch: [], isBanned: [], isBannedNames: [] };
   const stub = {
-    async isBanned(uuid) {
+    async isBanned(uuid, name) {
       calls.isBanned.push(uuid);
+      calls.isBannedNames.push(name);
       if (banThrows) throw new Error("hub down");
       return banned.includes(uuid);
     },
@@ -223,9 +224,11 @@ test("POST /auth/finish: malformed requests are 400 and never reach the hub", as
 
 test("POST /auth/finish: a banned UUID is 403 {code:'banned'}", async () => {
   const s = setup({ hub: makeHub({ banned: [ALICE] }) });
-  const r = await s.call("/auth/finish", post(await proofFor(s)));
+  const r = await s.call("/auth/finish", post(await proofFor(s, { name: "Alice_Renamed" })));
   assert.equal(r.status, 403);
   assert.deepEqual(await r.json(), { code: "banned" });
+  // code-1 O1: the hub gets the name Mojang signed, so a renamed player's ban row can follow them for unban.
+  assert.deepEqual(s.hub.calls.isBannedNames, ["Alice_Renamed"], "the ban RPC carries the signed current name");
 });
 
 test("POST /auth/finish: an unreachable hub fails closed with 503", async () => {

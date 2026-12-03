@@ -33,8 +33,9 @@ import java.util.regex.Pattern;
  *
  * <p>The player's access token never reaches this class or the relay: the prover holds it and uses it only for the
  * certificate request. Nothing here logs; {@link Result#toString} leaves the ticket out and shows only the relay's
- * refusal code. One {@link PlaybackGate} permit covers start, the prover's requests and finish: it is handed to the
- * prover, each connection is attached and the permit re-checked before each request. While a recording plays, or
+ * refusal code or the proof's short failure reason ({@link Result#reason}). One {@link PlaybackGate} permit covers
+ * start, the prover's requests and finish: it is handed to the prover, each connection is attached and the permit
+ * re-checked before each request. While a recording plays, or
  * once entry aborts the permit, the outcome is {@link Outcome#MUTED}. Blocking: call it off the client thread.
  */
 public final class ChatAuthClient {
@@ -46,6 +47,8 @@ public final class ChatAuthClient {
     private static final Pattern TICKET = Pattern.compile("[A-Za-z0-9_.-]{1,1024}");
     /** The relay's refusal codes are short lower-case words ({@code key-expired}); anything else is not kept. */
     private static final Pattern CODE = Pattern.compile("[a-z-]{1,24}");
+    /** A proof failure's reason: one short line of letters, digits, spaces and {@code ._-}; anything else is dropped. */
+    private static final Pattern REASON = Pattern.compile("[A-Za-z0-9 ._-]{1,64}");
 
     /**
      * Makes the proof for one nonce, under the sign-in's one permit: attach every connection to {@code permit} and
@@ -131,9 +134,17 @@ public final class ChatAuthClient {
         public final int status;
         /** The relay's refusal code for {@link Outcome#REJECTED} ({@code nonce}, {@code key}, ...), or null. */
         public final String code;
+        /**
+         * Why the proof failed ({@link Outcome#JOIN_UNAVAILABLE}/{@link Outcome#JOIN_REFUSED}), or null: which Mojang
+         * request and its HTTP status or exception class ({@code certificate HTTP 429}, {@code profile HTTP 404},
+         * {@code certificate SSLHandshakeException}), or {@code blank token} / {@code bad uuid}. Built only from fixed
+         * words, statuses and class names (never a token, key, name or UUID), and kept only when it is short plain
+         * text ({@link #REASON}).
+         */
+        public final String reason;
 
         private Result(Outcome outcome, String ticket, String uuid, String name, long exp, long ttl, int status,
-                       String code) {
+                       String code, String reason) {
             this.outcome = outcome;
             this.ticket = ticket;
             this.uuid = uuid;
@@ -142,10 +153,11 @@ public final class ChatAuthClient {
             this.ttl = ttl;
             this.status = status;
             this.code = code;
+            this.reason = reason;
         }
 
         public static Result ok(String ticket, String uuid, String name, long exp, long ttl) {
-            return new Result(Outcome.OK, ticket, uuid, name, exp, ttl, 200, null);
+            return new Result(Outcome.OK, ticket, uuid, name, exp, ttl, 200, null, null);
         }
 
         public static Result failed(Outcome outcome, int status) {
@@ -153,13 +165,20 @@ public final class ChatAuthClient {
         }
 
         public static Result failed(Outcome outcome, int status, String code) {
-            return new Result(outcome, null, null, null, 0L, 0L, status, code);
+            return new Result(outcome, null, null, null, 0L, 0L, status, code, null);
         }
 
+        /** A proof failure with its short reason (dropped unless it is short plain text). */
+        static Result proofFailed(Outcome outcome, String reason) {
+            String kept = reason != null && REASON.matcher(reason).matches() ? reason : null;
+            return new Result(outcome, null, null, null, 0L, 0L, 0, null, kept);
+        }
+
+        /** The one DiagLog line: outcome, then the status, the relay's code and the proof's reason when set. */
         @Override
         public String toString() {
             return "ChatAuthClient.Result(" + outcome + (status != 0 ? ", " + status : "")
-                    + (code != null ? ", " + code : "") + ")";
+                    + (code != null ? ", " + code : "") + (reason != null ? ", " + reason : "") + ")";
         }
     }
 
@@ -226,9 +245,10 @@ public final class ChatAuthClient {
         try {
             proof = prover.proof(nonceHex, permit);
         } catch (ProofException e) {
-            return Result.failed(e.refused ? Outcome.JOIN_REFUSED : Outcome.JOIN_UNAVAILABLE, 0);
+            return Result.proofFailed(e.refused ? Outcome.JOIN_REFUSED : Outcome.JOIN_UNAVAILABLE, e.getMessage());
         } catch (RuntimeException e) {
-            return permit.aborted() ? Result.failed(Outcome.MUTED, 0) : Result.failed(Outcome.JOIN_UNAVAILABLE, 0);
+            return permit.aborted() ? Result.failed(Outcome.MUTED, 0)
+                    : Result.proofFailed(Outcome.JOIN_UNAVAILABLE, "proof " + e.getClass().getSimpleName());
         }
         if (proof == null) {
             return Result.failed(Outcome.JOIN_UNAVAILABLE, 0);

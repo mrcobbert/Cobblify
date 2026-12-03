@@ -269,6 +269,141 @@ public class ChatAuthClientTest {
         assertTrue(proved.isEmpty());
     }
 
+    // ------------------------------------------------------------------ the failure reason (code review 1, I1)
+
+    /** A Mojang stand-in for MojangKeyClient: the certificate and profile endpoints answer these statuses. */
+    private HttpServer mojang(final int certStatus, final int profileStatus) throws IOException {
+        HttpServer m = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        m.createContext("/", ex -> {
+            read(ex.getRequestBody());
+            boolean cert = ex.getRequestURI().getPath().equals("/player/certificates");
+            int status = cert ? certStatus : profileStatus;
+            String body = cert ? AUTH.get("certificateResponse").toString() : AUTH.get("profileResponse").toString();
+            byte[] b = status == 200 ? body.getBytes(StandardCharsets.UTF_8) : "{\"error\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(status, b.length);
+            OutputStream out = ex.getResponseBody();
+            out.write(b);
+            out.close();
+        });
+        m.start();
+        return m;
+    }
+
+    private static final String TOKEN = "secret-access-token";
+
+    /** The one DiagLog line ChatRelay writes for a sign-in through MojangKeyClient at {@code certUrl}/{@code profileUrl}. */
+    private String signInLine(String certUrl, String profileUrl, String uuid, String token) {
+        MojangKeyClient keys = new MojangKeyClient(certUrl, profileUrl);
+        long now = AUTH.get("now").getAsLong();
+        ChatAuthClient.Prover prover = keys.prover(uuid, () -> token, new PlayerKeys.Cache(),
+                MojangKeys.of(testKeys(), testKeys()), l -> { }, () -> now);
+        String line = client().authenticate("Alice", prover, CURRENT).toString();
+        for (String secret : new String[]{TOKEN, AUTH.get("uuid").getAsString(), "Alice",
+                AUTH.getAsJsonObject("certificateResponse").getAsJsonObject("keyPair").get("publicKey").getAsString()
+                        .substring(40, 80)}) {
+            assertFalse(line + " shows no token, UUID, name or key", line.contains(secret));
+        }
+        return line;
+    }
+
+    private String signInLine(int certStatus, int profileStatus) throws IOException {
+        HttpServer m = mojang(certStatus, profileStatus);
+        try {
+            String b = "http://127.0.0.1:" + m.getAddress().getPort();
+            return signInLine(b + "/player/certificates", b + "/session/minecraft/profile/",
+                    AUTH.get("uuid").getAsString(), TOKEN);
+        } finally {
+            m.stop(0);
+        }
+    }
+
+    @Test
+    public void aCertificateFailureKeepsWhichRequestAndItsStatusForTheLog() throws IOException {
+        for (int status : new int[]{400, 415, 429, 500}) {
+            assertEquals("ChatAuthClient.Result(JOIN_UNAVAILABLE, certificate HTTP " + status + ")",
+                    signInLine(status, 200));
+        }
+        for (int status : new int[]{401, 403}) {
+            assertEquals("ChatAuthClient.Result(JOIN_REFUSED, certificate HTTP " + status + ")",
+                    signInLine(status, 200));
+        }
+    }
+
+    @Test
+    public void aProfileFailureSaysProfile() throws IOException {
+        assertEquals("ChatAuthClient.Result(JOIN_UNAVAILABLE, profile HTTP 404)", signInLine(200, 404));
+        assertEquals("ChatAuthClient.Result(JOIN_UNAVAILABLE, profile HTTP 500)", signInLine(200, 500));
+    }
+
+    @Test
+    public void aBlankTokenOrABadSessionUuidSaysSoWithoutARequest() throws IOException {
+        HttpServer m = mojang(200, 200);
+        try {
+            String b = "http://127.0.0.1:" + m.getAddress().getPort();
+            for (String token : new String[]{null, "", "  "}) {
+                assertEquals("ChatAuthClient.Result(JOIN_REFUSED, blank token)", signInLine(
+                        b + "/player/certificates", b + "/session/minecraft/profile/", AUTH.get("uuid").getAsString(),
+                        token));
+            }
+            assertEquals("ChatAuthClient.Result(JOIN_REFUSED, bad uuid)", signInLine(b + "/player/certificates",
+                    b + "/session/minecraft/profile/", "not-a-uuid", TOKEN));
+        } finally {
+            m.stop(0);
+        }
+    }
+
+    @Test
+    public void aNetworkOrTlsFailureNamesTheExceptionClass() throws IOException {
+        // TLS-style: an https URL whose server answers the ClientHello in plain HTTP fails the handshake.
+        final java.net.ServerSocket plain = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"));
+        Thread answer = new Thread(() -> {
+            try (java.net.Socket sock = plain.accept()) {
+                sock.getInputStream().read(new byte[512]);
+                sock.getOutputStream().write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
+                        .getBytes(StandardCharsets.US_ASCII));
+                sock.getOutputStream().flush();
+            } catch (IOException ignored) {
+                // the test reads the client's side
+            }
+        }, "test-plain-http");
+        answer.start();
+        String line;
+        try {
+            line = signInLine("https://127.0.0.1:" + plain.getLocalPort() + "/player/certificates",
+                    base + "/session/minecraft/profile/", AUTH.get("uuid").getAsString(), TOKEN);
+        } finally {
+            plain.close();
+        }
+        assertTrue(line, line.matches("ChatAuthClient\\.Result\\(JOIN_UNAVAILABLE, certificate SSL[A-Za-z]*Exception\\)"));
+        // A host that is down.
+        HttpServer gone = mojang(200, 200);
+        String b = "http://127.0.0.1:" + gone.getAddress().getPort();
+        gone.stop(0);
+        assertEquals("ChatAuthClient.Result(JOIN_UNAVAILABLE, certificate ConnectException)", signInLine(
+                b + "/player/certificates", b + "/session/minecraft/profile/", AUTH.get("uuid").getAsString(), TOKEN));
+    }
+
+    @Test
+    public void onlyAShortPlainReasonIsKept() {
+        String[] kept = {"certificate HTTP 429", "no textures"};
+        for (String reason : kept) {
+            assertEquals("ChatAuthClient.Result(JOIN_UNAVAILABLE, " + reason + ")", client().authenticate("Alice",
+                    failing(new ChatAuthClient.ProofException(false, reason)), CURRENT).toString());
+        }
+        char[] longReason = new char[65];
+        Arrays.fill(longReason, 'a');
+        for (String reason : new String[]{null, "", "two\nlines", "{\"json\":1}", new String(longReason)}) {
+            ChatAuthClient.Result r = client().authenticate("Alice",
+                    failing(new ChatAuthClient.ProofException(false, reason)), CURRENT);
+            assertNull(String.valueOf(reason), r.reason);
+            assertEquals("ChatAuthClient.Result(JOIN_UNAVAILABLE)", r.toString());
+        }
+        assertEquals("an unchecked failure names its class", "ChatAuthClient.Result(JOIN_UNAVAILABLE, proof "
+                + "IllegalStateException)", client().authenticate("Alice", (nonceHex, permit) -> {
+                    throw new IllegalStateException("boom Alice");
+                }, CURRENT).toString());
+    }
+
     // ------------------------------------------------------------------ statuses
 
     @Test

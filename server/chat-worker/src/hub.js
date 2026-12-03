@@ -61,6 +61,18 @@ export class SqlStore {
     this.sql.exec("INSERT OR REPLACE INTO bans (uuid, until, reason, name) VALUES (?, ?, ?, ?)", uuid, until, reason, name);
   }
 
+  /**
+   * Records `name` (signed by Mojang for `uuid`) as the banned player's current name. A Minecraft name belongs to one
+   * account at a time, so any other row still holding it is stale: its name is cleared (that ban stays, findable by
+   * the next refresh or through resolve()). No-op when `uuid` has no ban row.
+   */
+  renameBan(uuid, name) {
+    const [row] = this.sql.exec("SELECT uuid FROM bans WHERE uuid = ?", uuid).toArray();
+    if (!row) return;
+    this.sql.exec("UPDATE bans SET name = NULL WHERE lower(name) = lower(?) AND uuid != ?", name, uuid);
+    this.sql.exec("UPDATE bans SET name = ? WHERE uuid = ?", name, uuid);
+  }
+
   /** The active bans recorded under this name (any case), as {uuid, name}. Expired rows are dropped on the way. */
   bannedNamed(name, now) {
     const rows = this.sql.exec("SELECT uuid, name FROM bans WHERE lower(name) = lower(?)", name).toArray();
@@ -156,9 +168,15 @@ export class HubCore {
     return sessions;
   }
 
-  isBanned(uuid) {
+  /**
+   * Whether `uuid` is banned. `name`, when given, is the name Mojang signed for `uuid` in this sign-in (/auth/finish):
+   * a banned player's row takes it, so `unban <current name>` finds them after a rename (code review 1, O1).
+   */
+  isBanned(uuid, name) {
     const u = normalizeUuid(uuid);
-    return u !== null && this.store.isBanned(u, this.now());
+    if (u === null || !this.store.isBanned(u, this.now())) return false;
+    if (validName(name)) this.store.renameBan(u, name);
+    return true;
   }
 
   /** Why a new connection for this UUID is refused ("banned" or "kill"), or null. */
@@ -326,12 +344,23 @@ export class HubCore {
     }
 
     if (frame.op === "unban") {
-      // From the bans table only: a banned player is never connected, and Mojang may refuse the relay.
+      // The bans table first, with no Mojang call: each row holds the name at ban time, or the signed current name
+      // from the player's last refused sign-in. Only when no row has the name: resolve() (connected sockets, then
+      // Mojang, which may refuse the relay) and lift that UUID's ban, so a renamed player is found by the new name.
       const now = this.now();
       const rows = this.store.bannedNamed(frame.name, now);
-      if (rows.length === 0) return void reply(true, `${frame.name} was not banned.`);
-      for (const r of rows) this.store.unban(r.uuid, now);
-      return void reply(true, `Unbanned ${rows[0].name}.`);
+      if (rows.length > 0) {
+        for (const r of rows) this.store.unban(r.uuid, now);
+        return void reply(true, `Unbanned ${rows[0].name}.`);
+      }
+      let who;
+      try {
+        who = await this.resolve(frame.name);
+      } catch {
+        return void reply(false, `No ban under ${frame.name}, and the Mojang lookup failed (Mojang may refuse the relay).`);
+      }
+      if (who && this.store.unban(who.uuid, now)) return void reply(true, `Unbanned ${who.name}.`);
+      return void reply(true, `${frame.name} was not banned.`);
     }
 
     let target;

@@ -62,7 +62,10 @@ The client only uses its copy for a diagnostic self-check, so a client release i
 
 `ban <name>` resolves a connected player from the relay's own sockets. An offline player needs Mojang's name
 lookup (`api.mojang.com`), which may refuse Cloudflare the same way; the reply then says to ban them while they
-are online. `unban <name>` resolves from the bans table (the name is stored with the ban), with no Mojang call.
+are online. `unban <name>` looks in the bans table first, with no Mojang call. A ban row holds the name at ban time,
+and takes the player's Mojang-signed current name whenever their sign-in is refused as banned (that name is cleared
+from any other row, since a name belongs to one account at a time). Only when no row has the name does `unban`
+resolve it like `ban` (connected players, then Mojang) and lift that account's ban.
 
 WebSocket close codes: 4001 ticket expired (re-authenticate), 4003 banned or kill switch, 4009
 replaced by a newer connection, 1008 flood, 1009 frame over 1024 bytes.

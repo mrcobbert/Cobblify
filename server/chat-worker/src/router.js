@@ -88,7 +88,7 @@ async function finish(request, env, deps, now) {
 
   let banned;
   try {
-    banned = await hubStub(env).isBanned(verdict.uuid);
+    banned = await hubStub(env).isBanned(verdict.uuid, verdict.name); // a banned row takes the signed name (unban)
   } catch {
     return fail(503, "unavailable");
   }

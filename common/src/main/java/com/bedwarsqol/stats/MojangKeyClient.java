@@ -31,7 +31,9 @@ import java.util.regex.Pattern;
  * 8 KB, and runs under the permit {@link ChatAuthClient} hands in: attached, and re-checked before the request starts.
  * This class never takes or ends a permit of its own, so Rewind entry aborts the one permit that covers the whole
  * sign-in. Certificate 401/403 is refused (the account cannot get chat keys); every other failure is unavailable.
- * Nothing here logs except {@link PlayerKeys}' self-check lines.
+ * Nothing here logs except {@link PlayerKeys}' self-check lines; each failure carries a short reason (which request,
+ * its HTTP status or exception class, or {@code blank token} / {@code bad uuid}) that {@link ChatAuthClient.Result}
+ * shows in the sign-in's one log line.
  */
 public final class MojangKeyClient {
 
@@ -74,7 +76,7 @@ public final class MojangKeyClient {
                                         final LongSupplier wallClock) {
         return (nonceHex, permit) -> {
             if (uuid == null || !UUID_HEX.matcher(uuid).matches()) {
-                throw new ChatAuthClient.ProofException(true, "no session UUID");
+                throw new ChatAuthClient.ProofException(true, "bad uuid");
             }
             PlayerKeys.Certificate cert = cache.get(uuid, wallClock.getAsLong());
             if (cert != null) {
@@ -82,7 +84,7 @@ public final class MojangKeyClient {
             } else {
                 cert = PlayerKeys.parse(certificate(token.get(), permit), log);
                 if (cert == null) {
-                    throw new ChatAuthClient.ProofException(false, "malformed certificate");
+                    throw new ChatAuthClient.ProofException(false, "certificate malformed");
                 }
                 cache.put(uuid, cert);
             }
@@ -94,22 +96,26 @@ public final class MojangKeyClient {
     public String certificate(String token, PlaybackGate.Permit permit)
             throws ChatAuthClient.ProofException, PlaybackGate.PlaybackMutedException {
         if (token == null || token.trim().isEmpty()) {
-            throw new ChatAuthClient.ProofException(true, "no access token");
+            throw new ChatAuthClient.ProofException(true, "blank token");
         }
-        return request(certificatesUrl, token, permit);
+        return request("certificate", certificatesUrl, token, permit);
     }
 
     /** The session server's signed profile for {@code uuid} (32 lower-case hex). */
     public String profile(String uuid, PlaybackGate.Permit permit)
             throws ChatAuthClient.ProofException, PlaybackGate.PlaybackMutedException {
         if (uuid == null || !UUID_HEX.matcher(uuid).matches()) {
-            throw new ChatAuthClient.ProofException(false, "bad UUID");
+            throw new ChatAuthClient.ProofException(false, "bad uuid");
         }
-        return request(profileUrl + uuid + "?unsigned=false", null, permit);
+        return request("profile", profileUrl + uuid + "?unsigned=false", null, permit);
     }
 
-    /** A POST with the bearer token when {@code token} is set, else a GET. 200 gives the body; anything else throws. */
-    private static String request(String url, String token, PlaybackGate.Permit permit)
+    /**
+     * A POST with the bearer token when {@code token} is set, else a GET. 200 gives the body; anything else throws,
+     * with a short reason for the sign-in's log line: {@code which} (certificate or profile), then the HTTP status or
+     * the exception's class name. Never the URL, token or body.
+     */
+    private static String request(String which, String url, String token, PlaybackGate.Permit permit)
             throws ChatAuthClient.ProofException, PlaybackGate.PlaybackMutedException {
         HttpURLConnection conn = null;
         try {
@@ -146,18 +152,18 @@ public final class MojangKeyClient {
             if (status == 200) {
                 String body = read(conn.getInputStream());
                 if (body == null) {
-                    throw new ChatAuthClient.ProofException(false, "body too large");
+                    throw new ChatAuthClient.ProofException(false, which + " body too large");
                 }
                 return body;
             }
             boolean refused = token != null && (status == 401 || status == 403);
-            throw new ChatAuthClient.ProofException(refused, "HTTP " + status);
+            throw new ChatAuthClient.ProofException(refused, which + " HTTP " + status);
         } catch (IOException e) {
             IOException f = permit.failure(e);
             if (f instanceof PlaybackGate.PlaybackMutedException) {
                 throw (PlaybackGate.PlaybackMutedException) f;
             }
-            throw new ChatAuthClient.ProofException(false, e.getClass().getSimpleName());
+            throw new ChatAuthClient.ProofException(false, which + " " + e.getClass().getSimpleName());
         } finally {
             if (conn != null) {
                 conn.disconnect();

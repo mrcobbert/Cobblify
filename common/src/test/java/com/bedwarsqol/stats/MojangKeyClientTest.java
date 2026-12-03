@@ -298,6 +298,69 @@ public class MojangKeyClientTest {
         gate.exit();
     }
 
+    /**
+     * Code review 1, O2: Rewind entry while the certificate request is in flight. The endpoint stalls past the 5 s read
+     * timeout; entry drains for its bound, aborts the permit and disconnects the attached connection, so the call ends
+     * muted within the bound, not at the read timeout.
+     */
+    @Test(timeout = 30_000)
+    public void rewindEntryDuringAStalledCertificateRequestEndsItMutedWithinTheDrainBound() throws Exception {
+        final long drainMs = 300;
+        final java.util.concurrent.CountDownLatch arrived = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        HttpServer stall = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        stall.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        stall.createContext("/", ex -> {
+            read(ex.getRequestBody());
+            arrived.countDown();
+            try {
+                release.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            ex.close();
+        });
+        stall.start();
+        final PlaybackGate gate = new PlaybackGate(drainMs);
+        final PlaybackGate.Permit p = gate.admit();
+        String b = "http://127.0.0.1:" + stall.getAddress().getPort();
+        final MojangKeyClient c = new MojangKeyClient(b + "/player/certificates", b + "/session/minecraft/profile/");
+        final java.util.concurrent.atomic.AtomicReference<Throwable> outcome =
+                new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        final java.util.concurrent.atomic.AtomicLong endedAt = new java.util.concurrent.atomic.AtomicLong();
+        Thread signIn = new Thread(() -> {
+            try {
+                c.certificate("tok", p);
+                outcome.set(new AssertionError("the stalled request returned"));
+            } catch (Throwable t) {
+                outcome.set(t);
+            } finally {
+                endedAt.set(System.nanoTime());
+            }
+        }, "test-sign-in");
+        Thread entry = new Thread(gate::enter, "test-entry");
+        try {
+            signIn.start();
+            assertTrue("the certificate request reached the endpoint",
+                    arrived.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            long entryAt = System.nanoTime();
+            entry.start();
+            signIn.join(15_000);
+            assertFalse("the sign-in thread ended", signIn.isAlive());
+            long ms = (endedAt.get() - entryAt) / 1_000_000L;
+            assertTrue("muted, not a proof failure: " + outcome.get(),
+                    outcome.get() instanceof PlaybackGate.PlaybackMutedException);
+            assertTrue("ended " + ms + " ms after entry began; the drain bound is " + drainMs
+                    + " ms and the read timeout 5000 ms", ms < drainMs + 1700);
+        } finally {
+            release.countDown();
+            entry.join(5_000);
+            p.end();
+            gate.exit();
+            stall.stop(0);
+        }
+    }
+
     // ------------------------------------------------------------------ the prover and its cache (Amendment 6)
 
     @Test

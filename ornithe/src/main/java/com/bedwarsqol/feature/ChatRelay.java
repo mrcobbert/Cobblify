@@ -348,7 +348,8 @@ public final class ChatRelay {
     }
 
     /**
-     * A sign-in result, on the client thread: logged (outcome, status and the relay's refusal code only), the
+     * A sign-in result, on the client thread: logged (outcome, status, the relay's refusal code and the proof's short
+     * failure reason only; {@link ChatAuthClient.Result#toString}), the
      * certificate cache dropped when the relay refused the key, and the lifecycle told (the ticket lives the relay's
      * {@code ttl}).
      */

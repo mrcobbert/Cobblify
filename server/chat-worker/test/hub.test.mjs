@@ -449,10 +449,11 @@ test("admin unban: lifts the ban; unbanning someone not banned says so", async (
     { t: "admin", ok: true, text: "Griefer_1 was not banned." },
   ]);
   assert.equal(h.core.isBanned(D), false);
-  assert.deepEqual(h.lookups, ["Griefer_1"], "only the offline ban asked Mojang; unban never does");
+  assert.deepEqual(h.lookups, ["Griefer_1", "Griefer_1"],
+    "the offline ban asked Mojang; unban asked only when no ban row had the name (the second unban)");
 });
 
-test("admin unban: resolves the name from the bans table (any case) with no Mojang call, even when Mojang fails", async () => {
+test("admin unban: a name in the bans table (any case) is unbanned with no Mojang call, even when Mojang fails", async () => {
   const h = makeHub({ owners: O.toUpperCase(), lookupThrows: true });
   const o = h.join(O, "Owner");
   const g = h.join(D, "Griefer_1");
@@ -464,17 +465,91 @@ test("admin unban: resolves the name from the bans table (any case) with no Moja
   const rows = h.db.prepare("SELECT uuid, name FROM bans").all().map((r) => ({ ...r }));
   assert.deepEqual(rows, [{ uuid: D, name: "Griefer_1" }], "the ban row keeps the name");
   await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "GRIEFER_1" }));
-  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "Griefer_1" }));
+  assert.deepEqual(h.lookups, [], "no Mojang lookup for ban (connected) or an unban the table answers");
   await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "Nobody" }));
   assert.deepEqual(o.take(), [
     { t: "admin", ok: true, text: "Banned Griefer_1 permanently." },
     { t: "admin", ok: true, text: "Unbanned Griefer_1." },
-    { t: "admin", ok: true, text: "Griefer_1 was not banned." },
-    { t: "admin", ok: true, text: "Nobody was not banned." },
+    // No row: the fallback lookup ran and Mojang failed, so the relay cannot say whether that name's owner is banned.
+    { t: "admin", ok: false, text: "No ban under Nobody, and the Mojang lookup failed (Mojang may refuse the relay)." },
   ]);
-  assert.deepEqual(h.lookups, [], "no Mojang lookup for ban (connected) or unban");
+  assert.deepEqual(h.lookups, ["Nobody"]);
   assert.equal(h.core.isBanned(D), false);
   assert.equal(h.core.refusal(D), null);
+});
+
+// code-1 O1: a ban row follows the player's current name. The relay learns it, signed by Mojang, when the banned
+// player's sign-in is refused (core.isBanned(uuid, name) from /auth/finish); unban also falls back to resolve().
+test("admin unban: a renamed player is found under the signed name from their refused sign-in, with no Mojang call", async () => {
+  const h = makeHub({ owners: O, lookupThrows: true });
+  const o = h.join(O, "Owner");
+  const g = h.join(D, "Griefer_1");
+  o.take(); g.take();
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "ban", name: "Griefer_1" }));
+  h.core.closed(g);
+  h.list.splice(h.list.indexOf(g), 1);
+  assert.equal(h.core.isBanned(D, "NewName"), true, "the refused sign-in, under the new name");
+  assert.deepEqual(h.db.prepare("SELECT uuid, name FROM bans").all().map((r) => ({ ...r })), [{ uuid: D, name: "NewName" }]);
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "newname" }));
+  assert.deepEqual(o.take().at(-1), { t: "admin", ok: true, text: "Unbanned NewName." });
+  assert.equal(h.core.isBanned(D), false);
+  assert.deepEqual(h.lookups, []);
+  assert.equal(h.core.isBanned(B, "Someone"), false, "a player who is not banned gets no row");
+  assert.deepEqual(h.db.prepare("SELECT uuid FROM bans").all(), []);
+});
+
+test("admin unban: with no ban row under the name, resolves it (connected sockets, then Mojang) and lifts that UUID's ban", async () => {
+  const h = makeHub({ owners: O, profiles: { newname: { uuid: D, name: "NewName" }, clean_1: { uuid: C, name: "Clean_1" } } });
+  const o = h.join(O, "Owner");
+  const g = h.join(D, "Griefer_1");
+  o.take(); g.take();
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "ban", name: "Griefer_1" }));
+  h.core.closed(g);
+  h.list.splice(h.list.indexOf(g), 1);
+  // Renamed to NewName but never tried to sign in since: the row still says Griefer_1.
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "Clean_1" }));
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "Ghost" }));
+  assert.equal(h.core.isBanned(D), true, "another player's name lifts nothing");
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "NewName" }));
+  assert.deepEqual(o.take().slice(1), [
+    { t: "admin", ok: true, text: "Clean_1 was not banned." },
+    { t: "admin", ok: true, text: "Ghost was not banned." },
+    { t: "admin", ok: true, text: "Unbanned NewName." },
+  ]);
+  assert.equal(h.core.isBanned(D), false);
+  assert.deepEqual(h.lookups, ["Clean_1", "Ghost", "NewName"]);
+  const down = makeHub({ owners: O, lookupThrows: true });
+  const o2 = down.join(O, "Owner");
+  o2.take();
+  await down.core.message(o2, JSON.stringify({ t: "admin", op: "unban", name: "Someone" }));
+  assert.deepEqual(o2.take(), [{ t: "admin", ok: false, text: "No ban under Someone, and the Mojang lookup failed (Mojang may refuse the relay)." }]);
+});
+
+test("admin unban: once refreshed, a stale old name now held by another player lifts no ban", async () => {
+  const h = makeHub({ owners: O, profiles: { foo: { uuid: B, name: "Foo" } } });
+  const o = h.join(O, "Owner");
+  const u = h.join(D, "Foo");
+  const e = h.join(C, "Bar");
+  o.take(); u.take(); e.take();
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "ban", name: "Foo" })); // D as Foo
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "ban", name: "Bar" })); // C as Bar
+  for (const s of [u, e]) {
+    h.core.closed(s);
+    h.list.splice(h.list.indexOf(s), 1);
+  }
+  // C renames away from Bar; D renames Foo -> Bar and is refused: Mojang signed "Bar" for D, so C's row is stale.
+  assert.equal(h.core.isBanned(D, "Bar"), true);
+  const rows = h.db.prepare("SELECT uuid, name FROM bans ORDER BY uuid").all().map((r) => ({ ...r }));
+  assert.deepEqual(rows, [{ uuid: C, name: null }, { uuid: D, name: "Bar" }], "a signed name belongs to one ban row");
+  // Another player (B) takes Foo and is online.
+  h.join(B, "Foo").take();
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "Foo" }));
+  assert.deepEqual(o.take().at(-1), { t: "admin", ok: true, text: "Foo was not banned." });
+  assert.equal(h.core.isBanned(D), true, "D's ban stays");
+  await h.core.message(o, JSON.stringify({ t: "admin", op: "unban", name: "Bar" }));
+  assert.deepEqual(o.take().at(-1), { t: "admin", ok: true, text: "Unbanned Bar." });
+  assert.equal(h.core.isBanned(D), false);
+  assert.equal(h.core.isBanned(C), true, "C's ban was not lifted by D's new name");
 });
 
 test("admin unban: an expired ban is reported as not banned", async () => {
