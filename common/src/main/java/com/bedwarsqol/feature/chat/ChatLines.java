@@ -17,6 +17,8 @@ public final class ChatLines {
     private static final String SAYS = "§f: ";
 
     public static final String OFFLINE = "§cNot sent: Cobblify chat is offline.";
+    /** No link yet and nothing has failed: the first sign-in of the session is still under way. */
+    public static final String CONNECTING = "§7Not sent: Cobblify chat is still connecting, try again in a few seconds.";
     public static final String PARTY_OFF = "§7Party Chat is off (Settings, Cobblify Chat).";
     public static final String GLOBAL_OFF = "§7Global Chat is off (Settings, Cobblify Chat).";
     /** Close 4003, {@code /ws} 403, or tickets refused again and again: stopped for this session. */

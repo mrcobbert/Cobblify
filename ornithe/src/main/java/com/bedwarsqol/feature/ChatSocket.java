@@ -232,6 +232,13 @@ public final class ChatSocket {
         return opened && !ended && r != null && !r.isClosed() && out != null && !closeSent;
     }
 
+    /** The flags {@link #isOpen()} reads, for the diagnostic log: no ticket, name or text. */
+    String describe() {
+        Socket r = raw;
+        return "opened=" + opened + " ended=" + ended + " tcp=" + (r == null ? "none" : r.isClosed() ? "closed" : "up")
+                + " out=" + (out != null) + " closeSent=" + closeSent;
+    }
+
     /** The attempt is over; {@link #refusedStatus()} or {@link #closeCode()} says how. */
     public boolean ended() {
         return ended;
