@@ -1,8 +1,5 @@
 package com.bedwarsqol.mixin;
 
-import com.bedwarsqol.feature.ChatRelay;
-import com.bedwarsqol.feature.chat.ChatLines;
-import com.bedwarsqol.feature.chat.ChatProtocol;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.AlertCopyReason;
@@ -63,21 +60,6 @@ public abstract class GuiChatMixin extends GuiScreen {
                 && this.defaultInputFieldText.length() > ChatLengthLimit.VANILLA) {
             this.inputField.setText(ChatLengthLimit.clamp(this.defaultInputFieldText, limit));
         }
-    }
-
-    /**
-     * The Cobblify channel typed chat is locked to (a bare /cp or /cg), as a tag on the input line's top-left
-     * corner, so a line is never typed to the wrong audience unnoticed.
-     */
-    @Inject(method = "drawScreen", at = @At("RETURN"))
-    private void bedwarsqol$channelTag(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
-        if (PlaybackGate.muted()) return;
-        ChatProtocol.Channel ch = ChatRelay.get().lockedChannel();
-        if (ch == null || this.fontRendererObj == null) return;
-        String tag = ChatLines.channelTag(ch);
-        int w = this.fontRendererObj.getStringWidth(tag);
-        drawRect(2, this.height - 26, w + 8, this.height - 14, Integer.MIN_VALUE);
-        this.fontRendererObj.drawStringWithShadow(tag, 5, this.height - 24, 0xFFFFFF);
     }
 
     @Inject(method = "drawScreen", at = @At("RETURN"))
