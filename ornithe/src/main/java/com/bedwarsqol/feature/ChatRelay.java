@@ -3,6 +3,7 @@ package com.bedwarsqol.feature;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.chat.ChatAdminArgs;
+import com.bedwarsqol.feature.chat.ChatChannelLock;
 import com.bedwarsqol.feature.chat.ChatLifecycle;
 import com.bedwarsqol.feature.chat.ChatLineBuffer;
 import com.bedwarsqol.feature.chat.ChatLines;
@@ -108,6 +109,8 @@ public final class ChatRelay {
     private final ChatSendTracker tracker = new ChatSendTracker();
     private final ChatPartyFeed feed = new ChatPartyFeed();
     private final ChatLineBuffer waiting = new ChatLineBuffer();
+    /** The channel typed chat is locked to (a bare /cp or /cg); reset on the netty thread at a new connection. */
+    private final ChatChannelLock channel = new ChatChannelLock();
     private ChatSocket socket;
     private String selfName;
     private String selfUuid;
@@ -149,6 +152,7 @@ public final class ChatRelay {
         connection.incrementAndGet();
         connectedAt = monotonic();
         inWorld = false;
+        channel.reset(); // a new server: typed chat is normal chat again
     }
 
     public void onClientTick() {
@@ -237,6 +241,42 @@ public final class ChatRelay {
         boolean written = socket.send(sent.frame); // no ack within 3 s prints "Not sent"
         DiagLog.log("chat: say id=" + sent.id + " written=" + written);
         return Collections.emptyList();
+    }
+
+    /** A bare {@code /cp} or {@code /cg}: locks typed chat to the channel, or leaves it. The line to print. */
+    public String toggleChannel(ChatProtocol.Channel ch, boolean channelOn) {
+        return channel.toggle(ch, channelOn);
+    }
+
+    /** The channel typed chat is locked to, or null. */
+    public ChatProtocol.Channel lockedChannel() {
+        return channel.locked();
+    }
+
+    /**
+     * A line submitted from the chat screen that is not a client command. True when a channel lock took it: it then
+     * goes to that channel (or a "not sent" line prints) and must never reach the server. A locked line is never let
+     * through to Hypixel, even offline: text meant for a private channel must not land in public chat. With the
+     * channel's setting off the lock ends and the line says so. Nothing is taken while a recording plays.
+     */
+    public boolean typed(String line) {
+        if (PlaybackGate.muted()) {
+            return false;
+        }
+        ChatProtocol.Channel ch = channel.route(line);
+        if (ch == null) {
+            return false;
+        }
+        ClientSettings c = settings();
+        boolean on = ch == ChatProtocol.Channel.GLOBAL ? c.chatGlobal : c.chatParty;
+        if (!on) {
+            channel.reset();
+            print(ch == ChatProtocol.Channel.GLOBAL ? ChatLines.GLOBAL_OFF : ChatLines.PARTY_OFF);
+            print(ChatLines.channelLeft(ch));
+            return true;
+        }
+        print(say(ch, line.trim(), true));
+        return true;
     }
 
     /** {@code /cobblify chat ...} ({@code args} after {@code chat}): the lines to print now. */

@@ -14,7 +14,6 @@ import java.util.List;
  */
 public class ChatGlobalCommand extends CommandBase {
 
-    public static final String USAGE = "§7Usage: /cg <message>";
 
     @Override
     public String getCommandName() {
@@ -23,7 +22,7 @@ public class ChatGlobalCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/cg <message>";
+        return "/cg [message]";
     }
 
     @Override
@@ -48,6 +47,6 @@ public class ChatGlobalCommand extends CommandBase {
 
     @Override
     public void processCommand(ICommandSender sender, String[] args) {
-        ChatPartyCommand.say(sender, ChatProtocol.Channel.GLOBAL, args, USAGE);
+        ChatPartyCommand.say(sender, ChatProtocol.Channel.GLOBAL, args);
     }
 }

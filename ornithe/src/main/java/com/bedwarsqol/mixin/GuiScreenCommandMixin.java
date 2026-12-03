@@ -1,5 +1,6 @@
 package com.bedwarsqol.mixin;
 
+import com.bedwarsqol.feature.ChatRelay;
 import com.bedwarsqol.ornithe.ClientCommands;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -24,6 +25,8 @@ public abstract class GuiScreenCommandMixin {
                     target = "Lnet/minecraft/client/entity/EntityPlayerSP;sendChatMessage(Ljava/lang/String;)V"),
             cancellable = true, require = 1)
     private void bedwarsqol$clientCommand(String msg, boolean addToChat, CallbackInfo ci) {
-        if (mc != null && ClientCommands.execute(mc.thePlayer, msg)) ci.cancel();
+        if (mc == null) return;
+        // A client command first; then a Cobblify channel lock (a bare /cp or /cg) takes plain typed lines.
+        if (ClientCommands.execute(mc.thePlayer, msg) || ChatRelay.get().typed(msg)) ci.cancel();
     }
 }

@@ -1,5 +1,9 @@
 package com.bedwarsqol.command;
 
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import com.bedwarsqol.feature.chat.ChatProtocol;
+import com.bedwarsqol.feature.ChatRelay;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.chat.ChatAdminArgs;
@@ -37,6 +41,9 @@ public class ChatCommandsTest {
     @After
     public void tearDown() {
         BedwarsQol.config = saved;
+        if (ChatRelay.get().lockedChannel() != null) {
+            ChatRelay.get().toggleChannel(ChatRelay.get().lockedChannel(), true); // leave the lock for other tests
+        }
     }
 
     private static ClientCommandsTest.Sender run(String line) {
@@ -66,10 +73,34 @@ public class ChatCommandsTest {
     }
 
     @Test
-    public void noMessageGivesTheUsage() {
-        assertEquals(Collections.singletonList(ChatPartyCommand.USAGE), run("/cp").lines);
-        assertEquals(Collections.singletonList(ChatPartyCommand.USAGE), run("/cp   ").lines);
-        assertEquals(Collections.singletonList(ChatGlobalCommand.USAGE), run("/cg").lines);
+    public void noMessageLocksTheChannelAndTheSameCommandLeavesIt() {
+        ChatRelay relay = ChatRelay.get();
+        assertEquals(Collections.singletonList(ChatLines.channelJoined(ChatProtocol.Channel.PARTY)), run("/cp").lines);
+        assertEquals(ChatProtocol.Channel.PARTY, relay.lockedChannel());
+        assertEquals("Global Chat is off: no switch", Collections.singletonList(ChatLines.GLOBAL_OFF), run("/cg").lines);
+        assertEquals(ChatProtocol.Channel.PARTY, relay.lockedChannel());
+        BedwarsQol.config.chatGlobal = true;
+        assertEquals(Collections.singletonList(ChatLines.channelJoined(ChatProtocol.Channel.GLOBAL)), run("/CG  ").lines);
+        assertEquals(ChatProtocol.Channel.GLOBAL, relay.lockedChannel());
+        assertEquals(Collections.singletonList(ChatLines.channelLeft(ChatProtocol.Channel.GLOBAL)), run("/cg").lines);
+        assertNull(relay.lockedChannel());
+    }
+
+    @Test
+    public void aLockedChannelTakesTypedLinesButNeverCommands() {
+        ChatRelay relay = ChatRelay.get();
+        assertFalse("no lock: typed chat goes to the server", relay.typed("hello"));
+        run("/cp");
+        assertTrue("taken (offline here, so not sent), never passed to Hypixel", relay.typed("hello"));
+        assertFalse("commands pass through", relay.typed("/pc hello"));
+        assertEquals(ChatProtocol.Channel.PARTY, relay.lockedChannel());
+        BedwarsQol.config.chatParty = false;
+        assertTrue("the setting went off: the line is taken and the lock ends", relay.typed("hello"));
+        assertNull(relay.lockedChannel());
+        BedwarsQol.config.chatParty = true;
+        run("/cp");
+        assertFalse("Hypixel's /chat leaves the lock and goes to the server", relay.typed("/chat a"));
+        assertNull(relay.lockedChannel());
     }
 
     @Test
