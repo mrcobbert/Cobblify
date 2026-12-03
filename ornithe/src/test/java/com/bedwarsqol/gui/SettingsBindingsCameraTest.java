@@ -98,4 +98,16 @@ public class SettingsBindingsCameraTest {
         assertFalse(BedwarsQol.config.dynamicFov);
         assertFalse(values.on("dynamicFov"));
     }
+
+    @Test
+    public void ownNametagIsListedOnByDefaultAndWritesTheSetting() {
+        SettingsBindings values = new SettingsBindings();
+        assertTrue(SheetSchema.shows(values, "ownNametag"));
+        assertTrue(new ClientSettings().ownNametag);
+        assertTrue(new Gson().fromJson("{\"suppressEscMenu\":true}", ClientSettings.class).ownNametag);
+        assertTrue(values.on("ownNametag"));
+        values.setOn("ownNametag", false);
+        assertFalse(BedwarsQol.config.ownNametag);
+        assertFalse(values.on("ownNametag"));
+    }
 }

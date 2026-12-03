@@ -127,7 +127,7 @@ final class SettingsBindings implements SheetValues {
                 || "oaHearts".equals(id) || "oaRedArmor".equals(id)
                 || "ptAlwaysCrit".equals(id) || "ptHideOwnPotion".equals(id) || "ptHideBlockBreak".equals(id)
                 || "ptMultiplier".equals(id)
-                || "motionBlur".equals(id) || "mbStrength".equals(id)
+                || "motionBlur".equals(id) || "mbStrength".equals(id) || "ownNametag".equals(id)
                 || "rewind".equals(id) || "rewindRecord".equals(id) || "rewindMarkerKey".equals(id)
                 || "rewindCleanKey".equals(id) || "rewindOpenFolder".equals(id)
                 || "cobblifyChat".equals(id) || "chatParty".equals(id) || "chatGlobal".equals(id)
@@ -173,6 +173,7 @@ final class SettingsBindings implements SheetValues {
             case "blockOverlay": return c.blockOverlayEnabled;
             case "boSee": return c.blockOverlaySeeThrough;
             case "boInGame": return c.blockOverlayInGameOnly;
+            case "ownNametag": return c.ownNametag;
             case "fullbright": return c.fullbright;
             case "itemPhysics": return c.itemPhysics;
             case "oldAnimations": return c.oldAnimations;
@@ -283,6 +284,7 @@ final class SettingsBindings implements SheetValues {
             case "blockOverlay": c.blockOverlayEnabled = v; break;
             case "boSee": c.blockOverlaySeeThrough = v; break;
             case "boInGame": c.blockOverlayInGameOnly = v; break;
+            case "ownNametag": c.ownNametag = v; break;
             case "fullbright": c.fullbright = v; break;
             case "itemPhysics": c.itemPhysics = v; break;
             case "oldAnimations": c.oldAnimations = v; break;

@@ -417,6 +417,8 @@ public class ClientSettings {
     public boolean noHurtCam = com.bedwarsqol.feature.CameraRules.DEFAULT_NO_HURT_CAM;
     /** Dynamic FOV (Ornithe build): off keeps the field of view fixed while sprinting, with Speed and with bows. */
     public boolean dynamicFov = com.bedwarsqol.feature.CameraRules.DEFAULT_DYNAMIC_FOV;
+    /** Own Nametag (Ornithe build): your own name tag above your head in third person, as other players see it. */
+    public boolean ownNametag = com.bedwarsqol.feature.NametagRules.DEFAULT_OWN_NAMETAG;
     /**
      * Toggle Sprint (Ornithe build): the "Toggle Sprint" key (default G, rebindable in Controls) toggles
      * sprint; this turns the key on or off. {@link #toggleSprintOn} is the toggle itself, kept across restarts.
