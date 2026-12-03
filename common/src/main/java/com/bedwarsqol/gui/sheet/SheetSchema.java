@@ -220,12 +220,12 @@ public final class SheetSchema {
     /**
      * Modules only some platforms have: a tree whose {@link SheetValues#has} accepts every schema id (Forge's does)
      * still lists these only if it opts in. Zoom, No Hurt Cam, Dynamic FOV, Toggle Sprint, Team Upgrades, the FPS,
-     * CPS and Ping HUD modules, the Fullbright, Item Physics, 1.7 Animations, Particles and Motion Blur Visuals
-     * modules, Rewind and Cobblify Chat are the Ornithe build's; Lunar has its own.
+     * CPS and Ping HUD modules, the Fullbright, Item Physics, 1.7 Animations, Particles, Motion Blur and Own
+     * Nametag Visuals modules, Rewind and Cobblify Chat are the Ornithe build's; Lunar has its own.
      */
     private static final Set<String> PLATFORM_ONLY = new HashSet<String>(Arrays.asList("zoom", "noHurtCam", "toggleSprint", "dynamicFov",
             "teamUpgrades", "fps", "cps", "ping", "fullbright", "itemPhysics", "oldAnimations", "particles",
-            "motionBlur", "rewind", "cobblifyChat"));
+            "motionBlur", "ownNametag", "rewind", "cobblifyChat"));
 
     static {
         Row sessionKey = dependsOn(new Row("sessionKey", Kind.KEY, "Key", "The key you hold", null),
@@ -315,6 +315,7 @@ public final class SheetSchema {
                         seg("ptMultiplier", "Multiplier", "More crit and sharpness particles", "amount", "1x", "2x", "3x")),
                 module("motionBlur", "Motion Blur", "The world smears as you turn", "blur smooth polyblur camera",
                         slider("mbStrength", "Strength", "How far the smear reaches", 1, 9, 1, 0, "")),
+                module("ownNametag", "Own Nametag", "Your own name tag in third person", "name tag f5 self third person"),
                 module("tabHF", "Hide Tab Header/Footer", "Hide tab header and footer", "tab list"),
                 backgroundModule("scoreboardBg", "Scoreboard Background", "scoreboard",
                         "See-through fill behind the sidebar", "transparent opacity box"),

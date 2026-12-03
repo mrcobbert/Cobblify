@@ -79,12 +79,16 @@ public class PlaybackIsolationScanTest {
         active("ModelBipedOldAnimMixin", "feature.OldAnimations", oldAnim);
         active("ModelPlayerOldAnimMixin", "feature.OldAnimations", oldAnim);
         active("RenderPlayerOldAnimMixin", "feature.OldAnimations", oldAnim);
+        active("RendererLivingEntityMixin", "feature.NametagOptions",
+                visual + ": Own Nametag; the playback camera is never drawn, so it has no tag to show");
         active("GuiNewChatMixin", "feature.ChatCopyAccess", chatStyle + ": Copy Chat lookup");
         active("GuiNewChatMixin", "feature.ChatStack", chatStyle + ": Chat Stack");
         active("GuiNewChatMixin", "feature.ChatStackCore", chatStyle + ": Chat Stack");
         active("GuiChatMixin", "feature.ChatLengthLimit", "chat input length; no chat screen opens while watching");
         active("GuiChatMixin", "feature.ChatCopyAccess", "Copy Chat, a user click in the chat screen");
         active("GuiChatMixin", "feature.AlertCopyReason", "Copy Chat, a user click in the chat screen");
+        active("GuiScreenCommandMixin", "feature.ChatRelay",
+                "the /cp and /cg channel lock on typed lines; no chat screen opens while watching");
         active("C01PacketChatMessageMixin", "feature.ChatLengthLimit",
                 "outbound chat length; the playback connection discards every outbound packet");
         active("EntityPlayerSPMixin", "feature.OutgoingChat",

@@ -306,14 +306,16 @@ public class SheetPlatformOnlyTest {
                     {"ptMultiplier", "Multiplier", "SEG"}},
             {{"motionBlur", "Motion Blur"},
                     {"mbStrength", "Strength", "SLIDER"}},
+            {{"ownNametag", "Own Nametag"}},
     };
 
     @Test
     public void visualModulesFollowBlockOverlayWithTheirRowsInOrder() {
         List<String> visuals = modules(new Tree(null, true), "visuals");
         int b = visuals.indexOf("blockOverlay");
-        assertEquals(Arrays.asList("blockOverlay", "fullbright", "itemPhysics", "oldAnimations", "particles", "motionBlur"),
-                visuals.subList(b, b + 6));
+        assertEquals(Arrays.asList("blockOverlay", "fullbright", "itemPhysics", "oldAnimations", "particles", "motionBlur",
+                        "ownNametag"),
+                visuals.subList(b, b + 7));
         for (String[][] spec : VISUAL_MODULES) {
             SheetSchema.Module m = SheetSchema.module(spec[0][0]);
             assertEquals(spec[0][0], spec[0][1], m.name);

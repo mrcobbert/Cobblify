@@ -39,7 +39,7 @@ public class PlatformSheetRowsTest {
                 "fpsLabel", "cpsLabel", "pingLabel",
                 "fullbright", "itemPhysics", "oldAnimations", "oaBlockHit", "oaItemPosition", "oaSmoothSneak",
                 "oaHearts", "oaRedArmor", "particles", "ptAlwaysCrit", "ptHideOwnPotion", "ptHideBlockBreak",
-                "ptMultiplier", "motionBlur", "mbStrength",
+                "ptMultiplier", "motionBlur", "mbStrength", "ownNametag",
                 "rewind", "rewindRecord", "rewindMarkerKey", "rewindCleanKey", "rewindOpenFolder",
                 "cobblifyChat", "chatParty", "chatGlobal"}) {
             assertEquals(platform + " lists " + id, ornithe, SheetSchema.shows(values, id));
