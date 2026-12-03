@@ -224,13 +224,18 @@ public final class ChatRelay {
             return Collections.singletonList(ChatLines.TOO_LONG); // the relay would refuse it as "bad"
         }
         if (!online()) {
-            return Collections.singletonList(ChatLines.OFFLINE);
+            DiagLog.log("chat: say offline state=" + life.socket() + " socket="
+                    + (socket == null ? "none" : socket.describe()));
+            // Before the first link of a session is up (sign-in waits 5 s after joining), say so instead of "offline".
+            boolean connecting = ws != null && !life.stopped() && life.failures() == 0;
+            return Collections.singletonList(connecting ? ChatLines.CONNECTING : ChatLines.OFFLINE);
         }
         ChatSendTracker.Sent sent = tracker.send(channel, text, clock.getAsLong());
         if (sent == null) {
             return Collections.singletonList(ChatLines.errorNotice("bad"));
         }
-        socket.send(sent.frame); // no ack within 3 s prints "Not sent"
+        boolean written = socket.send(sent.frame); // no ack within 3 s prints "Not sent"
+        DiagLog.log("chat: say id=" + sent.id + " written=" + written);
         return Collections.emptyList();
     }
 
@@ -263,6 +268,9 @@ public final class ChatRelay {
         }
         ChatProtocol.Frame f = ChatProtocol.parse(text);
         long now = clock.getAsLong();
+        if (!(f instanceof ChatProtocol.Msg)) {
+            DiagLog.log("chat: frame " + (f == null ? "unknown" : f.getClass().getSimpleName()));
+        }
         if (f instanceof ChatProtocol.Welcome) {
             selfName = ((ChatProtocol.Welcome) f).name;
             selfUuid = ((ChatProtocol.Welcome) f).uuid;
