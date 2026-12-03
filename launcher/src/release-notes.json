@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.0-dev.117",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["Fixed", [
+        "Cobblify Chat connects now: it no longer depends on the game's network library, which another mod in the pack replaces."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.116",
     "channel": "dev",
     "date": "2026-12-02",
