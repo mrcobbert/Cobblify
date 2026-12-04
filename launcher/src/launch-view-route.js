@@ -8,7 +8,7 @@
  * the player to join Hypixel (launches never join a server; the player joins
  * Hypixel themselves) and becomes the board once they are on it. The
  * two degraded outcomes keep their manual recovery screen, because that
- * screen IS the guidance ("press Play in Lunar").
+ * screen IS the guidance ("press Launch in Prism").
  *
  * Overlay state never changes the view: it only decides whether the app
  * quits itself afterwards (see overlay-exit.js).

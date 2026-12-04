@@ -243,7 +243,7 @@
     "date": "2026-11-12",
     "sections": [
       ["New", [
-        "Prism runs Cobblify on Ornithe with Java 25 and the Pylon, Argentum and Sarcio performance mods (plus Slipstream on macOS), in a new instance that copies your Forge instance's settings, packs and servers.",
+        "Prism runs Cobblify on Ornithe with Java 25 and the Pylon, Argentum and Sarcio performance mods (plus Slipstream on macOS), in a new instance of its own.",
         "Zoom (hold C) and No Hurt Cam on Prism.",
         "Clutch Practice works on Prism too."
       ]],
@@ -255,9 +255,9 @@
     "channel": "stable",
     "date": "2026-10-27",
     "sections": [["New", [
-      "Clutch Practice (Forge, singleplayer): throwable fireballs for pearl and fireball clutches, with unlimited items and a void reset.",
+      "Clutch Practice (singleplayer): throwable fireballs for pearl and fireball clutches, with unlimited items and a void reset.",
       "Bed Alert and BG Alert: a sound when a teammate or your party calls bed or bg in a Bed Wars game, each with its own sound.",
-      "Quit Lunar after launch: a launcher setting that closes Lunar's launcher once Cobblify loads in game. Off by default."
+      "Quit after launch: a launcher setting that closes the client's launcher once Cobblify loads in game. Off by default."
     ]]]
   },
   {
@@ -285,7 +285,7 @@
     "date": "2026-10-11",
     "sections": [
       ["New", [
-        "A new launcher, built like the in-game menu: one Launch button that remembers Lunar or Prism, and settings in a side sheet.",
+        "A new launcher, built like the in-game menu: one Launch button and settings in a side sheet.",
         "The stats board is drawn like Bed Wars' sidebar: one line per player, sized to your window.",
         "What's New shows the changes once after each update.",
         "The launcher follows the accent colour and font you picked in game.",
@@ -310,8 +310,8 @@
         "Keystrokes shows clicks per second for both mouse buttons."
       ]],
       ["Fixes", [
-        "On Lunar, Right Shift no longer opens and closes the menu at once.",
-        "Updates remove old Cobblify jars from Lunar and Prism."
+        "Right Shift no longer opens and closes the menu at once.",
+        "Updates remove old Cobblify jars."
       ]]
     ]
   },
@@ -319,7 +319,7 @@
     "version": "0.17.0-dev.32",
     "channel": "dev",
     "date": "2026-10-03",
-    "sections": [["Fixes", ["Lunar: the key that opens the settings sheet no longer closes it."]]]
+    "sections": [["Fixes", ["The key that opens the settings sheet no longer closes it."]]]
   },
   {
     "version": "0.16.2",

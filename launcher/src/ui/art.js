@@ -45,7 +45,7 @@ export function pixSh(rows, c1, c2, s1, s2) {
   return `<svg viewBox="0 0 ${w} ${h}" style="width:calc(${w}*var(--su));height:calc(${h}*var(--su));overflow:visible" shape-rendering="crispEdges" aria-hidden="true">${sh(p["#"], s1)}${sh(p["+"], s2 || s1)}<path fill="${c1}" d="${p["#"]}"/>${p["+"] ? `<path fill="${c2 || c1}" d="${p["+"]}"/>` : ""}</svg>`;
 }
 
-/** The art cut to its own pixels, so the gap to a label is measured from the moon's tips, as from the prism's base. */
+/** The art cut to its own pixels, so the gap to a label is measured from the prism's own edge. */
 export const trimArt = (rows) => {
   const used = (x) => rows.some((r) => r[x] !== ".");
   let a = 0, b = rows[0].length - 1;
@@ -55,27 +55,17 @@ export const trimArt = (rows) => {
 };
 
 export const ART = {
-  moon: ["...###....", ".####.....", ".###......", "###.......", "###.......", "###.......", "###.......", ".###......", ".####.....", "...###...."],
   /* a solid prism, lit face left, shaded face right, so it can't read as a warning triangle */
   prism: ["....#+....", "....#+....", "...##++...", "...##++...", "..###+++..", "..###+++..", ".####++++.", ".####++++.", "#####+++++", "#####+++++"],
-  plus: ["..##..", "..##..", "######", "######", "..##..", "..##.."],
   /* 8 su so it centres in the 16 su close key, the gear key's twin */
   x: ["##....##", "###..###", ".######.", "..####..", "..####..", ".######.", "###..###", "##....##"],
   back: ["...##", "..##.", ".##..", "##...", ".##..", "..##.", "...##"],
-  check: [".......##", "......##.", "##...##..", ".##.##...", "..###....", "...#....."],
   /* 10 su, an even grid: eight identical flat 2 px teeth and every gap 2 px wide, round an octagonal hole */
   gear: ["..##..##..", "..######..", "##########", "####..####", ".##....##.", ".##....##.", "####..####", "##########", "..######..", "..##..##.."],
-  caret: ["#####", ".###.", "..#.."],
-  /* a client that isn't installed: picking it opens its download page */
-  dl: ["..###..", "..###..", "..###..", "#######", ".#####.", "..###..", "...#...", ".......", "#######"],
 };
 
-/**
- * The clients, by UI id. The backend calls Prism's target "forge". `pick` is the name in Choose Your Setup's menu,
- * which says what Cobblify supports (its own Prism instance).
- */
+/** The client Cobblify runs in, by UI id. The backend calls Prism's target "forge". */
 export const CL = {
-  lunar: { name: "Lunar Client", short: "Lunar", pick: "Lunar Client", kind: "lunar", art: ART.moon },
-  prism: { name: "Prism Launcher", short: "Prism", pick: "Prism", kind: "forge", art: ART.prism },
+  prism: { name: "Prism Launcher", short: "Prism", kind: "forge", art: ART.prism },
 };
 export const uiId = (kind) => (kind === "forge" ? "prism" : kind);

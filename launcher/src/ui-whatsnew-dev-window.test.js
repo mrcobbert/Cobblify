@@ -8,10 +8,9 @@ import { bootWindow } from "./test-support/window-harness.js";
  * 0.19.0's note about moving to Ornithe). The build replay still plays; What's New stays shut. One boot per file.
  */
 
-const lunar = { kind: "lunar", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true, opened_once: true };
-const forge = { kind: "forge", state: "absent", issue: "missing_launcher", message: "", action: "none", candidates: [], has_setup_folder: false, installed: false, set_up: false, instances: [] };
+const forge = { kind: "forge", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true };
 const replies = {
-  refresh_setup: () => ({ state: "ready", message: "", mod_version: "0.19.0", targets: [lunar, forge] }),
+  refresh_setup: () => ({ state: "ready", message: "", mod_version: "0.19.0", targets: [forge] }),
   setup_state: () => null,
   open_info: () => ({ version: "0.19.0-dev.92", updated: true, fresh: false, previous: "0.19.0-dev.91" }),
   game_theme: () => ({}),

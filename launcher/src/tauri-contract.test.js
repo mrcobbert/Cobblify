@@ -5,14 +5,12 @@ import {
   CMD,
   abortLaunchSession,
   launchForge,
-  launchLunar,
   quitApp,
   resetSessionEnd,
   launchProgress,
   setAutoUpdate,
   setUpdateChannel,
   setUseExternalOverlay,
-  setQuitLunarAfterLaunch,
   checkForUpdate,
   updatePreferences,
   updateStatus,
@@ -34,7 +32,6 @@ test("invoke uses exact wire keys", async () => {
     return Promise.resolve({ status: "saved", useExternalOverlay: false });
   };
   await setUseExternalOverlay(invoke, false);
-  await launchLunar(invoke, false);
   await launchForge(invoke, true);
   await resetSessionEnd(invoke);
   await quitApp(invoke);
@@ -42,35 +39,27 @@ test("invoke uses exact wire keys", async () => {
   await launchProgress(invoke);
   assert.equal(calls[0].cmd, CMD.setUseExternalOverlay);
   assert.deepEqual(calls[0].args, { enabled: false });
-  assert.equal(calls[1].cmd, CMD.launchLunar);
-  assert.deepEqual(calls[1].args, { expectedUseExternalOverlay: false });
-  assert.equal(calls[2].cmd, CMD.launchForge);
-  assert.deepEqual(calls[2].args, { expectedUseExternalOverlay: true });
-  assert.equal(calls[3].cmd, CMD.resetSessionEnd);
+  assert.equal(calls[1].cmd, CMD.launchForge);
+  assert.equal(calls[1].cmd, "launch_forge");
+  assert.deepEqual(calls[1].args, { expectedUseExternalOverlay: true });
+  assert.equal(calls[2].cmd, CMD.resetSessionEnd);
+  assert.equal(calls[2].args, undefined);
+  assert.equal(calls[3].cmd, CMD.quitApp);
   assert.equal(calls[3].args, undefined);
-  assert.equal(calls[4].cmd, CMD.quitApp);
+  assert.equal(calls[4].cmd, CMD.abortLaunchSession);
   assert.equal(calls[4].args, undefined);
-  assert.equal(calls[5].cmd, CMD.abortLaunchSession);
+  assert.equal(calls[5].cmd, "launch_progress");
   assert.equal(calls[5].args, undefined);
-  assert.equal(calls[6].cmd, "launch_progress");
-  assert.equal(calls[6].args, undefined);
 });
 
-test("Quit Lunar after launch: its own setter, no launch argument, the preferences view back", async () => {
-  assert.equal(CMD.setQuitLunarAfterLaunch, "set_quit_lunar_after_launch");
-  const calls = [];
-  const invoke = (cmd, args) => {
-    calls.push({ cmd, args });
-    return Promise.resolve({ useExternalOverlay: true, quitLunarAfterLaunch: args.enabled, health: "valid" });
-  };
-  const view = await setQuitLunarAfterLaunch(invoke, true);
-  assert.deepEqual(calls, [{ cmd: "set_quit_lunar_after_launch", args: { enabled: true } }]);
-  assert.equal(view.quitLunarAfterLaunch, true);
-  // The launch commands carry only the External Overlay check: the backend reads this
-  // setting itself, once Cobblify has loaded.
-  calls.length = 0;
-  await launchLunar(invoke, true);
-  assert.deepEqual(calls[0].args, { expectedUseExternalOverlay: true });
+test("the launch command carries only the External Overlay check, and no other client is on the wire", () => {
+  assert.deepEqual(Object.keys(CMD).filter((k) => /^launch[A-Z]/.test(k) && k !== "launchPreferences" && k !== "launchProgress"), ["launchForge"]);
+  for (const name of Object.values(CMD)) assert.match(name, /^[a-z_]+$/);
+  // The instance pick and the per-client folder and version commands are gone.
+  for (const gone of ["choose_forge_target", "open_setup_location"]) {
+    assert.equal(Object.values(CMD).includes(gone), false, gone);
+  }
+  assert.equal(Object.values(CMD).some((c) => /quit_.*after_launch|version_ready/.test(c)), false);
 });
 
 test("no auto-join anywhere on the wire: no setter, no launch argument", () => {
@@ -172,14 +161,12 @@ test("setup commands keep their native names, argument keys and event name", asy
     calls.push({ cmd, args });
     return null;
   };
-  await beginSetup(invoke, "lunar");
-  await beginSetup(invoke, "forge", "d0");
-  await resumeSetup(invoke, "lunar");
+  await beginSetup(invoke, "forge");
+  await resumeSetup(invoke, "forge");
   await setupState(invoke);
   assert.deepEqual(calls, [
-    { cmd: "begin_setup", args: { kind: "lunar" } },
-    { cmd: "begin_setup", args: { kind: "forge", instanceId: "d0" } },
-    { cmd: "resume_setup", args: { kind: "lunar" } },
+    { cmd: "begin_setup", args: { kind: "forge" } },
+    { cmd: "resume_setup", args: { kind: "forge" } },
     { cmd: "setup_state", args: undefined },
   ]);
   assert.equal(CMD.beginSetup, "begin_setup");
@@ -191,19 +178,20 @@ test("setup commands keep their native names, argument keys and event name", asy
 test("the setup snapshot wire shape matches the backend's camelCase fields", () => {
   // Mirrors setup.rs `the_snapshot_wire_shape_is_camel_case_with_optional_fields_omitted`.
   const failed = { gen: 1, kind: "forge", check: 4, phase: "failed", failedAt: 5, message: "x" };
-  const stopped = { gen: 3, kind: "lunar", check: 3, phase: "stop", stop: "closing_lunar", label: "closing_lunar" };
-  for (const snap of [failed, stopped]) {
+  const stopped = { gen: 3, kind: "forge", check: 2, phase: "stop", stop: "signin" };
+  const long = { gen: 4, kind: "forge", check: 3, phase: "running", label: "making_instance" };
+  for (const snap of [failed, stopped, long]) {
     for (const key of Object.keys(snap)) {
       assert.match(key, /^[a-z][A-Za-z]*$/, "camelCase keys");
     }
     assert.ok(["running", "stop", "failed", "done"].includes(snap.phase));
     assert.ok(snap.check >= 0 && snap.check <= 6);
   }
-  for (const stop of ["signin", "game_open", "closing_lunar"]) {
+  for (const stop of ["signin", "game_open"]) {
     assert.match(stop, /^[a-z_]+$/);
   }
 });
 
-test("no window hiding on the wire: Cobblify never hides Lunar or Prism", () => {
+test("no window hiding on the wire: Cobblify never hides Prism", () => {
   assert.equal(Object.values(CMD).some((c) => /hide/.test(c)), false);
 });

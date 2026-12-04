@@ -163,7 +163,7 @@ test("second menu after grace disconnects and clears via shell", async () => {
 });
 
 test("unavailable manual poll preserves route-specific subtitle", async () => {
-  const subtitle = "Lunar is open — press Play in Lunar when ready.";
+  const subtitle = "Prism is open — press Launch in Prism when ready.";
   const h = makeHarness({ manualRouteSubtitle: subtitle });
   h.connection.beginLaunchSession({ now: 0 });
   await h.poll({ kind: "unavailable", reason: "stale_mtime" }, 0);
