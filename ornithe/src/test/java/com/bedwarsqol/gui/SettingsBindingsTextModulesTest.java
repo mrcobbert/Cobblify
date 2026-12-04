@@ -154,6 +154,32 @@ public class SettingsBindingsTextModulesTest {
     }
 
     @Test
+    public void pingUpdateIsNormalByDefaultAndSwitchesToFast() {
+        assertEquals(ClientSettings.PING_UPDATE_NORMAL, new ClientSettings().pingUpdate);
+        ClientSettings old = new Gson().fromJson("{\"pingEnabled\":true}", ClientSettings.class);
+        old.sanitize();
+        assertEquals("a config saved before the row existed is Normal", ClientSettings.PING_UPDATE_NORMAL, old.pingUpdate);
+        SettingsBindings values = new SettingsBindings();
+        assertEquals("Normal", values.choice("pingUpdate"));
+        assertFalse(com.bedwarsqol.feature.PingProbe.fast(BedwarsQol.config));
+        values.setChoice("pingUpdate", "Fast");
+        assertEquals(ClientSettings.PING_UPDATE_FAST, BedwarsQol.config.pingUpdate);
+        assertEquals("Fast", values.choice("pingUpdate"));
+        assertTrue(com.bedwarsqol.feature.PingProbe.fast(BedwarsQol.config));
+        values.setChoice("pingUpdate", "Faster"); // unknown option changes nothing
+        assertEquals("Fast", values.choice("pingUpdate"));
+        ClientSettings back = new Gson().fromJson(new Gson().toJson(BedwarsQol.config), ClientSettings.class);
+        assertEquals(ClientSettings.PING_UPDATE_FAST, back.pingUpdate);
+        values.setChoice("pingUpdate", "Normal");
+        assertEquals(ClientSettings.PING_UPDATE_NORMAL, BedwarsQol.config.pingUpdate);
+        for (int bad : new int[]{-1, 2, 99}) {
+            ClientSettings c = new Gson().fromJson("{\"pingUpdate\":" + bad + "}", ClientSettings.class);
+            c.sanitize();
+            assertEquals(ClientSettings.PING_UPDATE_NORMAL, c.pingUpdate);
+        }
+    }
+
+    @Test
     public void hudModulesKnowThem() {
         assertEquals("FPS", HudModules.title(BedwarsHudRenderer.FPS_HUD));
         assertEquals("CPS", HudModules.title(BedwarsHudRenderer.CPS_HUD));

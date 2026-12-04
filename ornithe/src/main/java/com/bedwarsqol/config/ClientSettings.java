@@ -138,7 +138,10 @@ public class ClientSettings {
     public boolean cpsBrackets = false;
     public int cpsLabel = 0;
 
-    /** Ping: your own latency from the tab list, in a small box; "--" in singleplayer. */
+    /**
+     * Ping: the measured latency to the server (status ping, {@code PingProbe}), else the tab-list value when above
+     * 1, else "--".
+     */
     public boolean pingEnabled = false;
     public int pingHudX = 0;
     public int pingHudY = 0;
@@ -146,6 +149,10 @@ public class ClientSettings {
     public float pingHudScale = 1.0f;
     public boolean pingBrackets = false;
     public int pingLabel = 0;
+    /** Ping's Update row: {@link #PING_UPDATE_NORMAL} (a probe every 10 s, default) or {@link #PING_UPDATE_FAST} (5 s). */
+    public int pingUpdate = PING_UPDATE_NORMAL;
+    public static final int PING_UPDATE_NORMAL = 0;
+    public static final int PING_UPDATE_FAST = 1;
 
     /**
      * Per-item Background switch of every HUD item (the HUD modules and the scoreboard, chat and tab list), by HUD
@@ -586,6 +593,7 @@ public class ClientSettings {
         fpsLabel = TextModules.Label.of(fpsLabel).ordinal();
         cpsLabel = TextModules.Label.of(cpsLabel).ordinal();
         pingLabel = TextModules.Label.of(pingLabel).ordinal();
+        if (pingUpdate != PING_UPDATE_FAST) pingUpdate = PING_UPDATE_NORMAL;
         teamUpgradesHudAnchor = clamp(teamUpgradesHudAnchor, HudPlacement.AUTO, 8);
         if (teamUpgradesHudScale < 0.3f || teamUpgradesHudScale > 10.0f) teamUpgradesHudScale = defaultTextSizeScale();
 

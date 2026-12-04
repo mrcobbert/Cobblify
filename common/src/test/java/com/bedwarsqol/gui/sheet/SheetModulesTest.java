@@ -127,6 +127,18 @@ public class SheetModulesTest {
         assertEquals("fps", SheetSearch.search("fps", full()).get(0).module.id);
     }
 
+    @Test
+    public void pingHasAnUpdateRowNormalOrFast() {
+        assertEquals(4, SheetSchema.module("ping").rows.size());
+        assertEquals(3, SheetSchema.module("fps").rows.size());
+        assertEquals(3, SheetSchema.module("cps").rows.size());
+        SheetSchema.Row update = SheetSchema.module("ping").rows.get(3);
+        assertEquals("pingUpdate", update.id);
+        assertEquals("Update", update.name);
+        assertEquals(SheetSchema.Kind.SEG, update.kind);
+        assertArrayEquals(new String[]{"Normal", "Fast"}, update.options());
+    }
+
     /**
      * Background module id, its name, its category, the module it follows and the HUD item it switches: the
      * scoreboard, tab list and chat have no on/off of their own, so their Background is a module whose toggle is it.

@@ -343,6 +343,7 @@ final class SettingsBindings implements SheetValues {
             case "fpsLabel": return TextModules.Label.of(c.fpsLabel).text;
             case "cpsLabel": return TextModules.Label.of(c.cpsLabel).text;
             case "pingLabel": return TextModules.Label.of(c.pingLabel).text;
+            case "pingUpdate": return SheetSchema.row(id).options()[c.pingUpdate == ClientSettings.PING_UPDATE_FAST ? 1 : 0];
             case "ptMultiplier": return SheetSchema.row(id).options()[ParticleRules.clampMultiplier(c.ptMultiplier) - 1];
             case "hudSize": return SIZES[clamp(c.defaultTextSize, 0, 2)];
             case "guiSize": return SIZES[clamp(c.guiSize, 0, 2)];
@@ -365,6 +366,7 @@ final class SettingsBindings implements SheetValues {
             case "fpsLabel": c.fpsLabel = TextModules.Label.named(option).ordinal(); break;
             case "cpsLabel": c.cpsLabel = TextModules.Label.named(option).ordinal(); break;
             case "pingLabel": c.pingLabel = TextModules.Label.named(option).ordinal(); break;
+            case "pingUpdate": c.pingUpdate = i == 1 ? ClientSettings.PING_UPDATE_FAST : ClientSettings.PING_UPDATE_NORMAL; break;
             case "ptMultiplier": c.ptMultiplier = ParticleRules.MIN_MULTIPLIER + i; break;
             case "hudSize": c.setHudSize(i); break;
             case "guiSize": c.guiSize = i; break;
