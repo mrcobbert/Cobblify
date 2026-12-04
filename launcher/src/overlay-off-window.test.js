@@ -14,7 +14,7 @@ const PREFS = { useExternalOverlay: false, health: "valid" };
 const READY_PRISM = {
   state: "ready",
   mod_version: "0.18.0",
-  targets: [{ kind: "forge", state: "ready", label: "Prism" }],
+  targets: [{ kind: "forge", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }],
 };
 const LAUNCHED = {
   status: "launched",
@@ -95,7 +95,7 @@ test("settled without loaded never quits; loaded quits exactly once", async () =
   assert.equal(countCalls("quit_app"), 1, "exactly once across duplicate loaded polls");
 });
 
-test("unconfirmed launch: a snapshot of the game, acknowledged before progress says loaded, quits; never the manual copy again", async () => {
+test("a confirmed launch stays home through unavailable and snapshot polls, with no pre-game screen, and quits on loaded", async () => {
   // home again: the last session's game ends
   replies.lobby_state = () => ({ kind: "session_ended", reason: "game_session_ended" });
   await waitFor(() => $('#main [data-act="play"]') != null, { label: "home", timeout: 3000 });
@@ -103,22 +103,19 @@ test("unconfirmed launch: a snapshot of the game, acknowledged before progress s
   progressReply = () => ({ stage: "forge_fired", percent: 10 });
   const quits = countCalls("quit_app");
   replies.acknowledge_lobby_snapshot = () => ({});
-  const before = countCalls("launch_forge");
-  hero().click();
-  await waitFor(() => countCalls("launch_forge") > before && pendingLaunch != null, { label: "the launch call" });
-  const resolve = pendingLaunch;
-  pendingLaunch = null;
-  resolve({ status: "launched", outcome: { useExternalOverlay: false, action: "launch_unconfirmed" }, generation: 3 });
-  await waitFor(() => el("joining-sub").textContent.startsWith("Prism is launching"), { label: "the manual screen", timeout: 3000 });
+  await launch(3);
   const menu = {
     v: 2, seq: 1, jvmPid: 42, jvmStartTimeMs: 1_700_000_000_000, context: "MENU", inHypixel: false,
     self: null, mode: null, partyCount: null, yourParty: [], players: [], teams: [],
   };
   let n = 0;
   replies.lobby_state = () => (n++ % 2 ? { kind: "unavailable", reason: "process_unavailable" } : { kind: "snapshot", snapshot: menu, token: n });
-  await waitFor(() => countCalls("quit_app") > quits, { label: "the quit", timeout: 3000 });
-  await waitFor(() => el("joining-title").textContent === "Join Hypixel", { label: "Join Hypixel" });
-  await tick(600);
-  assert.equal(el("joining-title").textContent, "Join Hypixel", "an unavailable poll never brings back the manual screen");
+  const polled = countCalls("lobby_state");
+  await waitFor(() => countCalls("lobby_state") >= polled + 4, { label: "four lobby polls", timeout: 6000 });
+  assert.notEqual(el("stage").dataset.view, "dash", "the window stays home");
+  assert.equal(el("joining").classList.contains("on"), false, "no connection screen before Cobblify loaded");
+  assert.equal(countCalls("quit_app"), quits, "a snapshot alone does not quit with no dashboard");
+  progressReply = () => ({ stage: "forge_settled", percent: 100, loaded: true });
+  await waitFor(() => countCalls("quit_app") === quits + 1, { label: "the quit", timeout: 3000 });
   replies.lobby_state = () => ({ kind: "unavailable" });
 });

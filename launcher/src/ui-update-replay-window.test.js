@@ -10,7 +10,7 @@ import { bootWindow } from "./test-support/window-harness.js";
  * target ready, What's New appears. One boot per file; the tests run in order.
  */
 
-const forge = (o) => ({ kind: "forge", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true, ...o });
+const forge = (o) => ({ kind: "forge", state: "ready", message: "", installed: true, set_up: true, ...o });
 const status = (f) => ({ state: f.state === "ready" ? "ready" : "error", message: "", mod_version: "0.17.0", targets: [f] });
 const BLOCKED = status(forge({ state: "error", issue: "setup_error", message: "Setup failed." }));
 const READY = status(forge());

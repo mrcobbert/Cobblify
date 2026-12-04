@@ -497,24 +497,19 @@ fn prism_data() -> PathBuf {
 
 /// Starts setting up `kind` ("forge" = Prism) from check 1. Prism always gets Cobblify's
 /// own Ornithe instance (the saved one, else the one Cobblify made, else a new one -
-/// `setup::choose_instance`); `instanceId` is accepted for older frontends and ignored.
-/// Replies with the first snapshot; progress follows on
+/// `setup::choose_instance`). Replies with the first snapshot; progress follows on
 /// `setup://progress`. Refused with "busy" (etc.) while anything else holds the lifecycle -
 /// another setup included, even a stopped one.
-#[tauri::command(rename_all = "camelCase")]
+#[tauri::command]
 async fn begin_setup(
     app: tauri::AppHandle,
     kind: String,
-    instance_id: Option<String>,
     ctx: tauri::State<'_, SetupContext>,
     svc: tauri::State<'_, Arc<setup::Service>>,
 ) -> Result<setup::Snapshot, String> {
     let kind = parse_setup_kind(&kind)?;
     let home = home()?;
     let prism = prism_data();
-    // Prism always uses Cobblify's own Ornithe instance; a listed instance is no longer
-    // installed into.
-    let _ = instance_id;
     let instance = {
         let (home, prism) = (home.clone(), prism.clone());
         Some(

@@ -8,7 +8,7 @@ import { bootWindow } from "./test-support/window-harness.js";
  * 0.19.0's note about moving to Ornithe). The build replay still plays; What's New stays shut. One boot per file.
  */
 
-const forge = { kind: "forge", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true };
+const forge = { kind: "forge", state: "ready", message: "", installed: true, set_up: true };
 const replies = {
   refresh_setup: () => ({ state: "ready", message: "", mod_version: "0.19.0", targets: [forge] }),
   setup_state: () => null,

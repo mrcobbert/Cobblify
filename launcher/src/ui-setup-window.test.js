@@ -10,7 +10,7 @@ import { bootWindow } from "./test-support/window-harness.js";
  * Prism that needs a new setup offers Set up on home. One boot per file; the tests run in order.
  */
 
-const forge = (o) => ({ kind: "forge", state: "absent", message: "Set up Prism.", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: false, ...o });
+const forge = (o) => ({ kind: "forge", state: "absent", message: "Set up Prism.", installed: true, set_up: false, ...o });
 const PREFS = { useExternalOverlay: true, health: "valid" };
 const NOT_SET_UP = { state: "blocked", message: "", mod_version: "0.17.0", targets: [forge()] };
 const READY = { state: "ready", message: "", mod_version: "0.17.0", targets: [forge({ state: "ready", message: "Prism 1.8.9", set_up: true })] };

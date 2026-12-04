@@ -12,7 +12,7 @@ const PREFS = { useExternalOverlay: true, health: "valid" };
 const PRISM_READY = {
   state: "ready",
   mod_version: "0.17.0",
-  targets: [{ kind: "forge", state: "ready", label: "Prism" }],
+  targets: [{ kind: "forge", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }],
 };
 const LAUNCHED = {
   status: "launched",

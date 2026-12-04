@@ -8,8 +8,6 @@ import {
   PREVIEW_STATUS_ALIASES,
   aggregateStatus,
   assertBackendShapedStatus,
-  assertPrismCandidate,
-  collectPreviewCandidates,
   resolvePreviewStatus,
 } from "./setup-fixtures.js";
 import { ISSUE } from "./setup-view.js";
@@ -26,9 +24,18 @@ test("preview aliases resolve to backend-shaped fixtures", () => {
   }
 });
 
-test("preview fixtures carry no Prism candidates (no instance pick)", () => {
-  for (const c of collectPreviewCandidates()) assertPrismCandidate(c);
-  assert.equal(collectPreviewCandidates().length, 0);
+test("the shape check refuses a field the backend never sends", () => {
+  const ready = PREVIEW_STATUS.forgeReady;
+  for (const extra of [{ candidates: [] }, { action: "none" }, { has_setup_folder: false }, { instances: [] }]) {
+    const target = { ...ready.targets[0], ...extra };
+    assert.throws(() => assertBackendShapedStatus({ ...ready, targets: [target] }), /never sends/);
+  }
+  assert.throws(() => assertBackendShapedStatus({ ...ready, extra: 1 }), /never sends/);
+  assert.throws(() => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], kind: "other" }] }), /kind/);
+  assert.throws(
+    () => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], issue: "missing_bundled_forge_jar" }] }),
+    /issue/,
+  );
 });
 
 test("preview fixtures never reference removed launcher paths", () => {
@@ -51,9 +58,9 @@ test("every preview-bar setup key has a human label", () => {
 
 test("prism setup ships no instance pick: Cobblify makes its own instance", () => {
   const setup = PREVIEW_STATUS.prismSetup.targets.find((t) => t.kind === "forge");
-  assert.equal(setup.action, "none");
-  assert.equal(setup.candidates.length, 0);
-  assert.equal(setup.issue, null);
+  assert.equal("issue" in setup, false);
+  assert.equal(setup.installed, true);
+  assert.equal(setup.set_up, false);
 });
 
 test("prism missing vs needing a new setup use distinct issue codes", () => {
@@ -63,8 +70,7 @@ test("prism missing vs needing a new setup use distinct issue codes", () => {
   assert.equal(renew.issue, ISSUE.PRISM_NEW_SETUP);
   assert.equal(renew.set_up, true);
   assert.equal(renew.message, "Prism needs a new setup.");
-  assert.equal(missing.candidates.length, 0);
-  assert.equal(renew.candidates.length, 0);
+  assert.equal(missing.installed, false);
 });
 
 test("no fixture speaks of Forge any more", () => {
@@ -85,6 +91,6 @@ test("every preview status is Prism's alone, and an unknown key opens the ready 
   for (const key of PREVIEW_SETUP_KEYS) {
     for (const t of PREVIEW_STATUS[key].targets) assert.equal(t.kind, "forge", key);
   }
-  assert.equal(resolvePreviewStatus("bothReady"), PREVIEW_STATUS.forgeReady);
+  assert.equal(resolvePreviewStatus("noSuchState"), PREVIEW_STATUS.forgeReady);
   assert.equal(resolvePreviewStatus(null), PREVIEW_STATUS.forgeReady);
 });

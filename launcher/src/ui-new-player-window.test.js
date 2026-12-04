@@ -10,7 +10,7 @@ import { bootWindow } from "./test-support/window-harness.js";
  * order.
  */
 
-const forge = (o) => ({ kind: "forge", state: "absent", issue: "missing_launcher", message: "", action: "none", candidates: [], has_setup_folder: false, installed: false, set_up: false, ...o });
+const forge = (o) => ({ kind: "forge", state: "absent", issue: "missing_launcher", message: "", installed: false, set_up: false, ...o });
 const NOTHING = { state: "blocked", message: "", mod_version: "0.17.0", targets: [forge()] };
 const PRISM_INSTALLED = { ...NOTHING, targets: [forge({ issue: undefined, message: "Set up Prism.", installed: true })] };
 const PRISM_SET_UP = { state: "ready", message: "", mod_version: "0.17.0", targets: [forge({ state: "ready", issue: undefined, installed: true, set_up: true })] };

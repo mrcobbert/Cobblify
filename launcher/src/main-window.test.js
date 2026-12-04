@@ -16,7 +16,7 @@ const PREFS = { useExternalOverlay: true, health: "valid" };
 const READY_SETUP = {
   state: "ready",
   mod_version: "0.15.1",
-  targets: [{ kind: "forge", state: "ready", label: "Prism" }],
+  targets: [{ kind: "forge", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }],
 };
 const UPDATE_CURRENT = { state: "current", currentVersion: "0.15.1" };
 const OPEN_INFO = { version: "0.18.0-next.1", updated: false, fresh: true };

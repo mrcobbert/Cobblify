@@ -150,7 +150,7 @@ export function launchProgress(invoke) {
 /** @typedef {'idle'|'checking'|'current'|'available'|'downloading'|'paused'|'ready'|'installing'|'error'|'critical_required'} UpdateState */
 /** @typedef {{ status: 'saved', useExternalOverlay: boolean } | { status: 'reconciled', useExternalOverlay: boolean } | { status: 'not_saved', diagnostic: string } | { status: 'indeterminate' }} PreferenceSaveReply */
 /** @typedef {'stale_preference' | 'launch_cooldown' | string} LaunchRejectionCode */
-/** @typedef {{ status: 'launched', outcome: { useExternalOverlay: boolean, action: 'game_launch_requested' | 'launcher_opened' | 'launch_unconfirmed' }, generation: number } | { status: 'preexisting_game', preferences: LaunchPreferencesView } | { status: 'rejected', code: LaunchRejectionCode, preferences?: LaunchPreferencesView, message?: string }} LaunchReply */
+/** @typedef {{ status: 'launched', outcome: { useExternalOverlay: boolean, action: 'game_launch_requested' }, generation: number } | { status: 'preexisting_game', preferences: LaunchPreferencesView } | { status: 'rejected', code: LaunchRejectionCode, preferences?: LaunchPreferencesView, message?: string }} LaunchReply */
 /**
  * `launch_progress`. Stages: forge_fired / forge_downloading (a new instance's first launch) /
  * forge_attached / forge_discovered / forge_mixing / forge_settled. `outcome`, once present, ends

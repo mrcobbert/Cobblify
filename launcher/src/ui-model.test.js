@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { CHECKS, blocksLaunch, homeModel, launchHero, setupPct, sheetModel, stuckAfter } from "./ui/model.js";
 
 /* status targets shaped like main.rs TargetStatus (installed / set_up) */
-const forgeT = (o = {}) => ({ kind: "forge", state: "absent", action: "none", installed: true, set_up: false, ...o });
+const forgeT = (o = {}) => ({ kind: "forge", state: "absent", installed: true, set_up: false, ...o });
 const FORGE_READY = forgeT({ state: "ready", set_up: true });
 const FORGE_MISSING = forgeT({ issue: "missing_launcher", installed: false });
 const st = (forge) => ({ state: "blocked", targets: [forge] });
@@ -23,6 +24,23 @@ test("launch phases follow the backend's stages", () => {
   assert.deepEqual(launchHero("forge_mixing"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
   assert.deepEqual(launchHero("forge_settled"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
   assert.deepEqual(launchHero(null).label, "Opening Prism");
+});
+
+/** Every bar stage progress.rs can send, with its percent. */
+function backendStages() {
+  const src = readFileSync(new URL("../src-tauri/src/progress.rs", import.meta.url), "utf8");
+  return [...src.matchAll(/\bstage\("([a-z_]+)", (\d+)\)/g)].map(([, stage, pct]) => [stage, Number(pct)]);
+}
+
+test("every stage the backend sends has its own launch phase; none mentions Hypixel before live", () => {
+  const stages = backendStages();
+  assert.equal(stages.length, 6, "fired, downloading, attached, discovered, mixing, settled");
+  for (const [stage, pct] of stages) {
+    // Home caps the bar at "Adding Cobblify" until Cobblify reports in; an unknown stage would fall back to 10.
+    assert.equal(launchHero(stage).pct, Math.min(pct, 85), stage);
+    assert.doesNotMatch(launchHero(stage).label, /Hypixel|joining|connected/i, stage);
+    assert.doesNotMatch(launchHero(stage, true).label, /Hypixel|joining|connected/i, stage);
+  }
 });
 
 test("a quiet log is no proof the game is up: home never shows Join Hypixel, the dashboard does", () => {

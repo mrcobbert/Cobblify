@@ -30,9 +30,9 @@ struct Preferences {
 fn window_top_inset(chrome: tauri::State<window_chrome::WindowChrome>) -> window_chrome::Snapshot { chrome.snapshot() }
 
 fn ready_status() -> Value {
-    json!({"state":"ready", "mod_version":"0.18.1", "targets":[
-        {"kind":"lunar", "state":"ready", "message":"Lunar Client", "action":"none", "candidates":[], "has_setup_folder":false},
-        {"kind":"forge", "state":"ready", "message":"Prism Forge 1.8.9", "action":"none", "candidates":[], "has_setup_folder":false}
+    json!({"state":"ready", "message":"Cobblify v0.18.1 ready for Prism 1.8.9 - Right Shift for settings in game",
+        "mod_version":"0.18.1", "rev":1, "targets":[
+        {"kind":"forge", "state":"ready", "message":"Prism 1.8.9", "installed":true, "set_up":true}
     ]})
 }
 #[tauri::command]
@@ -93,8 +93,6 @@ fn current_update(prefs: &Preferences) -> Value {
 fn update_status(prefs: tauri::State<Mutex<Preferences>>) -> Value { current_update(&prefs.lock().unwrap()) }
 #[tauri::command]
 fn check_for_update(prefs: tauri::State<Mutex<Preferences>>) -> Value { current_update(&prefs.lock().unwrap()) }
-#[tauri::command]
-fn lunar_version_ready() -> &'static str { "ready" }
 fn disabled_launch() -> Value {
     json!({"status":"rejected", "code":"gui_test_only", "message":"GUI test only: starting games is disabled."})
 }
@@ -102,15 +100,13 @@ fn fixture_launch(fixtures: &Mutex<Fixtures>) -> Value {
     let mut state = fixtures.lock().unwrap();
     if state.scene == "home" { return disabled_launch(); }
     state.launched = true;
-    json!({"status":"launched", "outcome":{"useExternalOverlay":true,"action":"game_launch_requested"}})
+    json!({"status":"launched", "outcome":{"useExternalOverlay":true,"action":"game_launch_requested"}, "generation":1})
 }
-#[tauri::command]
-fn launch_lunar(fixtures: tauri::State<Mutex<Fixtures>>) -> Value { fixture_launch(&fixtures) }
 #[tauri::command]
 fn launch_forge(fixtures: tauri::State<Mutex<Fixtures>>) -> Value { fixture_launch(&fixtures) }
 #[tauri::command]
 fn launch_progress(fixtures: tauri::State<Mutex<Fixtures>>) -> Value {
-    json!({"stage":"settled", "percent":100, "loaded":fixtures.lock().unwrap().launched})
+    json!({"stage":"forge_settled", "percent":100, "loaded":fixtures.lock().unwrap().launched, "waiting":false})
 }
 #[tauri::command]
 fn lobby_state(fixtures: tauri::State<Mutex<Fixtures>>) -> Value {
@@ -255,8 +251,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             window_top_inset, status, refresh_setup, setup_state, game_theme, open_info,
             launch_preferences, set_use_external_overlay, update_preferences, set_auto_update,
-            set_update_channel, update_status, check_for_update, lunar_version_ready,
-            launch_lunar, launch_forge, launch_progress, lobby_state, acknowledge_lobby_snapshot,
+            set_update_channel, update_status, check_for_update,
+            launch_forge, launch_progress, lobby_state, acknowledge_lobby_snapshot,
             preview_scene, reset_session_end, abort_launch_session,
             preview_report, preview_fullscreen, preview_show, preview_toggle_fullscreen, preview_focus_cycle, preview_finish, preview_unavailable
         ])

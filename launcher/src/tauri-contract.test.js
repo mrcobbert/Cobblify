@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   CMD,
@@ -60,6 +61,26 @@ test("the launch command carries only the External Overlay check, and no other c
     assert.equal(Object.values(CMD).includes(gone), false, gone);
   }
   assert.equal(Object.values(CMD).some((c) => /quit_.*after_launch|version_ready/.test(c)), false);
+});
+
+/** The commands a Tauri `generate_handler![...]` list registers, module paths dropped. */
+function handlerNames(rustFile) {
+  const src = readFileSync(new URL(rustFile, import.meta.url), "utf8");
+  const list = src.match(/generate_handler!\[([\s\S]*?)\]/);
+  assert.ok(list, `${rustFile} registers commands`);
+  return list[1].split(",").map((n) => n.trim().split("::").pop()).filter(Boolean).sort();
+}
+
+test("every frontend command is one the backend registers, and the backend registers no other", () => {
+  // window_top_inset is invoked directly by window-chrome.js.
+  const frontend = [...Object.values(CMD), "window_top_inset"].sort();
+  assert.deepEqual(handlerNames("../src-tauri/src/main.rs"), frontend);
+});
+
+test("the native preview host answers only commands the backend has", () => {
+  const backend = new Set(handlerNames("../src-tauri/src/main.rs"));
+  const preview = handlerNames("../tools/native-preview/src/main.rs").filter((n) => !n.startsWith("preview_"));
+  for (const name of preview) assert.ok(backend.has(name), name);
 });
 
 test("no auto-join anywhere on the wire: no setter, no launch argument", () => {

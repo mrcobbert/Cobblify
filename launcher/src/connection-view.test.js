@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   CONNECTION_COPY,
   FORBIDDEN_PRE_LIVE,
-  manualRouteSubtitleFor,
 } from "./connection-view.js";
 
 test("generic manual shell copy avoids Hypixel before live", () => {
@@ -38,19 +37,4 @@ test("launch-aborted copy is pre-live safe and says nothing about the network", 
   );
   assert.equal(CONNECTION_COPY.launch_aborted_resetting.loading, true);
   assert.equal(CONNECTION_COPY.launch_aborted.loading, false);
-});
-
-test("prism-off production manual subtitle avoids Hypixel before live", () => {
-  const subtitle = manualRouteSubtitleFor("game_launch_requested");
-  assert.doesNotMatch(subtitle, FORBIDDEN_PRE_LIVE);
-  assert.equal(subtitle, "Prism is launching — use Minecraft when ready.");
-});
-
-test("the launcher-opened and unconfirmed manual subtitles avoid Hypixel before live", () => {
-  for (const action of ["launcher_opened", "launch_unconfirmed"]) {
-    const subtitle = manualRouteSubtitleFor(action);
-    assert.doesNotMatch(subtitle, FORBIDDEN_PRE_LIVE, action);
-    assert.match(subtitle, /Prism/, action);
-  }
-  assert.match(manualRouteSubtitleFor("launch_unconfirmed"), /if nothing happens/, "never an unconditional press-Launch");
 });

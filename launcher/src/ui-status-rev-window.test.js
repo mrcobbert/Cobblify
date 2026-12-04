@@ -10,7 +10,7 @@ import { bootWindow } from "./test-support/window-harness.js";
  * refresh answers first with the set-up, ready Prism (rev 2); the slow reply then lands. One boot per file.
  */
 
-const forge = (o) => ({ kind: "forge", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true, ...o });
+const forge = (o) => ({ kind: "forge", state: "ready", message: "", installed: true, set_up: true, ...o });
 const OLD = { state: "blocked", message: "Setup needed.", mod_version: "0.17.0", rev: 1, targets: [forge({ state: "absent", set_up: false })] };
 const NEW = { state: "ready", message: "", mod_version: "0.17.0", rev: 2, targets: [forge()] };
 

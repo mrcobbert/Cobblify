@@ -64,7 +64,6 @@ function fakeEl() {
 }
 
 function makeHarness({
-  manualRouteSubtitle = "Prism is launching — use Minecraft when ready.",
   homeUntilLive = false,
 } = {}) {
   const connection = createConnectionModel({ graceMs: 2000 });
@@ -108,7 +107,6 @@ function makeHarness({
         connection,
         connectionShell: shell,
         launchController,
-        manualRouteSubtitle,
         homeUntilLive,
         firstLiveSeen: true,
         applyLobbySnapshot: () => {
@@ -162,14 +160,6 @@ test("second menu after grace disconnects and clears via shell", async () => {
   assert.equal(h.applied, 0);
 });
 
-test("unavailable manual poll preserves route-specific subtitle", async () => {
-  const subtitle = "Prism is open — press Launch in Prism when ready.";
-  const h = makeHarness({ manualRouteSubtitle: subtitle });
-  h.connection.beginLaunchSession({ now: 0 });
-  await h.poll({ kind: "unavailable", reason: "stale_mtime" }, 0);
-  assert.equal(h.subEl.textContent, subtitle);
-});
-
 test("session ended drives exactly one home reset and nothing else", async () => {
   const h = makeHarness();
   await h.poll({ kind: "session_ended", reason: "game_session_changed" }, 100);
@@ -187,8 +177,8 @@ test("live snapshot applies roster while connected", async () => {
   assert.equal(h.applied, 1);
 });
 
-test("direct-launch route (null subtitle) stays on the home page", async () => {
-  const h = makeHarness({ manualRouteSubtitle: null });
+test("an unavailable poll before live stays on the home page", async () => {
+  const h = makeHarness();
   h.connection.beginLaunchSession({ now: 0 });
   await h.poll({ kind: "unavailable", reason: "stale_mtime" }, 0);
   // No manual screen, no dash: the home buttons narrate progress instead.
@@ -197,7 +187,7 @@ test("direct-launch route (null subtitle) stays on the home page", async () => {
 });
 
 test("a confirmed launch's unavailable poll holds the home view until live", async () => {
-  const h = makeHarness({ homeUntilLive: true, manualRouteSubtitle: null });
+  const h = makeHarness({ homeUntilLive: true });
   h.connection.beginLaunchSession({ now: 0 });
   assert.equal(h.connection.stateAt(0).mode, "manual");
   await h.poll({ kind: "unavailable", reason: "stale_mtime" }, 0);
@@ -206,7 +196,7 @@ test("a confirmed launch's unavailable poll holds the home view until live", asy
 });
 
 test("a confirmed launch's first non-live snapshot (Cobblify loaded, title screen) enters the game: Join Hypixel", async () => {
-  const h = makeHarness({ homeUntilLive: true, manualRouteSubtitle: null });
+  const h = makeHarness({ homeUntilLive: true });
   h.connection.beginLaunchSession({ now: 0 });
   await h.poll({ kind: "snapshot", token: 1, snapshot: menuSnap() }, 100);
   assert.equal(h.gameEntries, 1, "enterGame owns the dashboard's Join Hypixel message");
@@ -226,7 +216,7 @@ test("the title screen after leaving Hypixel (inHypixel + LOBBY, no player) is n
 });
 
 test("the live snapshot is the one dashboard entry while home-until-live", async () => {
-  const h = makeHarness({ homeUntilLive: true, manualRouteSubtitle: null });
+  const h = makeHarness({ homeUntilLive: true });
   h.connection.beginLaunchSession({ now: 0 });
   await h.poll({ kind: "snapshot", token: 1, snapshot: liveSnap({ seq: 3 }) }, 100);
   // applyLobbySnapshot owns the transition (enterDashboard); the handler
@@ -238,7 +228,7 @@ test("the live snapshot is the one dashboard entry while home-until-live", async
 test("however long the wait, no joining or waiting screen opens", async () => {
   // No auto-join: the player joins Hypixel themselves, so a long pre-live
   // wait never turns into a "still waiting for Hypixel" screen.
-  const h = makeHarness({ homeUntilLive: true, manualRouteSubtitle: null });
+  const h = makeHarness({ homeUntilLive: true });
   h.connection.beginLaunchSession({ now: 0 });
   await h.poll({ kind: "unavailable", reason: "stale_mtime" }, 10 * 60_000);
   assert.equal(h.connection.stateAt(10 * 60_000).mode, "manual");
@@ -282,7 +272,6 @@ test("first live ineligible poll enters, later eligible poll restores the roster
       },
       async acknowledgeSnapshot() {},
     },
-    manualRouteSubtitle: null,
     homeUntilLive: true,
     get firstLiveSeen() {
       return firstLiveSeen;
@@ -350,7 +339,6 @@ test("an ack that resolves after the reset committed is discarded", async () => 
       connection,
       connectionShell: shell,
       launchController,
-      manualRouteSubtitle: null,
       homeUntilLive: true,
       firstLiveSeen: false,
       applyLobbySnapshot: () => { applied += 1; },

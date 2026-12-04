@@ -5,20 +5,16 @@ import { bootWindow } from "./test-support/window-harness.js";
 
 /**
  * A first run with Prism installed, in the real window: Set up Prism starts Prism's setup at once - Cobblify makes its
- * own Ornithe instance, so there is no instance pick (an older backend's `instances` are ignored) - and the column
+ * own Ornithe instance, so there is no instance pick - and the column
  * slides to its place. Prism's own sign-in stop opens Prism. One boot per file; the tests run in order.
  */
 
-const INSTANCES = [
-  { id: "pvp", name: "PvP Pack", detail: "1.8.9", last_launch_ms: 300 },
-  { id: "hyp", name: "Hypixel 1.8.9", detail: "1.8.9", last_launch_ms: 200 },
-];
 const STATUS = {
   state: "blocked",
   message: "",
   mod_version: "0.17.0",
   targets: [
-    { kind: "forge", state: "absent", message: "Set up Prism.", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: false, instances: INSTANCES },
+    { kind: "forge", state: "absent", message: "Set up Prism.", installed: true, set_up: false },
   ],
 };
 

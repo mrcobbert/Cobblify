@@ -82,20 +82,4 @@ export function connectionCopy(mode) {
  */
 const FORBIDDEN_PRE_LIVE = /joining|connecting|connected|on Hypixel/i;
 
-/**
- * Route-specific manual subtitle after a launch dispatch (launches never join a server).
- * `launch_unconfirmed` copy is deliberately CONDITIONAL: the launch may be
- * in flight, so the user is never unconditionally told to press Play.
- * @param {'launcher_opened' | 'game_launch_requested' | 'launch_unconfirmed'} action
- */
-export function manualRouteSubtitleFor(action) {
-  if (action === "launcher_opened") {
-    return "Prism is open — press Launch in Prism when ready.";
-  }
-  if (action === "launch_unconfirmed") {
-    return "Prism is launching — if nothing happens, press Launch in Prism.";
-  }
-  return "Prism is launching — use Minecraft when ready.";
-}
-
 export { FORBIDDEN_PRE_LIVE };

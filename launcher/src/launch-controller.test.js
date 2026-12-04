@@ -52,19 +52,23 @@ test("reconciled reply updates confirmed value", async () => {
 });
 
 test("indeterminate disables launch and keeps try-again guidance", async () => {
+  let launches = 0;
   const invoke = fakeInvoke({
     ...baseHandlers,
     [CMD.setUseExternalOverlay]: () => ({ status: "indeterminate" }),
+    [CMD.launchForge]: () => {
+      launches += 1;
+      return { status: "rejected", code: "busy" };
+    },
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ forgeReady: true });
   await ctrl.setOverlay(false);
-  ctrl.projectLaunchButtons({ forgeReady: true });
   const st = ctrl.getState();
   assert.equal(st.prefUncertain, true);
   assert.match(st.prefError, /Try again/i);
-  assert.equal(st.launchButtons[0].enabled, false);
+  await ctrl.launch("forge", { onLaunchReply: () => assert.fail("no launch while uncertain"), onProgressStart() {} });
+  assert.equal(launches, 0);
 });
 
 test("repair clears uncertain save path", async () => {
@@ -149,22 +153,7 @@ test("launched records generation and active outcome", async () => {
   assert.equal(st.launchGen, 7);
   assert.equal(st.activeOutcome?.action, "game_launch_requested");
   assert.equal(progressStarts, 1);
-  const labels = st.stageLabels();
-  assert.equal(labels.forge_settled, "Prism Started");
-  assert.equal(labels.forge_downloading, "Downloading Minecraft");
-  assert.doesNotMatch(labels.forge_settled, /Hypixel/i);
-});
-
-test("no stage label mentions Hypixel before live: launches never join a server", async () => {
-  const invoke = fakeInvoke(baseHandlers);
-  const ctrl = createLaunchController(invoke);
-  ctrl.projectLaunchButtons({ forgeReady: true });
-  const labels = ctrl.getState().stageLabels();
-  for (const text of Object.values(labels)) {
-    assert.doesNotMatch(text, /Hypixel|joining|connected/i);
-  }
-  const st = ctrl.getState();
-  assert.equal(st.launchButtons[0].label, "Launch Prism");
+  assert.equal(st.launchPhase, "loading");
 });
 
 test("launch blocked while preference invalid", async () => {
@@ -178,7 +167,6 @@ test("launch blocked while preference invalid", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ forgeReady: true });
   await ctrl.launch("forge", {
     onLaunchReply: () => assert.fail("should not launch"),
     onProgressStart: () => {},
@@ -197,7 +185,6 @@ test("launch blocked while preference save is pending", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ forgeReady: true });
   const save = ctrl.setOverlay(false);
   assert.equal(ctrl.getState().prefSaving, true);
   await ctrl.launch("forge", {
@@ -226,16 +213,15 @@ test("active session blocks second launch invoke", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ forgeReady: true });
   await ctrl.launch("forge", { onLaunchReply: () => {}, onProgressStart: () => {} });
   assert.equal(launchCalls, 1);
   const st = ctrl.getState();
   assert.equal(st.activeOutcome?.action, "game_launch_requested");
-  ctrl.projectLaunchButtons({ forgeReady: true });
-  assert.equal(ctrl.getState().launchButtons[0].enabled, false);
+  await ctrl.launch("forge", { onLaunchReply: () => assert.fail("second launch"), onProgressStart: () => {} });
+  assert.equal(launchCalls, 1);
 });
 
-test("projectForCurrentPhase renders loading labels for in-flight launch", async () => {
+test("an in-flight launch is in the loading phase, owned by its kind", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
     [CMD.launchPreferences]: () => ({
@@ -251,55 +237,19 @@ test("projectForCurrentPhase renders loading labels for in-flight launch", async
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   await ctrl.launch("forge", { onLaunchReply: () => {}, onProgressStart: () => {} });
-  const buttons = ctrl.projectForCurrentPhase({ forgeReady: true });
-  assert.equal(buttons[0].label, "Launching Prism…");
-  assert.equal(buttons[0].loading, true);
+  const st = ctrl.getState();
+  assert.equal(st.launchPhase, "loading");
+  assert.equal(st.launchKind, "forge");
 });
 
 test("the manual shell copy avoids Hypixel before live", () => {
   assert.doesNotMatch(CONNECTION_COPY.manual.subtitle, /Hypixel|joining|connected/i);
 });
 
-test("launch phases show prism dispatch labels", async () => {
-  const invoke = fakeInvoke({
-    ...baseHandlers,
-    [CMD.launchPreferences]: () => ({
-      useExternalOverlay: true,
-      health: "valid",
-    }),
-  });
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ forgeReady: true }, "loading");
-  assert.equal(ctrl.getState().launchButtons[0].label, "Launching Prism…");
-  ctrl.projectLaunchButtons({ forgeReady: true }, "done");
-  assert.equal(ctrl.getState().launchButtons[0].label, "Prism Started");
-});
+// ---- the launch owns the session -------------------------------------------------------------
+// From the click to the reset the launch's kind owns the session: loading, then settled, and
+// idle again once the session ends.
 
-test("a launch never reads as heading to Hypixel, loading or settled", async () => {
-  const invoke = fakeInvoke(baseHandlers);
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  const labels = ctrl.getState().stageLabels();
-  ctrl.projectLaunchButtons({ forgeReady: true }, "loading");
-  assert.deepEqual(
-    ctrl.getState().launchButtons.map((b) => b.label),
-    ["Launching Prism…"],
-  );
-  ctrl.projectLaunchButtons({ forgeReady: true }, "done");
-  const done = ctrl.getState().launchButtons;
-  // The settled button reuses the settled stage copy verbatim, so the
-  // narration does not flicker to different wording at settle.
-  assert.equal(done[0].label, labels.forge_settled);
-  assert.equal(done[0].loading, false);
-  for (const b of done) assert.doesNotMatch(b.label, /Hypixel/);
-});
-
-// ---- the launched target owns the row --------------------------------------------------------
-// From the click to the reset, Prism's button is the launch's: it spins, then settles, and
-// comes back idle once the session ends.
-
-const PRISM_READY = { forgeReady: true };
 const launchedReply = (generation) => ({
   status: "launched",
   generation,
@@ -307,7 +257,7 @@ const launchedReply = (generation) => ({
 });
 const noHooks = { onLaunchReply() {}, onProgressStart() {} };
 
-test("launching forge projects the forge button for the whole session", async () => {
+test("a launch owns the session from the click to the reset", async () => {
   let release;
   const invoke = fakeInvoke({
     ...baseHandlers,
@@ -315,38 +265,36 @@ test("launching forge projects the forge button for the whole session", async ()
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  assert.deepEqual(
-    ctrl.projectForCurrentPhase(PRISM_READY).map((b) => b.kind),
-    ["forge"],
-  );
+  assert.equal(ctrl.getState().launchKind, null);
 
   // From the click, before the backend has even answered.
   const pending = ctrl.launch("forge", noHooks);
-  assert.equal(ctrl.getState().launchKind, "forge");
-  let buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
-  assert.equal(buttons[0].loading, true);
-  assert.equal(buttons[0].label, "Launching Prism…");
+  let st = ctrl.getState();
+  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchPhase, "loading");
+  assert.equal(st.launchBusy, true);
 
   release();
   await pending;
-  buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
-  assert.equal(buttons[0].loading, true);
+  st = ctrl.getState();
+  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchPhase, "loading");
+  assert.equal(st.launchBusy, false);
 
-  // Settled in game: still the launched target, no longer spinning.
+  // Settled in game: still the launch's, no longer loading.
   ctrl.settleLaunchPhase();
-  buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
-  assert.equal(buttons[0].loading, false);
+  st = ctrl.getState();
+  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchPhase, "done");
 
-  // The session ends: the button comes back, idle.
+  // The session ends: idle, launchable again.
   ctrl.invalidateSession();
   ctrl.resetLaunchSession();
-  assert.equal(ctrl.getState().launchKind, null);
-  buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
-  assert.ok(buttons.every((b) => !b.loading && b.enabled));
+  st = ctrl.getState();
+  assert.equal(st.launchKind, null);
+  assert.equal(st.launchPhase, "idle");
+  assert.equal(st.activeOutcome, null);
+  assert.equal(st.launchBusy, false);
 });
 
 test("a launch that never dispatches gives the row back at once", async () => {
@@ -360,9 +308,7 @@ test("a launch that never dispatches gives the row back at once", async () => {
     await ctrl.refreshPreferences();
     await ctrl.launch("forge", noHooks);
     assert.equal(ctrl.getState().launchKind, null, name);
-    const buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-    assert.deepEqual(buttons.map((b) => b.kind), ["forge"], name);
-    assert.equal(buttons[0].loading, false, name);
+    assert.equal(ctrl.getState().launchPhase, "idle", name);
   }
   // A thrown invoke is the same story.
   const invoke = fakeInvoke({
@@ -375,20 +321,7 @@ test("a launch that never dispatches gives the row back at once", async () => {
   await ctrl.refreshPreferences();
   await ctrl.launch("forge", noHooks);
   assert.equal(ctrl.getState().launchKind, null);
-  const buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
-  assert.equal(buttons[0].loading, false);
-});
-
-test("no button while Prism isn't ready, even mid-launch", async () => {
-  const invoke = fakeInvoke({ ...baseHandlers, [CMD.launchForge]: () => launchedReply(5) });
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  await ctrl.launch("forge", noHooks);
-  assert.deepEqual(ctrl.projectForCurrentPhase({ forgeReady: false }), []);
-  const buttons = ctrl.projectForCurrentPhase(PRISM_READY);
-  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
-  assert.equal(buttons[0].loading, true);
+  assert.equal(ctrl.getState().launchPhase, "idle");
 });
 
 test("settleLaunchPhase reaches done for a direct launch", async () => {
@@ -409,8 +342,6 @@ test("settleLaunchPhase reaches done for a direct launch", async () => {
   assert.equal(ctrl.getState().launchPhase, "loading");
   ctrl.settleLaunchPhase();
   assert.equal(ctrl.getState().launchPhase, "done");
-  const buttons = ctrl.projectForCurrentPhase({ forgeReady: true });
-  assert.equal(buttons[0].label, "Prism Started");
 });
 
 test("busy launch rejection returns typed reply without active outcome", async () => {
@@ -596,31 +527,6 @@ test("stale_preference resynchronizes the overlay choice", async () => {
   await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.confirmedOverlay, false);
-});
-
-test("launch_unconfirmed starts progress and keeps loading phase", async () => {
-  let progressStarted = 0;
-  const invoke = fakeInvoke({
-    ...twoKeyHandlers,
-    [CMD.launchForge]: () => ({
-      status: "launched",
-      generation: 4,
-      outcome: {
-        useExternalOverlay: true,
-        action: "launch_unconfirmed",
-      },
-    }),
-  });
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  await ctrl.launch("forge", {
-    onLaunchReply() {},
-    onProgressStart() {
-      progressStarted += 1;
-    },
-  });
-  assert.equal(progressStarted, 1, "unconfirmed installs progress watching");
-  assert.equal(ctrl.getState().launchPhase, "loading");
 });
 
 test("invalidateSession orphans stale callbacks and reset restores idle home", async () => {

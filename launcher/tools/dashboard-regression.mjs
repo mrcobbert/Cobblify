@@ -45,7 +45,7 @@ try {
       const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, reducedMotion: "reduce" });
       const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
-      const url = `${base}/?state=bothReady&update=currentDev&font=${font}`;
+      const url = `${base}/?state=forgeReady&update=currentDev&font=${font}`;
       await page.goto(url);
       await page.waitForFunction((font) => document.documentElement.dataset.font === font, font);
       await page.locator(".hdr .wordmark").waitFor();

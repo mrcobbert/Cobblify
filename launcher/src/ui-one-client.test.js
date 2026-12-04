@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { JSDOM, VirtualConsole } from "jsdom";
 
 import { CHECKS, homeModel, sheetModel, stuckAfter } from "./ui/model.js";
-import { CONNECTION_COPY, manualRouteSubtitleFor } from "./connection-view.js";
+import { CONNECTION_COPY } from "./connection-view.js";
 
 /**
  * One client (acceptance A7): Cobblify runs in Prism only. Every home, setup, settings and error state the window
@@ -37,9 +37,9 @@ function onlyPrismNamed(text, label) {
   for (const [, name] of text.matchAll(/\b(\w+) (?:Launcher|Client)\b/g)) assert.equal(name, "Prism", label);
 }
 
-const prism = (o = {}) => ({ kind: "forge", state: "absent", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: false, ...o });
+const prism = (o = {}) => ({ kind: "forge", state: "absent", message: "", installed: true, set_up: false, ...o });
 /** A target of a kind the window does not know: whatever it says, the window ignores it. */
-const other = (o = {}) => ({ kind: "other", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true, ...o });
+const other = (o = {}) => ({ kind: "other", state: "ready", message: "", installed: true, set_up: true, ...o });
 const ready = prism({ state: "ready", set_up: true, message: "Prism 1.8.9" });
 
 const STATUSES = {
@@ -47,7 +47,6 @@ const STATUSES = {
   bundleError: { state: "error", message: "Setup files are missing.", targets: [] },
   prismMissing: { state: "blocked", message: "", targets: [prism({ issue: "missing_launcher", installed: false })] },
   prismInstalled: { state: "blocked", message: "", targets: [prism()] },
-  noPrismBuild: { state: "blocked", message: "", targets: [prism({ issue: "missing_bundled_forge_jar" })] },
   jarError: { state: "error", message: "Setup failed.", targets: [prism({ state: "error", issue: "setup_error" })] },
   newSetup: { state: "blocked", message: "", targets: [prism({ issue: "prism_new_setup", set_up: true })] },
   refreshFailed: { state: "error", message: "Setup failed.", targets: [prism({ state: "error", issue: "setup_error", set_up: true })] },
@@ -155,10 +154,7 @@ test("the setup checks read out name only Prism and its instance", () => {
 });
 
 test("the connection screens' copy names only Prism", () => {
-  const copy = [
-    ...Object.values(CONNECTION_COPY).flatMap((c) => [c.title, c.subtitle]),
-    ...["launcher_opened", "launch_unconfirmed", "game_launch_requested", undefined].map((a) => manualRouteSubtitleFor(a)),
-  ];
+  const copy = Object.values(CONNECTION_COPY).flatMap((c) => [c.title, c.subtitle]);
   const words = new Set([
     "Already", "Cancelled", "Changed", "Close", "Cobblify", "Connected", "Ended", "Game", "Hypixel", "Join", "Launch",
     "Minecraft", "Prism", "Quit", "Ready", "Returning", "Running", "Session",

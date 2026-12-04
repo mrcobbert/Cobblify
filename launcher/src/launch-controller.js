@@ -10,25 +10,7 @@ import { classifyLive } from "./lobby-validator.js";
 
 /**
  * Launches never join a server (0.18): Prism starts with `--launch <id>` only, and the player
- * joins Hypixel themselves. No label here mentions Hypixel before the game is live.
- */
-const STAGE_LABELS = {
-  forge_fired: "Preparing Prism...",
-  forge_downloading: "Downloading Minecraft",
-  forge_attached: "Minecraft started",
-  forge_discovered: "Mods found",
-  forge_mixing: "Loading Cobblify",
-  forge_settled: "Prism Started",
-};
-
-const PRISM_LABELS = {
-  idle: "Launch Prism",
-  loading: "Launching Prism…",
-  done: "Prism Started",
-};
-
-/**
- * @typedef {{ kind: 'forge', label: string, loading: boolean, enabled: boolean }} LaunchButtonView
+ * joins Hypixel themselves. The launch key's copy lives in ui/model.js (`launchHero`).
  */
 
 /**
@@ -59,8 +41,6 @@ export function createLaunchController(invoke, { onChange } = {}) {
    * from the click until the session resets to idle.
    */
   let launchKind = null;
-  /** @type {LaunchButtonView[]} */
-  let launchButtons = [];
 
   function notify() {
     onChange?.();
@@ -156,29 +136,6 @@ export function createLaunchController(invoke, { onChange } = {}) {
     return setPreference("overlay", enabled, opts);
   }
 
-  function forgeLabel(phase) {
-    if (phase === "loading") return PRISM_LABELS.loading;
-    if (phase === "done") return PRISM_LABELS.done;
-    return PRISM_LABELS.idle;
-  }
-
-  /**
-   * @param {{ forgeReady: boolean }} ready
-   */
-  function projectLaunchButtons(ready, phase = "idle") {
-    const active = activeOutcome != null;
-    const buttons = [];
-    if (ready.forgeReady) {
-      buttons.push({
-        kind: "forge",
-        label: forgeLabel(phase),
-        loading: phase === "loading",
-        enabled: !launchBusy && !prefSaving && !prefUncertain && !active,
-      });
-    }
-    launchButtons = buttons;
-  }
-
   /**
    * @param {'forge'} kind
    * @param {{ onLaunchReply: (reply: any) => void, onProgressStart: () => void }} hooks
@@ -204,14 +161,9 @@ export function createLaunchController(invoke, { onChange } = {}) {
         activeOutcome = reply.outcome;
         launchGen = reply.generation;
         pollGen = reply.generation;
-        launchPhase = reply.outcome.action === "launcher_opened" ? "done" : "loading";
+        launchPhase = "loading";
         hooks.onLaunchReply(reply);
-        if (
-          reply.outcome.action === "game_launch_requested" ||
-          reply.outcome.action === "launch_unconfirmed"
-        ) {
-          hooks.onProgressStart();
-        }
+        if (reply.outcome.action === "game_launch_requested") hooks.onProgressStart();
       } else if (reply.status === "preexisting_game") {
         launchPhase = "idle";
         launchKind = null;
@@ -265,14 +217,6 @@ export function createLaunchController(invoke, { onChange } = {}) {
     return acknowledgeLobbySnapshot(invoke, token, generation, snapshot);
   }
 
-  /**
-   * @param {{ forgeReady: boolean }} ready
-   */
-  function projectForCurrentPhase(ready) {
-    projectLaunchButtons(ready, launchPhase);
-    return launchButtons;
-  }
-
   return {
     refreshPreferences,
     setOverlay,
@@ -293,17 +237,13 @@ export function createLaunchController(invoke, { onChange } = {}) {
         prefSaving,
         launchBusy,
         activeOutcome,
-        launchButtons,
         launchGen,
         pollGen,
         launchPhase,
         launchKind,
-        stageLabels: () => STAGE_LABELS,
         classifyLive,
       };
     },
-    projectLaunchButtons,
-    projectForCurrentPhase,
     settleLaunchPhase() {
       launchPhase = "done";
       notify();

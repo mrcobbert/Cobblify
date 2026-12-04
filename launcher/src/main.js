@@ -29,8 +29,6 @@ import {
 } from "./tauri-contract.js";
 import { LOBBY_POLL_MS } from "./poll-config.js";
 import { installWindowChrome } from "./window-chrome.js";
-import { manualRouteSubtitleFor } from "./connection-view.js";
-import { launchViewRoute } from "./launch-view-route.js";
 import { createApp } from "./ui/app.js";
 import { CL } from "./ui/art.js";
 import { NEW_PLAYER_THEME, themeFor } from "./ui/accent.js";
@@ -52,7 +50,7 @@ const connAnnounce = el("conn-announce");
  *   ?ctx=lobby|unsupported|disconnected  lobby dashboard / disconnected
  *   ?outcome=not_loaded|not_started  how a preview launch ends (launch_progress' outcome)
  *   ?first=1  a preview launch is a new instance's first (Downloading Minecraft)
- *   ?ctx=preexisting_game|session_ended|session_changed|launch_aborted (+ _resetting)|join|manual
+ *   ?ctx=preexisting_game|session_ended|session_changed|launch_aborted (+ _resetting)|join
  *   ?ctx=queueSolo|queueDoubles|queueThrees|queueFours
  *   ?ctx=gameSolo|gameDoubles|gameThrees|gameFours|game4v4
  *   ?open=updated|fresh&version=…&previous=…  what open_info answers
@@ -78,7 +76,10 @@ function previewStatus(which) {
     targets: s.targets.map((t) => {
       const done = previewDone.has(t.kind);
       const out = { ...t, installed: t.issue !== "missing_launcher" || previewInstalled.has(t.kind), set_up: t.state === "ready" || t.set_up === true || done };
-      if (done && t.state !== "ready") Object.assign(out, { state: "ready", issue: null, action: "none", candidates: [] });
+      if (done && t.state !== "ready") {
+        out.state = "ready";
+        delete out.issue;
+      }
       return out;
     }),
   };
@@ -687,12 +688,11 @@ let lobbyTimer = null;
 let lobbyPollInFlight = false;
 let lastKey = null;
 let firstLiveSeen = false;
-/** Route-specific manual subtitle preserved across unavailable polls. */
-let manualRouteSubtitle = null;
 /**
  * Hold the home view (button narration) until Cobblify reports in from
- * this launch's game (enterGame). Set for every confirmed game dispatch; see
- * launch-view-route.js for the decision table.
+ * this launch's game (enterGame). Set for every confirmed game dispatch: a
+ * launch never leaves home on its own, whatever the overlay (the overlay only
+ * decides whether the app quits itself afterwards, overlay-exit.js).
  */
 let homeUntilLive = false;
 /** Cobblify reported in from this launch's game (`loaded`): the window is the dashboard. */
@@ -845,7 +845,6 @@ const sessionReset = createSessionReset({
     connAnnounce.textContent = "";
     clearBoard();
     firstLiveSeen = false;
-    manualRouteSubtitle = null;
     homeUntilLive = false;
     gameUp = false;
     noDashboard = false;
@@ -947,29 +946,13 @@ const launchHooks = {
     const exitRoute = overlayExit.routeFor(reply.outcome);
     noDashboard = exitRoute === "no_dashboard";
     gameUp = false;
-    if (exitRoute === "quit_now") {
-      // Never-fired open-only with overlay off: the backend brought the
-      // launcher forward - exit immediately after the reply. (A failed
-      // re-present arrives as launch_unconfirmed instead.)
-      overlayExit.quitNow();
-      return;
-    }
-    const view = launchViewRoute(reply.outcome);
-    homeUntilLive = view.stayHome;
-    // A null subtitle tells the poll handler no manual screen exists.
-    manualRouteSubtitle = view.subtitleKind
-      ? manualRouteSubtitleFor(view.subtitleKind)
-      : null;
-    // Every surviving route polls the lobby. The overlay-off confirmed route
-    // polls HEADLESSLY (the marker suppresses its shell) purely so a
-    // session_ended poll can still reset the app to a launchable home; it
-    // quits once Cobblify is known to have loaded (overlay-exit.js).
+    // The launch key narrates progress on home until Cobblify reports in.
+    homeUntilLive = true;
+    // Every launch polls the lobby. Overlay off polls HEADLESSLY (the marker
+    // suppresses its shell) purely so a session_ended poll can still reset the
+    // app to a launchable home; it quits once Cobblify is known to have loaded
+    // (overlay-exit.js).
     startLobbyPolling();
-    if (!view.stayHome) {
-      // Open-only / unconfirmed: the manual screen IS the guidance.
-      connectionShell.show(view.shellMode, { subtitle: manualRouteSubtitle });
-      stage.dataset.view = "dash";
-    }
     refreshUi();
   },
   onProgressStart() {
@@ -1047,8 +1030,6 @@ function enterGame() {
   // Proof Cobblify loaded (an acknowledged snapshot can beat the progress poll's `loaded`): the overlay-off quit,
   // before the progress poll that would also send it stops.
   overlayExit.onConfirmationSignal("loaded");
-  // Any later unavailable poll must not bring back the pre-game manual screen.
-  manualRouteSubtitle = null;
   stopProgressPolling();
   suppressRefresh = false;
   connectionShell.show("join");
@@ -1085,7 +1066,6 @@ async function handleLobbyPoll(poll) {
     connection,
     connectionShell,
     launchController,
-    manualRouteSubtitle,
     firstLiveSeen,
     applyLobbySnapshot,
     resetToHome: (reason) => resetFromLobby(reason),
@@ -1209,9 +1189,6 @@ function afterStatus(status) {
   } else if (ctx === "join") {
     stage.dataset.view = "dash";
     connectionShell.show("join");
-  } else if (ctx === "manual") {
-    stage.dataset.view = "dash";
-    connectionShell.show("manual", { subtitle: manualRouteSubtitleFor("launcher_opened") });
   } else if (PREVIEW_LOBBY[ctx]) {
     stage.dataset.view = "dash";
     applyLobbySnapshot(PREVIEW_LOBBY[ctx]);

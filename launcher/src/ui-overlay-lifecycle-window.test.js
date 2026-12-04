@@ -6,7 +6,7 @@ const READY = {
   state: "ready",
   mod_version: "0.18.1",
   targets: [
-    { kind: "forge", state: "ready", label: "Prism" },
+    { kind: "forge", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true },
   ],
 };
 const app = await bootWindow({ replies: {
