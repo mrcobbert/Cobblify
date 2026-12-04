@@ -393,6 +393,10 @@ gradle-app.setting
 
 # End of https://www.toptal.com/developers/gitignore/api/java,gradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
 
+### Minecraft dev runs (ornithe/run from the dev client, ornithe/logs from tests) ###
+run/
+ornithe/logs/
+
 ### Python (stats backend tooling) ###
 .venv/
 **/__pycache__/
