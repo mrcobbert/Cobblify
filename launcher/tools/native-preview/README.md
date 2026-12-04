@@ -145,12 +145,6 @@ with real WebGL, exercising repeated opens, a hidden startup window, layout
 refreshes, blocked/error recovery and Reduce Motion. It does not invoke games
 or the real updater. Native animation still requires the manual GUI check above.
 
-`node launcher/tools/menu-toggle-regression.mjs` checks repeated pointer clicks
-on the Launch arrow and setup chooser, a controlled button-focus-loss sequence,
-touch taps, keyboard opening/Escape and outside-click dismissal. It works with
-either loopback dev server or bundled preview and uses the same Playwright
-environment overrides.
-
 `node launcher/tools/dashboard-regression.mjs` checks home/dashboard title and
 Preview badge parity, stable/preview channel toggles, minimum-window rosters and
 scroll reachability, message centering, and repeated native-inset changes across
