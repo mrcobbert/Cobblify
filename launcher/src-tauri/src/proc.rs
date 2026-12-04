@@ -1,8 +1,8 @@
 //! Process inspection - the privacy boundary.
 //!
-//! This is the ONLY file in the crate allowed to `use sysinfo`. Lunar's game JVM carries a
-//! live Minecraft `--accessToken` in its argv, so the launcher must never hold a process
-//! command line. The snapshot below requests the executable path and nothing else; Phase 0
+//! This is the ONLY file in the crate allowed to `use sysinfo`. The game JVM carries a live
+//! Minecraft `--accessToken` in its argv, so the launcher must never hold a process command
+//! line. The snapshot below requests the executable path and nothing else; Phase 0
 //! proved empirically that this leaves `Process::cmd()` empty (see the canary test below).
 //!
 //! `System::new_all()`, `System::refresh_all()` and `ProcessRefreshKind::everything()` all
@@ -11,30 +11,19 @@
 //! Path identity is per-platform: macOS keeps exact comparison; Windows compares
 //! component-wise and case-insensitively, because NTFS treats `C:\Users\JANE` and
 //! `C:\Users\Jane` as the same path and a case-sensitive match would silently break
-//! both Lunar detection and the dashboard's game gate.
+//! both Prism detection and the setup's game gate.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-/// Verified 2026-08-04: `pgrep -f` on the `/Applications` path returned one PID. Loose
-/// substring matching hits 4+ Electron helper processes (GPU, renderer, network,
-/// crashpad), so the comparison below is exact equality - against the main executable of
-/// every bundle location `lunar_detect` knows (`/Applications` and `~/Applications`), so a
-/// Lunar installed in the user's own Applications folder is not mistaken for "not
-/// running" (which would let the `launcher.json` write be clobbered on its exit).
-#[cfg(target_os = "macos")]
-fn lunar_exes() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    crate::lunar_detect::launcher_exes(home.as_deref())
-}
-
 /// The default process snapshot shape: executable path only. The scan path
 /// additionally refreshes the owning user (`scan_snapshot`) - and nothing
 /// else, ever: argv carries the game's live access token (see the module
 /// header, `exe_only_snapshot_leaves_argv_empty`, and
 /// `scan_snapshot_leaves_argv_empty`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn exe_snapshot() -> System {
     let mut system = System::new();
     system.refresh_processes_specifics(
@@ -45,66 +34,10 @@ fn exe_snapshot() -> System {
     system
 }
 
-/// Every pid whose executable path satisfies `matches`, from one snapshot.
-fn pids_where(matches: impl Fn(&Path) -> bool) -> Vec<u32> {
-    exe_snapshot()
-        .processes()
-        .iter()
-        .filter(|(_, process)| process.exe().is_some_and(&matches))
-        .map(|(pid, _)| pid.as_u32())
-        .collect()
-}
-
-/// True when ANOTHER process is running the same executable as this one.
-///
-/// Used only by `--uninstall-lunar-integration` (R3). The NSIS template runs
-/// its own "app is still running" check AFTER the pre-uninstall hook, so at
-/// hook time a launcher can still be live - and a live launcher re-registers
-/// the Weave agent on its next setup pass, between our write and the
-/// uninstaller deleting the jar it points at.
-///
-/// Compared by executable FILE NAME, case-insensitively: the uninstaller
-/// launches the copy in `$INSTDIR` while the user's running copy may have
-/// been started from anywhere, and NTFS preserves case without honouring it.
-/// Fail-closed - with no readable path for our own executable there is
-/// nothing to compare, and the honest answer for a destructive operation is
-/// "assume one is running".
-pub fn another_launcher_running() -> bool {
-    let Ok(own_exe) = std::env::current_exe() else {
-        return true;
-    };
-    let Some(own_name) = own_exe.file_name() else {
-        return true;
-    };
-    let own_pid = std::process::id();
-    exe_snapshot().processes().iter().any(|(pid, process)| {
-        pid.as_u32() != own_pid
-            && process
-                .exe()
-                .and_then(Path::file_name)
-                .is_some_and(|name| caseless_component_eq(name, own_name))
-    })
-}
-
-/// True when the Lunar Client Electron app is running. Lunar rewrites
-/// `launcher.json` on exit, so setup must not touch that file while it is up.
+/// The first running process whose executable is EXACTLY one of `exes` (exact equality:
+/// loose substring matching would also hit an app's helper processes).
 #[cfg(target_os = "macos")]
-pub fn is_lunar_running() -> bool {
-    lunar_launcher_pid().is_some()
-}
-
-/// The launcher's PID when it is running, by the same exact executable-path
-/// match. Consumed by setup's polite quit, which re-verifies the pid's
-/// bundle identity before acting on it. The game JVM can never be returned
-/// here: it runs from `~/.lunarclient/jre/<...>/bin/java`.
-#[cfg(target_os = "macos")]
-pub fn lunar_launcher_pid() -> Option<u32> {
-    lunar_launcher_pid_among(&lunar_exes())
-}
-
-/// The first running process whose executable is EXACTLY one of `exes`.
-#[cfg(target_os = "macos")]
-fn lunar_launcher_pid_among(exes: &[PathBuf]) -> Option<u32> {
+fn pid_with_exe_among(exes: &[PathBuf]) -> Option<u32> {
     exe_snapshot()
         .processes()
         .iter()
@@ -112,24 +45,8 @@ fn lunar_launcher_pid_among(exes: &[PathBuf]) -> Option<u32> {
         .map(|(pid, _)| pid.as_u32())
 }
 
-/// Whether Lunar's launcher is running, or `Err` when that cannot be
-/// determined. The distinction is load-bearing: `lunar_config::register`
-/// refuses to touch `launcher.json` on `Err`, because an undeterminable state
-/// collapsed into "not running" would let the writer race Lunar's own
-/// exit-time rewrite of that file. `Ok(false)` is reserved for a completed
-/// lookup that found no matching process.
-#[cfg(target_os = "macos")]
-pub fn lunar_running_checked() -> Result<bool, String> {
-    Ok(is_lunar_running())
-}
-
-#[cfg(windows)]
-pub fn lunar_running_checked() -> Result<bool, String> {
-    Ok(!lunar_launcher_pids()?.is_empty())
-}
-
-/// Whether Prism Launcher's own app is running (its bundle's main executable, by the same exact
-/// path match as Lunar's), or `Err` when that cannot be told. The launch watch waits as long
+/// Whether Prism Launcher's own app is running (its bundle's main executable, by an exact
+/// path match), or `Err` when that cannot be told. The launch watch waits as long
 /// as it runs and no game has appeared (TEST-NOTES 2).
 #[cfg(target_os = "macos")]
 pub fn prism_running_checked() -> Result<bool, String> {
@@ -139,7 +56,7 @@ pub fn prism_running_checked() -> Result<bool, String> {
         apps.extend(crate::prism::find_app(&home));
     }
     let exes: Vec<PathBuf> = apps.iter().map(|a| a.join(crate::prism::BUNDLE_EXE)).collect();
-    Ok(lunar_launcher_pid_among(&exes).is_some())
+    Ok(pid_with_exe_among(&exes).is_some())
 }
 
 /// Windows: any process of THIS account whose executable is named `prismlauncher.exe`
@@ -188,78 +105,6 @@ pub fn prism_running_checked() -> Result<bool, String> {
     Err("Cannot tell whether Prism is running.".to_string())
 }
 
-/// Every Lunar launcher pid: the Electron main process AND its helpers, which
-/// on Windows all run from the SAME executable path (unlike macOS, where the
-/// helpers have their own binaries).
-///
-/// `Err` means "cannot determine", never "not running": `lunar_config::register`
-/// refuses to touch `launcher.json` on `Err`, because an undeterminable state
-/// collapsed into "not running" would let the writer race Lunar's own exit-time
-/// rewrite of that file.
-#[cfg(windows)]
-pub fn lunar_launcher_pids() -> Result<Vec<u32>, String> {
-    let root = lunar_programs_root(std::env::var_os("LOCALAPPDATA").as_deref())
-        .map_err(|e| format!("Cannot tell whether Lunar is running: {e}"))?;
-    Ok(pids_where(|exe| is_lunar_launcher_exe(exe, &root)))
-}
-
-/// `%LOCALAPPDATA%\Programs`, rejecting every UNUSABLE value rather than only
-/// an absent one: an empty or relative base would join into a path that can
-/// never match a real process, the scan would complete as `false`, and the
-/// config writer would fail open. Pure and injectable so the refusal matrix is
-/// unit-testable on any platform.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn lunar_programs_root(local_app_data: Option<&OsStr>) -> Result<PathBuf, String> {
-    let base = local_app_data.ok_or("LOCALAPPDATA is not set.")?;
-    if base.is_empty() {
-        return Err("LOCALAPPDATA is empty.".to_string());
-    }
-    let base = Path::new(base);
-    if !base.is_absolute() {
-        return Err(format!(
-            "LOCALAPPDATA is not an absolute path: {}",
-            base.display()
-        ));
-    }
-    Ok(base.join("Programs"))
-}
-
-/// Lunar's install DIRECTORY is not stable, so identity is
-/// "`Lunar Client.exe` somewhere under `%LOCALAPPDATA%\Programs`" rather than
-/// one hard-coded path. Measured 2026-08-14 on a live Windows 11 machine:
-/// Lunar 3.7.15-ow installs to `...\Programs\Lunar Client\Lunar Client.exe`,
-/// while this code previously required `...\Programs\lunarclient\...` - a
-/// folder that did not exist, so the scan always completed as "not running"
-/// and the `launcher.json` guard never fired.
-///
-/// The file name is still exact (caseless): `Uninstall Lunar Client.exe` and
-/// `resources\elevate.exe` sit in that same folder and must never match.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn is_lunar_launcher_exe(exe: &Path, programs_root: &Path) -> bool {
-    caseless_has_prefix(exe, programs_root)
-        && exe
-            .file_name()
-            .is_some_and(|name| caseless_component_eq(name, OsStr::new("Lunar Client.exe")))
-}
-
-/// True when Lunar's GAME JVM is running: any process whose executable lives
-/// under `~/.lunarclient/jre/` and whose final components are the game java
-/// binary (`bin/java` on macOS, `bin\javaw.exe` or `bin\java.exe` on Windows;
-/// component-wise, so `notjava` can never match). Identity comes from the
-/// executable path alone - the game argv carries the live access token and is
-/// never requested, per this file's privacy contract. Consumed by
-/// `lobby_state`: once the game quits, the mod stops writing `lobby.json`, so
-/// the last roster on disk describes a world that no longer exists and must
-/// not be rendered.
-pub fn game_jvm_running(home: &Path) -> bool {
-    !game_jvm_pids(home).is_empty()
-}
-
-/// The game JVM's pids, by the identity `game_jvm_running` describes.
-pub fn game_jvm_pids(home: &Path) -> Vec<u32> {
-    game_jvm_scan(home).pids
-}
-
 /// A game-JVM enumeration that also answers for its own completeness.
 pub struct GameJvmScan {
     pub pids: Vec<u32>,
@@ -282,32 +127,10 @@ pub struct GameJvmScan {
     pub complete: bool,
 }
 
-pub fn game_jvm_scan(home: &Path) -> GameJvmScan {
-    // Raw list FIRST: a pid that exits between the two enumerations probes
-    // dead and is excused; one spawned between them appears only in the
-    // snapshot and costs nothing.
-    let raw = raw_pid_list();
-    let jre_root = home.join(".lunarclient/jre");
-    let system = scan_snapshot();
-    let pids = system
-        .processes()
-        .iter()
-        .filter(|(_, process)| {
-            process
-                .exe()
-                .is_some_and(|exe| path_has_prefix(exe, &jre_root) && is_game_java_tail(exe))
-        })
-        .map(|(pid, _)| pid.as_u32())
-        .collect();
-    GameJvmScan {
-        complete: scan_is_complete(&system, raw),
-        pids,
-    }
-}
-
-/// Snapshot for `game_jvm_scan`: executable path plus owning user, nothing
-/// else. Argv stays off-limits exactly as in `exe_snapshot` (the canary
-/// test covers this refresh shape too).
+/// Snapshot for the running-Prism check (Windows): executable path plus owning user,
+/// nothing else. Argv stays off-limits exactly as in `exe_snapshot` (the canary test covers
+/// this refresh shape too).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn scan_snapshot() -> System {
     let mut system = System::new();
     system.refresh_processes_specifics(
@@ -394,7 +217,7 @@ fn cwd_snapshot() -> System {
 /// An own-user process whose executable path cannot be read only makes a scan
 /// uncertain if it could be a game JVM. macOS cannot read the path of a process
 /// whose binary was replaced after it started (an app that updated itself while
-/// running - a browser, Discord, Lunar's own launcher), and such a process would
+/// running - a browser, Discord, a game launcher), and such a process would
 /// otherwise keep every scan "incomplete" for as long as it lives, leaving
 /// setup's game gate waiting forever. The kernel's short process name (p_comm,
 /// not argv) of a JVM is `java`; anything else cannot be the game. An empty or
@@ -421,7 +244,7 @@ fn scan_is_complete(system: &System, raw: Option<Vec<u32>>) -> bool {
             continue;
         }
         // PID 4 is Windows' kernel System process. It has neither a normal
-        // user token nor an executable path, and it cannot be a Lunar JVM.
+        // user token nor an executable path, and it cannot be a game JVM.
         // Treating that expected shape as an unreadable same-user process
         // makes every otherwise-complete Windows scan permanently uncertain.
         #[cfg(windows)]
@@ -736,84 +559,11 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn lunar_detection_does_not_panic() {
-        // Whatever the answer is on this machine, the call must be side-effect free.
-        let _ = is_lunar_running();
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn pid_lookup_agrees_with_the_boolean() {
-        assert_eq!(is_lunar_running(), lunar_launcher_pid().is_some());
-    }
-
     #[test]
     fn running_check_is_side_effect_free() {
-        // On macOS this wraps the exact-path scan; on a Windows CI runner
-        // LOCALAPPDATA is set, so the real caseless scan runs. Either way the
-        // call must complete without panicking or mutating anything.
-        let _ = lunar_running_checked();
-    }
-
-    #[test]
-    fn game_jvm_detection_is_side_effect_free_and_false_off_lunar_jres() {
-        // A home dir that owns no ~/.lunarclient/jre can never host the game
-        // JVM, whatever else runs on this machine.
-        let empty = std::env::temp_dir().join("cobblify-no-such-home");
-        assert!(!game_jvm_running(&empty));
-    }
-
-    #[test]
-    fn lunar_root_rejects_every_unusable_localappdata() {
-        // None, empty, and relative are all "cannot determine", never a
-        // completed lookup - the fail-open the config writer must never see.
-        assert!(lunar_programs_root(None).is_err());
-        assert!(lunar_programs_root(Some(OsStr::new(""))).is_err());
-        assert!(lunar_programs_root(Some(OsStr::new("AppData/Local"))).is_err());
-    }
-
-    #[test]
-    fn lunar_root_joins_an_absolute_base() {
-        #[cfg(windows)]
-        let base = "C:\\Users\\Jane\\AppData\\Local";
-        #[cfg(not(windows))]
-        let base = "/Users/jane/AppData/Local";
-        let root = lunar_programs_root(Some(OsStr::new(base))).unwrap();
-        assert!(root.ends_with("Programs"), "{}", root.display());
-    }
-
-    /// Lunar's install folder name is not stable, so identity is the exe NAME
-    /// under `%LOCALAPPDATA%\Programs`. Both observed layouts must match, and
-    /// the neighbours that share that folder must not.
-    #[cfg(windows)]
-    #[test]
-    fn lunar_launcher_exe_matches_every_observed_install_layout() {
-        let root = Path::new("C:\\Users\\Jane\\AppData\\Local\\Programs");
-        // Measured on a live machine, Lunar 3.7.15-ow:
-        assert!(is_lunar_launcher_exe(
-            Path::new("C:\\Users\\JANE\\AppData\\Local\\Programs\\Lunar Client\\Lunar Client.exe"),
-            root
-        ));
-        // The older lowercase folder name this code used to hard-code:
-        assert!(is_lunar_launcher_exe(
-            Path::new("C:\\Users\\Jane\\AppData\\Local\\Programs\\lunarclient\\Lunar Client.exe"),
-            root
-        ));
-        // Neighbours in that same folder, and anything outside Programs:
-        assert!(!is_lunar_launcher_exe(
-            Path::new("C:\\Users\\Jane\\AppData\\Local\\Programs\\Lunar Client\\Uninstall Lunar Client.exe"),
-            root
-        ));
-        assert!(!is_lunar_launcher_exe(
-            Path::new("C:\\Users\\Jane\\AppData\\Local\\Programs\\Lunar Client\\resources\\elevate.exe"),
-            root
-        ));
-        assert!(!is_lunar_launcher_exe(
-            Path::new("C:\\Games\\Lunar Client\\Lunar Client.exe"),
-            root
-        ));
+        // Whatever the answer is on this machine, the call must complete without panicking
+        // or mutating anything.
+        let _ = prism_running_checked();
     }
 
     /// Windows' Prism running check matches the exe name only, caseless, in any folder.
@@ -835,19 +585,19 @@ mod tests {
     #[test]
     fn caseless_predicates_ignore_component_case_only() {
         assert!(caseless_component_eq(
-            OsStr::new("Lunar Client.EXE"),
-            OsStr::new("lunar client.exe")
+            OsStr::new("Prism Launcher.EXE"),
+            OsStr::new("prism launcher.exe")
         ));
         assert!(!caseless_component_eq(
-            OsStr::new("Lunar Clients.exe"),
-            OsStr::new("lunar client.exe")
+            OsStr::new("Prism Launchers.exe"),
+            OsStr::new("prism launcher.exe")
         ));
         assert!(caseless_has_prefix(
-            Path::new("Users/JANE/.lunarclient/jre/x"),
-            Path::new("users/jane/.lunarclient/jre")
+            Path::new("Users/JANE/AppData/Roaming/PrismLauncher/instances/x"),
+            Path::new("users/jane/appdata/roaming/prismlauncher/instances")
         ));
         assert!(!caseless_has_prefix(
-            Path::new("users/janet/.lunarclient/jre/x"),
+            Path::new("users/janet/AppData/x"),
             Path::new("users/jane")
         ));
         assert!(caseless_ends_with(
@@ -866,18 +616,14 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_identity_is_case_insensitive_for_absolute_paths() {
-        let exe = Path::new("C:\\Users\\JANE\\.lunarclient\\jre\\abc\\bin\\javaw.exe");
+        let exe = Path::new("C:\\Users\\JANE\\AppData\\Roaming\\PrismLauncher\\java\\abc\\bin\\javaw.exe");
         assert!(path_has_prefix(
             exe,
-            Path::new("c:\\users\\Jane\\.lunarclient\\jre")
+            Path::new("c:\\users\\Jane\\appdata\\roaming\\prismlauncher\\java")
         ));
         assert!(is_game_java_tail(exe));
         assert!(is_game_java_tail(Path::new("C:\\x\\bin\\JAVA.EXE")));
         assert!(!is_game_java_tail(Path::new("C:\\x\\bin\\notjava.exe")));
-        assert!(is_lunar_launcher_exe(
-            Path::new("C:\\Users\\JANE\\AppData\\Local\\Programs\\lunarclient\\Lunar Client.exe"),
-            &lunar_programs_root(Some(OsStr::new("c:\\users\\jane\\appdata\\local"))).unwrap()
-        ));
     }
 
     #[cfg(windows)]
@@ -888,11 +634,11 @@ mod tests {
     }
 
     /// A real host can legitimately be uncertain (protected Windows processes, for example).
-    /// It must still never invent a game under this nonexistent home.
+    /// It must still never invent a game in this nonexistent folder.
     #[test]
     fn a_real_scan_does_not_invent_game_candidates() {
-        let scan = game_jvm_scan(Path::new("/nonexistent-home-for-this-test"));
-        assert!(scan.pids.is_empty(), "no game JVM under a nonexistent home");
+        let scan = java_in_dir_scan(Path::new("/nonexistent-instance-for-this-test"));
+        assert!(scan.pids.is_empty(), "no game JVM in a nonexistent folder");
     }
 
     /// Completeness is proved against a controlled snapshot, independent of other apps on the host.
@@ -980,53 +726,18 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_launcher_pid_matches_only_the_listed_bundle_exes() {
-        assert_eq!(lunar_launcher_pid_among(&[]), None);
+        assert_eq!(pid_with_exe_among(&[]), None);
         let own = std::env::current_exe().unwrap();
         let own = std::fs::canonicalize(&own).unwrap_or(own);
         assert_eq!(
-            lunar_launcher_pid_among(&[own]),
+            pid_with_exe_among(&[own]),
             Some(std::process::id()),
             "an exact exe match is found"
         );
         assert_eq!(
-            lunar_launcher_pid_among(&[PathBuf::from("/nonexistent/Lunar Client.app/Contents/MacOS/Lunar Client")]),
+            pid_with_exe_among(&[PathBuf::from("/nonexistent/Prism Launcher.app/Contents/MacOS/prismlauncher")]),
             None
         );
-    }
-
-    /// Code review round 2 I2, end to end: a Lunar bundle found only through the bundle-id
-    /// lookup (no standard install) is watched by its own executable. A real process runs
-    /// from `<bundle>/Contents/MacOS/Lunar Client` (a copy of `/bin/sleep`) and the running
-    /// check finds exactly it.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_running_lunar_found_only_by_bundle_id_is_detected() {
-        let root = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(root.path()).unwrap();
-        let home = root.join("home");
-        let app = home.join("Games/Lunar Client.app");
-        let exe = app.join("Contents/MacOS/Lunar Client");
-        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
-        std::fs::copy("/bin/sleep", &exe).unwrap();
-        let found = app.clone();
-        let lookup = move || vec![found.clone()];
-        let exes = crate::lunar_detect::launcher_exes_among(&[home.join("Applications/Lunar Client.app")], &lookup);
-
-        let mut child = std::process::Command::new(&exe).arg("30").spawn().unwrap();
-        let pid = child.id();
-        let mut seen = None;
-        for _ in 0..50 {
-            seen = lunar_launcher_pid_among(&exes);
-            if seen.is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        assert_eq!(seen, Some(pid), "the bundle-id Lunar's own exe is matched: {exes:?}");
-        // Without the lookup's bundle the same process is invisible to the check.
-        assert!(!crate::lunar_detect::launcher_exes_among(&[home.join("Applications/Lunar Client.app")], &Vec::new).contains(&exe));
     }
 
     /// The cwd scan reads working directories (the canary runs in a folder of ours and is
