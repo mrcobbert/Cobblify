@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.19.0-dev.121",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Changed", [
+        "Prism with Cobblify's own instance is now the only setup. A first run shows one Set up Prism button, and a new instance starts with default settings.",
+        "Smaller launcher: the code for older setups is gone."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.120",
     "channel": "dev",
     "date": "2026-12-03",
