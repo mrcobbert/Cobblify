@@ -12,8 +12,7 @@ tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# preserve_order keeps Lunar's own launcher.json key order intact when we rewrite it.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = "1"
 sha2 = "0.10"
 atomic-write-file = "0.3"
 fs2 = "0.4"
@@ -42,10 +41,8 @@ windows-sys = { version = "0.61", features = [
   # though it is a generic access right (see src/process_liveness.rs).
   # Also MoveFileExW: prism::rename_no_replace never replaces what raced into place.
   "Win32_Storage_FileSystem",
-  # src/win_sqlite.rs: winsqlite3.dll, loaded from System32 (Lunar's profiles, read-only).
-  "Win32_System_LibraryLoader",
   "Win32_System_ProcessStatus",
-  # src/win_reg.rs: read-only lookups of where an installer put Prism or Java 8.
+  # src/win_reg.rs: read-only lookup of where the installer put Prism.
   "Win32_System_Registry",
   "Win32_System_Threading",
 ] }

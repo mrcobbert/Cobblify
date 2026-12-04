@@ -1,12 +1,8 @@
 //! The launch watch: which game JVM this launch started, and whether Cobblify loaded in it.
 //! It gathers one poll's facts for `progress::LoadWatch`, which decides the verdict.
 //!
-//! Privacy (`proc.rs`'s rule): the game JVM is found by its executable path (Lunar: Java
-//! under `~/.lunarclient/jre`) or its working directory (Prism: inside the instance
-//! folder), and told apart by its OS birth time. Never a command line. Lunar's game
-//! version comes only from the version guard's fresh line (`guard::says_other_version`) or,
-//! for a registration from before the guard, the fresh Weave log
-//! (`progress::weave_wrong_version`).
+//! Privacy (`proc.rs`'s rule): the game JVM is found by its working directory (inside the
+//! Prism instance folder) and told apart by its OS birth time. Never a command line.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -22,7 +18,7 @@ use crate::progress::{Facts, GameJvm, LoadWatch, LoaderLog, Outcome};
 /// While the game JVM is not identified, a full process scan runs at most this often (the
 /// progress poll is 600 ms; the verdict's timers are tens of seconds).
 const SCAN_EVERY: Duration = Duration::from_millis(1500);
-/// No game this long after the click, with Lunar/Prism still up: the bar says it waits for the
+/// No game this long after the click, with Prism still up: the bar says it waits for the
 /// client (an update or a sign-in in its own window). Never an error and never a timeout.
 pub const CLIENT_WAIT: Duration = Duration::from_secs(15);
 /// The client is proven gone this long, with a complete scan since finding no game: the
@@ -41,8 +37,6 @@ pub struct GameId {
 /// Where this launch's game JVM is looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
-    /// Java under `<home>/.lunarclient/jre`.
-    Lunar(PathBuf),
     /// Java whose working directory is inside this Prism instance folder (none saved: the
     /// game cannot be identified, and no JVM-based verdict is ever taken).
     Prism(Option<PathBuf>),
@@ -62,7 +56,7 @@ pub trait Env {
     fn scan(&mut self, place: &Place) -> Scan;
     fn check(&mut self, game: GameId) -> IdentityCheck;
     fn observe(&mut self, pid: u32) -> Option<ProcessObservation>;
-    /// Whether Lunar's (or Prism's) own app is running; None when that cannot be told.
+    /// Whether Prism's own app is running; None when that cannot be told.
     fn client_running(&mut self, place: &Place) -> Option<bool>;
 }
 
@@ -75,7 +69,6 @@ impl Env for SystemEnv {
 
     fn scan(&mut self, place: &Place) -> Scan {
         let scan = match place {
-            Place::Lunar(home) => crate::proc::game_jvm_scan(home),
             Place::Prism(Some(instance)) => crate::proc::java_in_dir_scan(instance),
             Place::Prism(None) => return Scan::default(),
         };
@@ -99,16 +92,15 @@ impl Env for SystemEnv {
 
     fn client_running(&mut self, place: &Place) -> Option<bool> {
         match place {
-            Place::Lunar(_) => crate::proc::lunar_running_checked().ok(),
             Place::Prism(_) => crate::proc::prism_running_checked().ok(),
         }
     }
 }
 
-/// Lunar/Prism before any game of this launch appeared, as one poll saw it.
+/// Prism before any game of this launch appeared, as one poll saw it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ClientWait {
-    /// No game yet after CLIENT_WAIT, the client not proven gone: "Waiting for Lunar/Prism".
+    /// No game yet after CLIENT_WAIT, the client not proven gone: "Waiting for Prism".
     pub waiting: bool,
     /// The client closed (or never came up) and no game appeared: the launch ends.
     pub gone: bool,
@@ -120,7 +112,7 @@ pub struct Watch {
     /// None: no launch is being watched.
     place: Option<Place>,
     /// A Cobblify-made Prism instance's first launch: "Downloading Minecraft" until its
-    /// FML log appears (launcher-targets.json `first_launch_pending`, read at the launch).
+    /// game log appears (launcher-targets.json `first_launch_pending`, read at the launch).
     pub first_launch_pending: bool,
     game: Option<GameId>,
     /// A game JVM of this launch was identified at some point.
@@ -131,9 +123,9 @@ pub struct Watch {
     last_empty_scan: Option<SystemTime>,
     /// The loader log of this launch appeared at some point (a game is up, identified or not).
     log_seen: bool,
-    /// Lunar/Prism was seen running since the click.
+    /// Prism was seen running since the click.
     client_seen: bool,
-    /// Since when Lunar/Prism has been proven not running (None: running, or not known).
+    /// Since when Prism has been proven not running (None: running, or not known).
     client_gone_since: Option<SystemTime>,
     last_client_check: Option<SystemTime>,
     verdict: LoadWatch,
@@ -144,13 +136,6 @@ fn ns_to_time(ns: EpochNs) -> SystemTime {
 }
 
 impl Watch {
-    pub fn lunar(home: &Path) -> Self {
-        Watch {
-            place: Some(Place::Lunar(home.to_path_buf())),
-            ..Watch::default()
-        }
-    }
-
     /// The saved Prism (Ornithe) target's watch: its instance folder, and whether this is
     /// the made instance's first launch.
     pub fn prism(home: &Path) -> Self {
@@ -163,7 +148,7 @@ impl Watch {
     }
 
     /// The game JVM this poll. Called BEFORE the loader log is read, so whatever the game
-    /// wrote before an exit (Weave's version lines) is on disk when the verdict reads it.
+    /// wrote before an exit is on disk when the verdict reads it.
     pub fn observe_game(&mut self, env: &mut dyn Env, baseline: SystemTime, now: SystemTime) -> GameJvm {
         if self.exited {
             return GameJvm::Exited;
@@ -226,7 +211,7 @@ impl Watch {
         GameJvm::NotSeen
     }
 
-    /// Lunar/Prism while no game of this launch has appeared (TEST-NOTES 2): Cobblify can't stop
+    /// Prism while no game of this launch has appeared (TEST-NOTES 2): Cobblify can't stop
     /// the client once it has the launch, so it waits as long as the client runs - an update
     /// or a lapsed sign-in shows in the client's own window. The launch ends only when the
     /// client is proven gone (or never came up) and a complete scan since found no game. Once
@@ -333,38 +318,17 @@ impl Watch {
         self.place.is_some() && self.verdict.is_loaded()
     }
 
-    /// The launch ended with an outcome: Cobblify did not load in it (latched).
-    pub fn ended(&self) -> bool {
-        self.verdict.decided() && !self.verdict.is_loaded()
-    }
-
-    /// This launch's game JVM was seen exiting (latched).
-    pub fn game_exited(&self) -> bool {
-        self.exited
-    }
-
     /// The verdict over this poll's facts (see `progress::LoadWatch`). None while no launch
     /// is watched.
     pub fn verdict(
         &mut self,
-        forge: bool,
         log: Option<LoaderLog>,
-        other_version: bool,
         jvm: GameJvm,
         loaded: bool,
         now: SystemTime,
     ) -> Option<Outcome> {
         self.place.as_ref()?;
-        self.verdict.observe(
-            &Facts {
-                forge,
-                log,
-                other_version,
-                jvm,
-                loaded,
-            },
-            now,
-        )
+        self.verdict.observe(&Facts { log, jvm, loaded }, now)
     }
 }
 
@@ -380,7 +344,7 @@ pub(crate) mod tests {
         pub scans: u32,
         /// pid -> (OS birth, alive)
         pub procs: HashMap<u32, (EpochNs, bool)>,
-        /// What `client_running` answers (Lunar/Prism's own app).
+        /// What `client_running` answers (Prism's own app).
         pub client: Option<bool>,
     }
 
@@ -450,7 +414,7 @@ pub(crate) mod tests {
         }
     }
 
-    // ── Lunar/Prism before any game (TEST-NOTES 2) ──────────────────────────────
+    // ── Prism before any game (TEST-NOTES 2) ──────────────────────────────
 
     /// One poll as `compute_launch_progress_in` runs it: the game, then the client.
     fn client_poll(w: &mut Watch, env: &mut FakeEnv, baseline: SystemTime, log_fresh: bool) -> ClientWait {
@@ -463,7 +427,7 @@ pub(crate) mod tests {
     fn the_client_still_up_with_no_game_waits_for_ever_and_says_so_after_15_s() {
         let base = SystemTime::now();
         let mut env = FakeEnv::new(base);
-        let mut w = Watch::lunar(Path::new("/home/u"));
+        let mut w = Watch::prism(Path::new("/home/u"));
         assert_eq!(client_poll(&mut w, &mut env, base, false), ClientWait::default());
         env.advance(14);
         assert!(!client_poll(&mut w, &mut env, base, false).waiting);
@@ -494,7 +458,7 @@ pub(crate) mod tests {
     fn a_game_appearing_at_any_point_carries_on_even_if_the_client_closes() {
         let base = SystemTime::now();
         let mut env = FakeEnv::new(base);
-        let mut w = Watch::lunar(Path::new("/home/u"));
+        let mut w = Watch::prism(Path::new("/home/u"));
         env.advance(40);
         assert!(client_poll(&mut w, &mut env, base, false).waiting);
         env.spawn(4242, base + Duration::from_secs(39));
@@ -519,14 +483,14 @@ pub(crate) mod tests {
         let base = SystemTime::now();
         let mut env = FakeEnv::new(base);
         env.client = None;
-        let mut w = Watch::lunar(Path::new("/home/u"));
+        let mut w = Watch::prism(Path::new("/home/u"));
         for _ in 0..30 {
             env.advance(2);
             assert!(!client_poll(&mut w, &mut env, base, false).gone);
         }
         let mut env = FakeEnv::new(base);
         env.scan.complete = false;
-        let mut w = Watch::lunar(Path::new("/home/u"));
+        let mut w = Watch::prism(Path::new("/home/u"));
         client_poll(&mut w, &mut env, base, false);
         env.client = Some(false);
         for _ in 0..30 {
@@ -540,7 +504,7 @@ pub(crate) mod tests {
         let base = SystemTime::now();
         let mut env = FakeEnv::new(base);
         env.client = Some(false);
-        let mut w = Watch::lunar(Path::new("/home/u"));
+        let mut w = Watch::prism(Path::new("/home/u"));
         assert!(!client_poll(&mut w, &mut env, base, false).gone);
         env.advance(28);
         assert!(!client_poll(&mut w, &mut env, base, false).gone, "it may still be starting");
@@ -576,7 +540,7 @@ pub(crate) mod tests {
     #[test]
     fn the_earliest_game_born_after_the_launch_is_identified_and_its_exit_proven() {
         let mut env = FakeEnv::new(t0());
-        let mut w = Watch::lunar(Path::new("/home"));
+        let mut w = Watch::prism(Path::new("/home"));
         let baseline = t0();
         // An older game (born before the launch) is not this launch's.
         env.spawn(10, t0() - Duration::from_secs(60));
@@ -599,7 +563,7 @@ pub(crate) mod tests {
     #[test]
     fn an_incomplete_scan_never_proves_an_exit() {
         let mut env = FakeEnv::new(t0());
-        let mut w = Watch::lunar(Path::new("/home"));
+        let mut w = Watch::prism(Path::new("/home"));
         env.spawn(11, t0() + Duration::from_secs(1));
         env.advance(2);
         assert!(matches!(game(&mut w, &mut env, t0()), GameJvm::Alive { .. }));
@@ -631,7 +595,7 @@ pub(crate) mod tests {
         env.now = SystemTime::now();
         let birth = baseline + Duration::from_secs(1);
         env.spawn(42, birth);
-        let mut w = Watch::lunar(home.path());
+        let mut w = Watch::prism(home.path());
         assert!(matches!(game(&mut w, &mut env, baseline), GameJvm::Alive { .. }));
         assert!(!loaded(&mut w, &mut env, home.path(), baseline), "no lobby.json yet");
         // Another process's identity is not this game's.
@@ -648,7 +612,7 @@ pub(crate) mod tests {
         let birth = SystemTime::now() - Duration::from_secs(1);
         env.spawn(42, birth);
         write_lobby(home.path(), 42, birth + Duration::from_millis(300));
-        let mut w = Watch::lunar(home.path());
+        let mut w = Watch::prism(home.path());
         // The launch is later than the file.
         let baseline = SystemTime::now() + Duration::from_secs(60);
         assert!(!loaded(&mut w, &mut env, home.path(), baseline));
@@ -676,6 +640,6 @@ pub(crate) mod tests {
     #[test]
     fn no_launch_watched_means_no_verdict() {
         let mut w = Watch::default();
-        assert_eq!(w.verdict(false, None, false, GameJvm::Exited, false, t0()), None);
+        assert_eq!(w.verdict(None, GameJvm::Exited, false, t0()), None);
     }
 }
