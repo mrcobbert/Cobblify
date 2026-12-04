@@ -81,17 +81,10 @@ test("aggregated fixtures match backend aggregation semantics", () => {
   }
 });
 
-test("distinct preview states cover lunar running and uninitialized", () => {
-  assert.equal(
-    PREVIEW_STATUS.lunarBlocked.targets[0].issue,
-    ISSUE.RUNNING_LUNAR,
-  );
-  assert.equal(
-    PREVIEW_STATUS.lunarUninitialized.targets[0].issue,
-    ISSUE.UNINITIALIZED_LUNAR,
-  );
-  assert.notEqual(
-    PREVIEW_STATUS.lunarBlocked.targets[0].message,
-    PREVIEW_STATUS.lunarUninitialized.targets[0].message,
-  );
+test("every preview status is Prism's alone, and an unknown key opens the ready Prism home", () => {
+  for (const key of PREVIEW_SETUP_KEYS) {
+    for (const t of PREVIEW_STATUS[key].targets) assert.equal(t.kind, "forge", key);
+  }
+  assert.equal(resolvePreviewStatus("bothReady"), PREVIEW_STATUS.forgeReady);
+  assert.equal(resolvePreviewStatus(null), PREVIEW_STATUS.forgeReady);
 });

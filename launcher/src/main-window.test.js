@@ -16,7 +16,7 @@ const PREFS = { useExternalOverlay: true, health: "valid" };
 const READY_SETUP = {
   state: "ready",
   mod_version: "0.15.1",
-  targets: [{ kind: "lunar", state: "ready", label: "Lunar Client" }],
+  targets: [{ kind: "forge", state: "ready", label: "Prism" }],
 };
 const UPDATE_CURRENT = { state: "current", currentVersion: "0.15.1" };
 const OPEN_INFO = { version: "0.18.0-next.1", updated: false, fresh: true };
@@ -83,10 +83,10 @@ const replies = {
   }),
   update_status: () => UPDATE_CURRENT,
   check_for_update: () => UPDATE_CURRENT,
-  launch_lunar: () => REJECTED,
+  launch_forge: () => REJECTED,
   lobby_state: () => ({ kind: "unavailable" }),
   acknowledge_lobby_snapshot: () => ({}),
-  launch_progress: () => ({ stage: "fired" }),
+  launch_progress: () => ({ stage: "forge_fired" }),
   abort_launch_session: () => ({ status: "ok", preferences: PREFS }),
   reset_session_end: () => ({ status: "ok", preferences: PREFS }),
   set_update_channel: () => ({
@@ -118,7 +118,7 @@ await waitFor(() => launchable(), { label: "the ready home view" });
 
 /** Park the app on the preexisting-game terminal, where Try Again lives. */
 async function enterPreexistingGame() {
-  replies.launch_lunar = () => PREEXISTING;
+  replies.launch_forge = () => PREEXISTING;
   playKey().click();
   await waitFor(() => connAction.hidden === false, { label: "the Try Again button" });
   assert.equal(stage.dataset.view, "dash");
@@ -127,7 +127,7 @@ async function enterPreexistingGame() {
 
 test("Try Again into a rejected launch lands back on the home view with the reason (J1)", async () => {
   await enterPreexistingGame();
-  replies.launch_lunar = () => REJECTED;
+  replies.launch_forge = () => REJECTED;
 
   connAction.click();
   await waitFor(() => said() === "wait", { label: "the rejection message" });
@@ -142,7 +142,7 @@ test("Try Again into a rejected launch lands back on the home view with the reas
 
 test("Try Again into a launch that throws lands back on the home view too (J1)", async () => {
   await enterPreexistingGame();
-  replies.launch_lunar = () => {
+  replies.launch_forge = () => {
     throw "the launcher did not answer";
   };
 
@@ -157,12 +157,12 @@ test("Try Again into a launch that throws lands back on the home view too (J1)",
 
 test("Try Again into a successful launch starts on home with the progress, and no Cancel (J1)", async () => {
   await enterPreexistingGame();
-  replies.launch_lunar = () => LAUNCHED;
+  replies.launch_forge = () => LAUNCHED;
 
   connAction.click();
   await waitFor(() => heroKey()?.classList.contains("prog"), { label: "the progress key" });
   assert.equal(stage.dataset.view, "home");
-  assert.equal(cancelKey(), null, "Cobblify can't stop Lunar or Prism once it has the launch");
+  assert.equal(cancelKey(), null, "Cobblify can't stop Prism once it has the launch");
 
   // Back to a launchable home for the tests that follow: the game ends.
   replies.lobby_state = () => ({ kind: "session_ended", reason: "game_session_ended" });
@@ -171,7 +171,7 @@ test("Try Again into a successful launch starts on home with the progress, and n
 });
 
 test("a rejected launch re-arms the background refresh (J5)", async () => {
-  replies.launch_lunar = () => REJECTED;
+  replies.launch_forge = () => REJECTED;
   const before = countCalls("refresh_setup");
 
   playKey().click();
@@ -186,7 +186,7 @@ test("a rejected launch re-arms the background refresh (J5)", async () => {
 });
 
 test("a launch that throws re-arms the background refresh (J5)", async () => {
-  replies.launch_lunar = () => {
+  replies.launch_forge = () => {
     throw "the launcher did not answer";
   };
   const before = countCalls("refresh_setup");
@@ -254,7 +254,7 @@ test("a roster render that throws still shows a visible dashboard with an error 
     delete dash.innerHTML;
   });
 
-  replies.launch_lunar = () => LAUNCHED;
+  replies.launch_forge = () => LAUNCHED;
   replies.lobby_state = () => ({ kind: "snapshot", snapshot: liveSnap(), token: 1 });
   playKey().click();
 
@@ -293,14 +293,14 @@ test("a launch whose game ends returns home from the dashboard", async () => {
 // message again; Minecraft quitting returns home.
 test("loaded: the dashboard's Join Hypixel message, then the board, the message again off Hypixel, home on quit", async () => {
   replies.acknowledge_lobby_snapshot = () => ({});
-  replies.launch_lunar = () => LAUNCHED;
-  replies.launch_progress = () => ({ stage: "settled" });
+  replies.launch_forge = () => LAUNCHED;
+  replies.launch_progress = () => ({ stage: "forge_settled" });
   playKey().click();
   await waitFor(() => /Adding Cobblify/.test(heroKey()?.getAttribute("aria-label") ?? ""), { label: "settled holds the bar", timeout: 3000 });
   assert.equal(stage.dataset.view, "home", "a quiet log is no proof: home and its bar stay");
   assert.equal(cancelKey(), null, "no Cancel");
 
-  replies.launch_progress = () => ({ stage: "settled", loaded: true });
+  replies.launch_progress = () => ({ stage: "forge_settled", loaded: true });
   await waitFor(() => stage.dataset.view === "dash", { label: "the dashboard", timeout: 3000 });
   assert.equal(el("joining-title").textContent, "Join Hypixel");
   assert.equal(el("joining").classList.contains("on"), true);
@@ -323,22 +323,22 @@ test("loaded: the dashboard's Join Hypixel message, then the board, the message 
   replies.lobby_state = () => ({ kind: "session_ended", reason: "game_session_ended" });
   await waitFor(() => stage.dataset.view === "home" && launchable(), { label: "home after Minecraft quit", timeout: 3000 });
   replies.lobby_state = () => ({ kind: "unavailable" });
-  replies.launch_progress = () => ({ stage: "fired" });
+  replies.launch_progress = () => ({ stage: "forge_fired" });
 });
 
-test("Lunar closes before any game: Try again at once; the next Launch starts (never Game Already Running)", async () => {
-  replies.launch_lunar = () => LAUNCHED;
-  replies.launch_progress = () => ({ stage: "fired", waiting: true });
+test("Prism closes before any game: Try again at once; the next Launch starts (never Game Already Running)", async () => {
+  replies.launch_forge = () => LAUNCHED;
+  replies.launch_progress = () => ({ stage: "forge_fired", waiting: true });
   playKey().click();
-  await waitFor(() => /Waiting for Lunar/.test(heroKey()?.getAttribute("aria-label") ?? ""), { label: "Waiting for Lunar", timeout: 3000 });
-  replies.launch_progress = () => ({ stage: "fired", outcome: "not_started" });
+  await waitFor(() => /Waiting for Prism/.test(heroKey()?.getAttribute("aria-label") ?? ""), { label: "Waiting for Prism", timeout: 3000 });
+  replies.launch_progress = () => ({ stage: "forge_fired", outcome: "not_started" });
   await waitFor(() => heroKey()?.textContent.trim() === "Try again", { label: "Try again", timeout: 3000 });
-  assert.equal(said(), "Lunar didn't start. Nothing is running. Try again when you're ready.");
+  assert.equal(said(), "Prism didn't start. Nothing is running. Try again when you're ready.");
   assert.equal(stage.dataset.view, "home");
-  const launches = countCalls("launch_lunar");
-  replies.launch_progress = () => ({ stage: "fired" });
+  const launches = countCalls("launch_forge");
+  replies.launch_progress = () => ({ stage: "forge_fired" });
   heroKey().click();
-  await waitFor(() => countCalls("launch_lunar") > launches && heroKey()?.classList.contains("prog"), { label: "the launch again", timeout: 3000 });
+  await waitFor(() => countCalls("launch_forge") > launches && heroKey()?.classList.contains("prog"), { label: "the launch again", timeout: 3000 });
   replies.lobby_state = () => ({ kind: "session_ended", reason: "game_session_ended" });
   await waitFor(() => stage.dataset.view === "home" && launchable(), { label: "home", timeout: 3000 });
   replies.lobby_state = () => ({ kind: "unavailable" });

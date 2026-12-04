@@ -4,17 +4,16 @@ import assert from "node:assert/strict";
 import { bootWindow } from "./test-support/window-harness.js";
 
 /**
- * The first open after an update, when the first home is not ready (code review round 1, I1): Lunar is set up but
- * its jars could not be brought up to date (Lunar was open), so the hero is Try again. The build replay and What's
- * New wait for the first READY home of the session: once Lunar is closed and the window's focus refresh finds the
+ * The first open after an update, when the first home is not ready (code review round 1, I1): Prism is set up but
+ * its jar could not be brought up to date (the game was open), so the hero is Try again. The build replay and What's
+ * New wait for the first READY home of the session: once the game is closed and the window's focus refresh finds the
  * target ready, What's New appears. One boot per file; the tests run in order.
  */
 
-const lunar = (o) => ({ kind: "lunar", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true, opened_once: true, ...o });
-const forge = { kind: "forge", state: "absent", issue: "missing_launcher", message: "", action: "none", candidates: [], has_setup_folder: false, installed: false, set_up: false, instances: [] };
-const status = (l) => ({ state: "ready", message: "", mod_version: "0.17.0", targets: [l, forge] });
-const BLOCKED = status(lunar({ state: "blocked", message: "Close Lunar Client so Cobblify can update its files." }));
-const READY = status(lunar());
+const forge = (o) => ({ kind: "forge", state: "ready", message: "", action: "none", candidates: [], has_setup_folder: false, installed: true, set_up: true, ...o });
+const status = (f) => ({ state: f.state === "ready" ? "ready" : "error", message: "", mod_version: "0.17.0", targets: [f] });
+const BLOCKED = status(forge({ state: "error", issue: "setup_error", message: "Setup failed." }));
+const READY = status(forge());
 
 let current = BLOCKED;
 const replies = {

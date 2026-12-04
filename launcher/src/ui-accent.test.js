@@ -44,9 +44,9 @@ test("the Launch key's colour is the game's White, with White's own shades and i
   assert.equal(key["--key-on"], "#121212", "dark ink on White");
 });
 
-test("the hero keys, their bars, the menu's tick and the gear's dot take --key*; the wool and the sheet keep --acc", () => {
+test("the hero keys, their bars and the gear's dot take --key*; the wool and the sheet keep --acc", () => {
   const css = readFileSync(fileURLToPath(new URL("./ui/app.css", import.meta.url)), "utf8");
-  const rule = css.match(/\n(\.hero,\.caret,\.mrow \.ck,\.key\.gear \.gdot)\{([^}]*)\}/);
+  const rule = css.match(/\n(\.hero,\.key\.gear \.gdot)\{([^}]*)\}/);
   assert.ok(rule, "the White rule");
   for (const v of ["", "-hl", "-ln", "-dp", "-rim", "-sh", "-sh2", "-on"]) {
     assert.match(rule[2], new RegExp(`--acc${v}:var\\(--key${v}\\)`), v);

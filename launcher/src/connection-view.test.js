@@ -46,8 +46,11 @@ test("prism-off production manual subtitle avoids Hypixel before live", () => {
   assert.equal(subtitle, "Prism is launching — use Minecraft when ready.");
 });
 
-test("lunar-off production manual subtitle avoids Hypixel before live", () => {
-  const subtitle = manualRouteSubtitleFor("launcher_opened");
-  assert.doesNotMatch(subtitle, FORBIDDEN_PRE_LIVE);
-  assert.match(subtitle, /Lunar/i);
+test("the launcher-opened and unconfirmed manual subtitles avoid Hypixel before live", () => {
+  for (const action of ["launcher_opened", "launch_unconfirmed"]) {
+    const subtitle = manualRouteSubtitleFor(action);
+    assert.doesNotMatch(subtitle, FORBIDDEN_PRE_LIVE, action);
+    assert.match(subtitle, /Prism/, action);
+  }
+  assert.match(manualRouteSubtitleFor("launch_unconfirmed"), /if nothing happens/, "never an unconditional press-Launch");
 });

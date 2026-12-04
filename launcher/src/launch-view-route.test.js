@@ -72,19 +72,19 @@ test("unknown and missing actions take the safe home route", () => {
 
 test("stage narration is preserved only for the loading kind that owns it", () => {
   assert.equal(
-    keepsStageNarration({ launchPhase: "loading", narratingKind: "lunar", kind: "lunar" }),
+    keepsStageNarration({ launchPhase: "loading", narratingKind: "forge", kind: "forge" }),
     true,
   );
   assert.equal(
-    keepsStageNarration({ launchPhase: "loading", narratingKind: "lunar", kind: "forge" }),
+    keepsStageNarration({ launchPhase: "loading", narratingKind: "forge", kind: "other" }),
     false,
   );
   assert.equal(
-    keepsStageNarration({ launchPhase: "done", narratingKind: "lunar", kind: "lunar" }),
+    keepsStageNarration({ launchPhase: "done", narratingKind: "forge", kind: "forge" }),
     false,
   );
   assert.equal(
-    keepsStageNarration({ launchPhase: "loading", narratingKind: null, kind: "lunar" }),
+    keepsStageNarration({ launchPhase: "loading", narratingKind: null, kind: "forge" }),
     false,
   );
 });

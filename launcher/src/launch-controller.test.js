@@ -18,7 +18,7 @@ const baseHandlers = {
     useExternalOverlay: true,
     health: "valid",
   }),
-  [CMD.launchProgress]: () => ({ stage: "fired" }),
+  [CMD.launchProgress]: () => ({ stage: "forge_fired" }),
   [CMD.lobbyState]: () => ({ kind: "unavailable" }),
 };
 
@@ -58,9 +58,9 @@ test("indeterminate disables launch and keeps try-again guidance", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false });
+  ctrl.projectLaunchButtons({ forgeReady: true });
   await ctrl.setOverlay(false);
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false });
+  ctrl.projectLaunchButtons({ forgeReady: true });
   const st = ctrl.getState();
   assert.equal(st.prefUncertain, true);
   assert.match(st.prefError, /Try again/i);
@@ -109,7 +109,7 @@ test("stale async preference refresh is discarded", async () => {
 test("preexisting_game invokes hook without active outcome", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "preexisting_game",
       preferences: { useExternalOverlay: true, health: "valid" },
     }),
@@ -117,7 +117,7 @@ test("preexisting_game invokes hook without active outcome", async () => {
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   let seen = null;
-  await ctrl.launch("lunar", {
+  await ctrl.launch("forge", {
     onLaunchReply: (reply) => {
       seen = reply;
     },
@@ -125,26 +125,6 @@ test("preexisting_game invokes hook without active outcome", async () => {
   });
   assert.equal(seen?.status, "preexisting_game");
   assert.equal(ctrl.getState().activeOutcome, null);
-});
-
-test("a wrong_version refusal asks for 1.8.9 instead of reporting an error", async () => {
-  const invoke = fakeInvoke({
-    ...baseHandlers,
-    [CMD.launchLunar]: () => ({ status: "rejected", code: "wrong_version" }),
-  });
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  let asked = 0;
-  await ctrl.launch("lunar", {
-    onWrongVersion: () => asked++,
-    onLaunchReply: () => assert.fail("nothing launched"),
-    onProgressStart: () => assert.fail("no progress"),
-  });
-  const st = ctrl.getState();
-  assert.equal(asked, 1);
-  assert.equal(st.prefError, null);
-  assert.equal(st.activeOutcome, null);
-  assert.equal(st.launchBusy, false);
 });
 
 test("launched records generation and active outcome", async () => {
@@ -178,7 +158,7 @@ test("launched records generation and active outcome", async () => {
 test("no stage label mentions Hypixel before live: launches never join a server", async () => {
   const invoke = fakeInvoke(baseHandlers);
   const ctrl = createLaunchController(invoke);
-  ctrl.projectLaunchButtons({ lunarReady: false, forgeReady: true });
+  ctrl.projectLaunchButtons({ forgeReady: true });
   const labels = ctrl.getState().stageLabels();
   for (const text of Object.values(labels)) {
     assert.doesNotMatch(text, /Hypixel|joining|connected/i);
@@ -198,8 +178,8 @@ test("launch blocked while preference invalid", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false });
-  await ctrl.launch("lunar", {
+  ctrl.projectLaunchButtons({ forgeReady: true });
+  await ctrl.launch("forge", {
     onLaunchReply: () => assert.fail("should not launch"),
     onProgressStart: () => {},
   });
@@ -217,10 +197,10 @@ test("launch blocked while preference save is pending", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false });
+  ctrl.projectLaunchButtons({ forgeReady: true });
   const save = ctrl.setOverlay(false);
   assert.equal(ctrl.getState().prefSaving, true);
-  await ctrl.launch("lunar", {
+  await ctrl.launch("forge", {
     onLaunchReply: () => assert.fail("launch must not start during save"),
     onProgressStart: () => {},
   });
@@ -235,7 +215,7 @@ test("active session blocks second launch invoke", async () => {
   let launchCalls = 0;
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchLunar]: () => {
+    [CMD.launchForge]: () => {
       launchCalls += 1;
       return {
         status: "launched",
@@ -246,12 +226,12 @@ test("active session blocks second launch invoke", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false });
-  await ctrl.launch("lunar", { onLaunchReply: () => {}, onProgressStart: () => {} });
+  ctrl.projectLaunchButtons({ forgeReady: true });
+  await ctrl.launch("forge", { onLaunchReply: () => {}, onProgressStart: () => {} });
   assert.equal(launchCalls, 1);
   const st = ctrl.getState();
   assert.equal(st.activeOutcome?.action, "game_launch_requested");
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false });
+  ctrl.projectLaunchButtons({ forgeReady: true });
   assert.equal(ctrl.getState().launchButtons[0].enabled, false);
 });
 
@@ -271,44 +251,13 @@ test("projectForCurrentPhase renders loading labels for in-flight launch", async
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   await ctrl.launch("forge", { onLaunchReply: () => {}, onProgressStart: () => {} });
-  const buttons = ctrl.projectForCurrentPhase({ lunarReady: false, forgeReady: true });
+  const buttons = ctrl.projectForCurrentPhase({ forgeReady: true });
   assert.equal(buttons[0].label, "Launching Prism…");
   assert.equal(buttons[0].loading, true);
 });
 
 test("the manual shell copy avoids Hypixel before live", () => {
   assert.doesNotMatch(CONNECTION_COPY.manual.subtitle, /Hypixel|joining|connected/i);
-});
-
-test("lunar reads Launch Lunar and settles per outcome", async () => {
-  const invoke = fakeInvoke({
-    ...baseHandlers,
-    [CMD.launchPreferences]: () => ({
-      useExternalOverlay: true,
-      health: "valid",
-    }),
-    [CMD.launchLunar]: () => ({
-      status: "launched",
-      generation: 2,
-      outcome: {
-        useExternalOverlay: true,
-        action: "launcher_opened",
-      },
-    }),
-  });
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false }, "idle");
-  assert.equal(ctrl.getState().launchButtons[0].label, "Launch Lunar");
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false }, "loading");
-  assert.equal(ctrl.getState().launchButtons[0].label, "Launching Lunar…");
-  // A degraded open-only outcome settles through Lunar Opened.
-  await ctrl.launch("lunar", {
-    onLaunchReply() {},
-    onProgressStart() {},
-  });
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: false }, "done");
-  assert.equal(ctrl.getState().launchButtons[0].label, "Lunar Opened");
 });
 
 test("launch phases show prism dispatch labels", async () => {
@@ -321,9 +270,9 @@ test("launch phases show prism dispatch labels", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  ctrl.projectLaunchButtons({ lunarReady: false, forgeReady: true }, "loading");
+  ctrl.projectLaunchButtons({ forgeReady: true }, "loading");
   assert.equal(ctrl.getState().launchButtons[0].label, "Launching Prism…");
-  ctrl.projectLaunchButtons({ lunarReady: false, forgeReady: true }, "done");
+  ctrl.projectLaunchButtons({ forgeReady: true }, "done");
   assert.equal(ctrl.getState().launchButtons[0].label, "Prism Started");
 });
 
@@ -332,26 +281,25 @@ test("a launch never reads as heading to Hypixel, loading or settled", async () 
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   const labels = ctrl.getState().stageLabels();
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: true }, "loading");
+  ctrl.projectLaunchButtons({ forgeReady: true }, "loading");
   assert.deepEqual(
     ctrl.getState().launchButtons.map((b) => b.label),
-    ["Launching Lunar…", "Launching Prism…"],
+    ["Launching Prism…"],
   );
-  ctrl.projectLaunchButtons({ lunarReady: true, forgeReady: true }, "done");
+  ctrl.projectLaunchButtons({ forgeReady: true }, "done");
   const done = ctrl.getState().launchButtons;
   // The settled button reuses the settled stage copy verbatim, so the
   // narration does not flicker to different wording at settle.
-  assert.equal(done[0].label, labels.settled);
-  assert.equal(done[1].label, labels.forge_settled);
+  assert.equal(done[0].label, labels.forge_settled);
   assert.equal(done[0].loading, false);
   for (const b of done) assert.doesNotMatch(b.label, /Hypixel/);
 });
 
 // ---- the launched target owns the row --------------------------------------------------------
-// With both targets installed, a launch must not make the OTHER button spin or
-// narrate: it leaves the row for the whole session and returns on reset.
+// From the click to the reset, Prism's button is the launch's: it spins, then settles, and
+// comes back idle once the session ends.
 
-const BOTH_READY = { lunarReady: true, forgeReady: true };
+const PRISM_READY = { forgeReady: true };
 const launchedReply = (generation) => ({
   status: "launched",
   generation,
@@ -359,54 +307,47 @@ const launchedReply = (generation) => ({
 });
 const noHooks = { onLaunchReply() {}, onProgressStart() {} };
 
-for (const [kind, other] of [
-  ["forge", "lunar"],
-  ["lunar", "forge"],
-]) {
-  test(`launching ${kind} projects only the ${kind} button for the whole session`, async () => {
-    const cmd = kind === "forge" ? CMD.launchForge : CMD.launchLunar;
-    let release;
-    const invoke = fakeInvoke({
-      ...baseHandlers,
-      [cmd]: () => new Promise((resolve) => (release = () => resolve(launchedReply(4)))),
-    });
-    const ctrl = createLaunchController(invoke);
-    await ctrl.refreshPreferences();
-    assert.deepEqual(
-      ctrl.projectForCurrentPhase(BOTH_READY).map((b) => b.kind),
-      ["lunar", "forge"],
-    );
-
-    // From the click, before the backend has even answered.
-    const pending = ctrl.launch(kind, noHooks);
-    assert.equal(ctrl.getState().launchKind, kind);
-    let buttons = ctrl.projectForCurrentPhase(BOTH_READY);
-    assert.deepEqual(buttons.map((b) => b.kind), [kind]);
-    assert.equal(buttons[0].loading, true);
-    assert.equal(buttons[0].label, kind === "forge" ? "Launching Prism…" : "Launching Lunar…");
-
-    release();
-    await pending;
-    buttons = ctrl.projectForCurrentPhase(BOTH_READY);
-    assert.deepEqual(buttons.map((b) => b.kind), [kind]);
-    assert.equal(buttons[0].loading, true);
-
-    // Settled in game: still only the launched target, no longer spinning.
-    ctrl.settleLaunchPhase();
-    buttons = ctrl.projectForCurrentPhase(BOTH_READY);
-    assert.deepEqual(buttons.map((b) => b.kind), [kind]);
-    assert.equal(buttons[0].loading, false);
-
-    // The session ends: the other target comes back, idle.
-    ctrl.invalidateSession();
-    ctrl.resetLaunchSession();
-    assert.equal(ctrl.getState().launchKind, null);
-    buttons = ctrl.projectForCurrentPhase(BOTH_READY);
-    assert.deepEqual(buttons.map((b) => b.kind), ["lunar", "forge"]);
-    assert.ok(buttons.every((b) => !b.loading && b.enabled));
-    assert.ok(buttons.find((b) => b.kind === other));
+test("launching forge projects the forge button for the whole session", async () => {
+  let release;
+  const invoke = fakeInvoke({
+    ...baseHandlers,
+    [CMD.launchForge]: () => new Promise((resolve) => (release = () => resolve(launchedReply(4)))),
   });
-}
+  const ctrl = createLaunchController(invoke);
+  await ctrl.refreshPreferences();
+  assert.deepEqual(
+    ctrl.projectForCurrentPhase(PRISM_READY).map((b) => b.kind),
+    ["forge"],
+  );
+
+  // From the click, before the backend has even answered.
+  const pending = ctrl.launch("forge", noHooks);
+  assert.equal(ctrl.getState().launchKind, "forge");
+  let buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
+  assert.equal(buttons[0].loading, true);
+  assert.equal(buttons[0].label, "Launching Prism…");
+
+  release();
+  await pending;
+  buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
+  assert.equal(buttons[0].loading, true);
+
+  // Settled in game: still the launched target, no longer spinning.
+  ctrl.settleLaunchPhase();
+  buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
+  assert.equal(buttons[0].loading, false);
+
+  // The session ends: the button comes back, idle.
+  ctrl.invalidateSession();
+  ctrl.resetLaunchSession();
+  assert.equal(ctrl.getState().launchKind, null);
+  buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
+  assert.ok(buttons.every((b) => !b.loading && b.enabled));
+});
 
 test("a launch that never dispatches gives the row back at once", async () => {
   const replies = {
@@ -419,11 +360,9 @@ test("a launch that never dispatches gives the row back at once", async () => {
     await ctrl.refreshPreferences();
     await ctrl.launch("forge", noHooks);
     assert.equal(ctrl.getState().launchKind, null, name);
-    assert.deepEqual(
-      ctrl.projectForCurrentPhase(BOTH_READY).map((b) => b.kind),
-      ["lunar", "forge"],
-      name,
-    );
+    const buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+    assert.deepEqual(buttons.map((b) => b.kind), ["forge"], name);
+    assert.equal(buttons[0].loading, false, name);
   }
   // A thrown invoke is the same story.
   const invoke = fakeInvoke({
@@ -436,26 +375,26 @@ test("a launch that never dispatches gives the row back at once", async () => {
   await ctrl.refreshPreferences();
   await ctrl.launch("forge", noHooks);
   assert.equal(ctrl.getState().launchKind, null);
-  assert.deepEqual(
-    ctrl.projectForCurrentPhase(BOTH_READY).map((b) => b.kind),
-    ["lunar", "forge"],
-  );
+  const buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
+  assert.equal(buttons[0].loading, false);
 });
 
-test("a single installed target is unaffected by row ownership", async () => {
-  const invoke = fakeInvoke({ ...baseHandlers, [CMD.launchLunar]: () => launchedReply(5) });
+test("no button while Prism isn't ready, even mid-launch", async () => {
+  const invoke = fakeInvoke({ ...baseHandlers, [CMD.launchForge]: () => launchedReply(5) });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", noHooks);
-  const buttons = ctrl.projectForCurrentPhase({ lunarReady: true, forgeReady: false });
-  assert.deepEqual(buttons.map((b) => b.kind), ["lunar"]);
+  await ctrl.launch("forge", noHooks);
+  assert.deepEqual(ctrl.projectForCurrentPhase({ forgeReady: false }), []);
+  const buttons = ctrl.projectForCurrentPhase(PRISM_READY);
+  assert.deepEqual(buttons.map((b) => b.kind), ["forge"]);
   assert.equal(buttons[0].loading, true);
 });
 
 test("settleLaunchPhase reaches done for a direct launch", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "launched",
       generation: 9,
       outcome: {
@@ -466,22 +405,22 @@ test("settleLaunchPhase reaches done for a direct launch", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchPhase, "loading");
   ctrl.settleLaunchPhase();
   assert.equal(ctrl.getState().launchPhase, "done");
-  const buttons = ctrl.projectForCurrentPhase({ lunarReady: true, forgeReady: false });
-  assert.equal(buttons[0].label, "In game…");
+  const buttons = ctrl.projectForCurrentPhase({ forgeReady: true });
+  assert.equal(buttons[0].label, "Prism Started");
 });
 
 test("busy launch rejection returns typed reply without active outcome", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchLunar]: () => ({ status: "rejected", code: "busy", message: "busy" }),
+    [CMD.launchForge]: () => ({ status: "rejected", code: "busy", message: "busy" }),
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", {
+  await ctrl.launch("forge", {
     onLaunchReply: () => {},
     onProgressStart: () => {},
   });
@@ -498,12 +437,12 @@ test("save completion survives rejected launch attempt", async () => {
       new Promise((resolve) => {
         resolveSave = () => resolve({ status: "saved", useExternalOverlay: false });
       }),
-    [CMD.launchLunar]: () => ({ status: "rejected", code: "busy", message: "busy" }),
+    [CMD.launchForge]: () => ({ status: "rejected", code: "busy", message: "busy" }),
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   const save = ctrl.setOverlay(false);
-  await ctrl.launch("lunar", {
+  await ctrl.launch("forge", {
     onLaunchReply: () => {},
     onProgressStart: () => {},
   });
@@ -568,7 +507,7 @@ test("an uncertain overlay save is repaired only with the same value", async () 
 
 test("the controller has no auto-join surface", () => {
   const ctrl = createLaunchController(fakeInvoke(baseHandlers));
-  assert.deepEqual(Object.keys(ctrl).filter((k) => /^set[A-Z]/.test(k)), ["setOverlay", "setQuitLunar"]);
+  assert.deepEqual(Object.keys(ctrl).filter((k) => /^set[A-Z]/.test(k)), ["setOverlay"]);
   const st = ctrl.getState();
   for (const key of Object.keys(st)) assert.doesNotMatch(key, /auto.?join/i);
 });
@@ -582,7 +521,7 @@ test("saves are rejected at the controller during launch and active session", as
       saves += 1;
       return { status: "saved", useExternalOverlay: false };
     },
-    [CMD.launchLunar]: () =>
+    [CMD.launchForge]: () =>
       new Promise((resolve) => {
         resolveLaunch = () =>
           resolve({
@@ -597,7 +536,7 @@ test("saves are rejected at the controller during launch and active session", as
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  const launching = ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  const launching = ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   // Mid-launch: a programmatic/stale change event mutates nothing.
   await ctrl.setOverlay(false);
   assert.equal(saves, 0);
@@ -609,141 +548,10 @@ test("saves are rejected at the controller during launch and active session", as
   assert.equal(ctrl.getState().optimisticOverlay, true);
 });
 
-// ── Quit Lunar after launch ─────────────────────────────────────────────────
-
-test("Quit Lunar after launch reads off unless the preferences view says on", async () => {
-  const ctrl = createLaunchController(fakeInvoke(twoKeyHandlers));
-  assert.equal(ctrl.getState().quitLunar, false, "off before the first read");
-  await ctrl.refreshPreferences();
-  assert.equal(ctrl.getState().quitLunar, false, "a view without the key (an older backend) is off");
-  const on = createLaunchController(
-    fakeInvoke({
-      ...baseHandlers,
-      [CMD.launchPreferences]: () => ({ useExternalOverlay: true, quitLunarAfterLaunch: true, health: "valid" }),
-    }),
-  );
-  await on.refreshPreferences();
-  assert.equal(on.getState().quitLunar, true);
-  // A session reset resyncs it like the overlay.
-  on.resetLaunchSession({ useExternalOverlay: true, quitLunarAfterLaunch: false, health: "valid" });
-  assert.equal(on.getState().quitLunar, false);
-});
-
-test("Quit Lunar after launch saves through its own command and shows what the file holds", async () => {
-  const calls = [];
-  let stored = false;
-  const invoke = fakeInvoke({
-    ...twoKeyHandlers,
-    [CMD.setQuitLunarAfterLaunch]: ({ enabled }) => {
-      calls.push(enabled);
-      stored = enabled;
-      return { useExternalOverlay: true, quitLunarAfterLaunch: stored, health: "valid" };
-    },
-  });
-  const states = [];
-  const ctrl = createLaunchController(invoke, { onChange: () => states.push(ctrl.getState()) });
-  await ctrl.refreshPreferences();
-  await ctrl.setQuitLunar(true);
-  assert.deepEqual(calls, [true]);
-  assert.ok(states.some((s) => s.quitLunar === true && s.quitLunarSaving === true), "the switch keeps the click while saving");
-  const st = ctrl.getState();
-  assert.equal(st.quitLunar, true);
-  assert.equal(st.quitLunarSaving, false);
-  // It is not the overlay: no overlay save, no overlay state, Launch never waits on it.
-  assert.equal(st.optimisticOverlay, true);
-  assert.equal(st.prefSaving, false);
-  assert.equal(st.prefError, null);
-  await ctrl.setQuitLunar(false);
-  assert.deepEqual(calls, [true, false]);
-  assert.equal(ctrl.getState().quitLunar, false);
-});
-
-test("a Quit Lunar save that did not land shows the old value again", async () => {
-  // The backend answers with the file's value: a failed write still says off.
-  const unchanged = createLaunchController(
-    fakeInvoke({
-      ...twoKeyHandlers,
-      [CMD.setQuitLunarAfterLaunch]: () => ({ useExternalOverlay: true, quitLunarAfterLaunch: false, health: "valid" }),
-    }),
-  );
-  await unchanged.refreshPreferences();
-  await unchanged.setQuitLunar(true);
-  assert.equal(unchanged.getState().quitLunar, false);
-  // The command itself failed: back to the previous value.
-  const thrown = createLaunchController(
-    fakeInvoke({
-      ...twoKeyHandlers,
-      [CMD.setQuitLunarAfterLaunch]: () => {
-        throw new Error("ParentNotDirectory");
-      },
-    }),
-  );
-  await thrown.refreshPreferences();
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    await thrown.setQuitLunar(true);
-  } finally {
-    console.warn = warn;
-  }
-  assert.equal(thrown.getState().quitLunar, false);
-  assert.equal(thrown.getState().quitLunarSaving, false);
-});
-
-test("a preference read that began before a Quit Lunar save keeps the save's value and still syncs the rest", async () => {
-  let resolveRead;
-  const invoke = fakeInvoke({
-    ...baseHandlers,
-    [CMD.launchPreferences]: () => new Promise((resolve) => (resolveRead = resolve)),
-    [CMD.setQuitLunarAfterLaunch]: () => ({ useExternalOverlay: false, quitLunarAfterLaunch: true, health: "valid" }),
-  });
-  const ctrl = createLaunchController(invoke);
-  const reading = ctrl.refreshPreferences();
-  await ctrl.setQuitLunar(true);
-  // The read saw the file before the save.
-  resolveRead({ useExternalOverlay: false, quitLunarAfterLaunch: false, health: "valid" });
-  await reading;
-  const st = ctrl.getState();
-  assert.equal(st.quitLunar, true, "the save is newer than the read");
-  assert.equal(st.confirmedOverlay, false, "the read still syncs the overlay");
-  assert.equal(st.prefHealth, "valid");
-});
-
-test("Quit Lunar saves are rejected during a launch and an active session", async () => {
-  let saves = 0;
-  let resolveLaunch;
-  const invoke = fakeInvoke({
-    ...twoKeyHandlers,
-    [CMD.setQuitLunarAfterLaunch]: () => {
-      saves += 1;
-      return { useExternalOverlay: true, quitLunarAfterLaunch: true, health: "valid" };
-    },
-    [CMD.launchLunar]: () =>
-      new Promise((resolve) => {
-        resolveLaunch = () =>
-          resolve({
-            status: "launched",
-            generation: 3,
-            outcome: { useExternalOverlay: true, action: "game_launch_requested" },
-          });
-      }),
-  });
-  const ctrl = createLaunchController(invoke);
-  await ctrl.refreshPreferences();
-  const launching = ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
-  await ctrl.setQuitLunar(true);
-  assert.equal(saves, 0);
-  resolveLaunch();
-  await launching;
-  await ctrl.setQuitLunar(true);
-  assert.equal(saves, 0);
-  assert.equal(ctrl.getState().quitLunar, false);
-});
-
 test("launch_cooldown surfaces the backend message on the rejection surface", async () => {
   const withMessage = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "rejected",
       code: "launch_cooldown",
       message: "The previous launch may still be starting - try again in 24s.",
@@ -751,7 +559,7 @@ test("launch_cooldown surfaces the backend message on the rejection surface", as
   });
   const ctrl = createLaunchController(withMessage);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.activeOutcome, null);
   assert.equal(st.launchPhase, "idle");
@@ -761,11 +569,11 @@ test("launch_cooldown surfaces the backend message on the rejection surface", as
 test("a message-less launch_cooldown falls back to honest copy, not the raw code", async () => {
   const bare = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchLunar]: () => ({ status: "rejected", code: "launch_cooldown" }),
+    [CMD.launchForge]: () => ({ status: "rejected", code: "launch_cooldown" }),
   });
   const ctrl = createLaunchController(bare);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   const { prefError } = ctrl.getState();
   assert.equal(
     prefError,
@@ -777,7 +585,7 @@ test("a message-less launch_cooldown falls back to honest copy, not the raw code
 test("stale_preference resynchronizes the overlay choice", async () => {
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "rejected",
       code: "stale_preference",
       preferences: { useExternalOverlay: false, health: "valid" },
@@ -785,7 +593,7 @@ test("stale_preference resynchronizes the overlay choice", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.confirmedOverlay, false);
 });
@@ -794,7 +602,7 @@ test("launch_unconfirmed starts progress and keeps loading phase", async () => {
   let progressStarted = 0;
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "launched",
       generation: 4,
       outcome: {
@@ -805,7 +613,7 @@ test("launch_unconfirmed starts progress and keeps loading phase", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", {
+  await ctrl.launch("forge", {
     onLaunchReply() {},
     onProgressStart() {
       progressStarted += 1;
@@ -818,7 +626,7 @@ test("launch_unconfirmed starts progress and keeps loading phase", async () => {
 test("invalidateSession orphans stale callbacks and reset restores idle home", async () => {
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "launched",
       generation: 5,
       outcome: {
@@ -829,7 +637,7 @@ test("invalidateSession orphans stale callbacks and reset restores idle home", a
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchGen, 5);
   ctrl.invalidateSession();
   const st = ctrl.getState();
@@ -849,7 +657,7 @@ test("a stale lobby poll callback after invalidateSession is dropped", async () 
   let resolvePoll;
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "launched",
       generation: 6,
       outcome: {
@@ -864,7 +672,7 @@ test("a stale lobby poll callback after invalidateSession is dropped", async () 
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   ctrl.bumpPollGen();
   let delivered = 0;
   const pending = ctrl.pollLobbyOnce({
@@ -883,7 +691,7 @@ test("a second launch after reset uses the fresh backend generation", async () =
   let generation = 5;
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchLunar]: () => ({
+    [CMD.launchForge]: () => ({
       status: "launched",
       generation,
       outcome: {
@@ -894,12 +702,12 @@ test("a second launch after reset uses the fresh backend generation", async () =
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchGen, 5);
   ctrl.invalidateSession();
   ctrl.resetLaunchSession({ useExternalOverlay: true, health: "valid" });
   generation = 6;
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.launchGen, 6, "fresh generation adopted end to end");
   assert.equal(st.activeOutcome?.action, "game_launch_requested");

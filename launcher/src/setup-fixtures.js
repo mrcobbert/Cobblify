@@ -17,36 +17,14 @@ const tgt = (kind, state, message, extra = {}) =>
     extra,
   );
 
-const LUNAR_READY = tgt("lunar", "ready", "Lunar Client");
-const LUNAR_ABSENT = tgt("lunar", "absent", "Lunar Client is not installed.", {
-  issue: ISSUE.MISSING_LAUNCHER,
-});
-const LUNAR_UNINITIALIZED = tgt("lunar", "blocked", "Run Lunar once, then reopen Cobblify.", {
-  issue: ISSUE.UNINITIALIZED_LUNAR,
-});
-const LUNAR_RUNNING = tgt(
-  "lunar",
-  "blocked",
-  "Quit Lunar completely with ⌘Q, then return to Cobblify.",
-  { issue: ISSUE.RUNNING_LUNAR },
-);
-const LUNAR_ERROR = tgt("lunar", "error", "Setup failed.", {
-  issue: ISSUE.SETUP_ERROR,
-  detail: "The bundled Lunar jar is corrupt.",
-});
-
 const FORGE_READY = tgt("forge", "ready", "Prism 1.8.9");
-const FORGE_BLOCKED = tgt("forge", "blocked", "Conflicting jars.", {
-  issue: ISSUE.CONFLICTS,
-  has_setup_folder: true,
-});
 const FORGE_ERROR = tgt("forge", "error", "Setup failed.", {
   issue: ISSUE.SETUP_ERROR,
   detail: "Cannot create mods: permission denied.",
 });
 // Not set up: Prism is offered as is (Cobblify makes its own instance; no pick).
 const FORGE_SETUP = tgt("forge", "absent", "Set up Prism.");
-// Set up with Forge (or other pins) before: the visible new setup.
+// Set up before with other pins: the visible new setup.
 const FORGE_NEW_SETUP = tgt("forge", "absent", "Prism needs a new setup.", {
   issue: ISSUE.PRISM_NEW_SETUP,
   set_up: true,
@@ -59,120 +37,42 @@ const FORGE_NO_JAR = tgt("forge", "absent", "This copy does not include Prism su
 });
 
 export const PREVIEW_STATUS = {
-  lunarReady: {
-    state: "ready",
-    message:
-      "Cobblify v0.9.0 ready for Lunar Client - Right Shift for settings in game",
-    mod_version: "0.9.0",
-    targets: [LUNAR_READY, FORGE_SETUP],
-  },
-  bothReady: {
-    state: "ready",
-    message:
-      "Cobblify v0.9.0 ready for Lunar Client and Prism 1.8.9 - Right Shift for settings in game",
-    mod_version: "0.9.0",
-    targets: [LUNAR_READY, FORGE_READY],
-  },
-  lunarBlocked: {
-    state: "blocked",
-    message: "Quit Lunar completely with ⌘Q, then return to Cobblify.",
-    mod_version: "0.9.0",
-    targets: [LUNAR_RUNNING, FORGE_NO_JAR],
-  },
-  lunarUninitialized: {
-    state: "blocked",
-    message: "Run Lunar once, then reopen Cobblify.",
-    mod_version: "0.9.0",
-    targets: [LUNAR_UNINITIALIZED, FORGE_SETUP],
-  },
-  lunarAbsent: {
-    state: "blocked",
-    message: "Setup needed.",
-    mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_SETUP],
-  },
-  lunarError: {
-    state: "error",
-    message: "Setup failed.",
-    mod_version: "0.9.0",
-    targets: [LUNAR_ERROR, FORGE_SETUP],
-  },
-  lunarJars: {
-    state: "blocked",
-    message: "Conflicting jars.",
-    mod_version: "0.9.0",
-    targets: [
-      tgt("lunar", "blocked", "Conflicting jars.", {
-        issue: ISSUE.CONFLICTS,
-        has_setup_folder: true,
-      }),
-      FORGE_NO_JAR,
-    ],
-  },
   prismSetup: {
     state: "blocked",
     message: "Setup needed.",
     mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_SETUP],
+    targets: [FORGE_SETUP],
   },
   prismNoInstances: {
     state: "blocked",
     message: "Install Prism Launcher to set up Prism.",
     mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_NO_PRISM],
+    targets: [FORGE_NO_PRISM],
   },
   prismNewSetup: {
     state: "blocked",
     message: "Prism needs a new setup.",
     mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_NEW_SETUP],
+    targets: [FORGE_NEW_SETUP],
   },
   forgeReady: {
     state: "ready",
     message:
       "Cobblify v0.9.0 ready for Prism 1.8.9 - Right Shift for settings in game",
     mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_READY],
-  },
-  forgeBlocked: {
-    state: "blocked",
-    message: "Conflicting jars.",
-    mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_BLOCKED],
+    targets: [FORGE_READY],
   },
   forgeError: {
     state: "error",
     message: "Setup failed.",
     mod_version: "0.9.0",
-    targets: [LUNAR_ABSENT, FORGE_ERROR],
-  },
-  dualConflict: {
-    state: "blocked",
-    message: "Conflicting jars.",
-    mod_version: "0.9.0",
-    targets: [
-      tgt("lunar", "blocked", "Conflicting jars.", {
-        issue: ISSUE.CONFLICTS,
-        has_setup_folder: true,
-      }),
-      tgt("forge", "blocked", "Conflicting jars.", {
-        issue: ISSUE.CONFLICTS,
-        has_setup_folder: true,
-      }),
-    ],
-  },
-  mixedReady: {
-    state: "ready",
-    message:
-      "Cobblify v0.9.0 ready for Lunar Client - Right Shift for settings in game",
-    mod_version: "0.9.0",
-    targets: [LUNAR_READY, FORGE_SETUP],
+    targets: [FORGE_ERROR],
   },
   noPrismBuild: {
     state: "blocked",
     message: "This copy does not include Prism support.",
     mod_version: "0.8.0",
-    targets: [LUNAR_ABSENT, FORGE_NO_JAR],
+    targets: [FORGE_NO_JAR],
   },
   bundleError: {
     state: "error",
@@ -183,63 +83,41 @@ export const PREVIEW_STATUS = {
 };
 
 export const PREVIEW_SETUP_KEYS = [
-  "lunarReady",
-  "lunarBlocked",
-  "lunarUninitialized",
-  "lunarAbsent",
-  "lunarError",
-  "lunarJars",
   "prismSetup",
   "prismNoInstances",
   "prismNewSetup",
   "forgeReady",
-  "forgeBlocked",
   "forgeError",
-  "dualConflict",
-  "mixedReady",
-  "bothReady",
   "noPrismBuild",
   "bundleError",
 ];
 
 export const PREVIEW_SETUP_LABELS = {
-  lunarReady: "Lunar ready",
-  lunarBlocked: "Quit Lunar",
-  lunarUninitialized: "Run Lunar once",
-  lunarAbsent: "No Lunar",
-  lunarError: "Lunar error",
-  lunarJars: "Jar conflict",
   prismSetup: "Set up Prism",
   prismNoInstances: "No Prism",
   prismNewSetup: "Prism new setup",
   forgeReady: "Prism ready",
-  forgeBlocked: "Prism blocked",
   forgeError: "Prism error",
-  dualConflict: "Both conflict",
-  mixedReady: "Mixed ready",
-  bothReady: "Both ready",
   noPrismBuild: "No Prism build",
   bundleError: "Bundle error",
 };
 
 export const PREVIEW_STATUS_ALIASES = {
-  ready: "lunarReady",
-  lunar: "lunarBlocked",
-  jars: "lunarJars",
+  ready: "forgeReady",
   forge: "prismSetup",
-  both: "bothReady",
   oldbundle: "noPrismBuild",
   error: "bundleError",
   prismIncompatible: "prismNewSetup",
 };
 
+/** A key it doesn't know (an older preview link) opens the ready Prism home. */
 export function resolvePreviewStatus(key) {
   const canonical = PREVIEW_STATUS_ALIASES[key] ?? key;
-  return PREVIEW_STATUS[canonical] ?? PREVIEW_STATUS.lunarReady;
+  return PREVIEW_STATUS[canonical] ?? PREVIEW_STATUS.forgeReady;
 }
 
 const TOP_LEVEL_STATES = new Set(["ready", "blocked", "error"]);
-const TARGET_KINDS = new Set(["lunar", "forge"]);
+const TARGET_KINDS = new Set(["forge"]);
 const TARGET_STATES = new Set(["ready", "blocked", "absent", "error"]);
 const TARGET_ACTIONS = new Set(["none", "choose"]);
 const ISSUE_CODES = new Set(Object.values(ISSUE));

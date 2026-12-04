@@ -3,7 +3,7 @@ import "./ui/tokens.css";
 import "./dash.css";
 import "./ui/app.css";
 
-import { PREVIEW_STATUS, resolvePreviewStatus } from "./setup-fixtures.js";
+import { resolvePreviewStatus } from "./setup-fixtures.js";
 import { PREVIEW_LOBBY } from "./board-fixtures.js";
 import { PREVIEW_UPDATE, resolvePreviewUpdate } from "./update-fixtures.js";
 import { createConnectionModel } from "./connection-state.js";
@@ -21,7 +21,6 @@ import {
   abortLaunchSession,
   beginSetup,
   gameTheme,
-  lunarVersionReady,
   openInfo,
   quitApp,
   resetSessionEnd,
@@ -33,10 +32,10 @@ import { installWindowChrome } from "./window-chrome.js";
 import { manualRouteSubtitleFor } from "./connection-view.js";
 import { launchViewRoute } from "./launch-view-route.js";
 import { createApp } from "./ui/app.js";
-import { CL, uiId } from "./ui/art.js";
+import { CL } from "./ui/art.js";
 import { NEW_PLAYER_THEME, themeFor } from "./ui/accent.js";
 import { setAccent, setFont, watchUnits, wordmark } from "./ui/kit.js";
-import { homeModel, isInstalled, prismInstances, setUpClients, sheetModel, stuckAfter } from "./ui/model.js";
+import { homeModel, isInstalled, sheetModel, stuckAfter } from "./ui/model.js";
 
 const el = (id) => document.getElementById(id);
 const stage = el("stage");
@@ -47,12 +46,12 @@ const connAnnounce = el("conn-announce");
 /**
  * The Tauri bridge is injected by the app shell (withGlobalTauri). Outside it -
  * `npm run dev` in a browser - fall back to a stub so the whole flow can be
- * watched without touching the real Lunar config or the mod's lobby.json.
- *   ?state=lunarReady|prismChoose|bothReady|…  picks the initial setup case
+ * watched without touching the real Prism instance or the mod's lobby.json.
+ *   ?state=forgeReady|prismSetup|prismNoInstances|…  picks the initial setup case (setup-fixtures.js)
  *   ?update=consent|checking|available|critical|downloading|…  updater state
  *   ?ctx=lobby|unsupported|disconnected  lobby dashboard / disconnected
- *   ?outcome=wrong_version|not_loaded  how a preview launch ends (launch_progress' outcome)
- *   ?first=1  a Prism preview launch is a made instance's first (Downloading Minecraft)
+ *   ?outcome=not_loaded|not_started  how a preview launch ends (launch_progress' outcome)
+ *   ?first=1  a preview launch is a new instance's first (Downloading Minecraft)
  *   ?ctx=preexisting_game|session_ended|session_changed|launch_aborted (+ _resetting)|join|manual
  *   ?ctx=queueSolo|queueDoubles|queueThrees|queueFours
  *   ?ctx=gameSolo|gameDoubles|gameThrees|gameFours|game4v4
@@ -64,26 +63,22 @@ const invoke = window.__TAURI__?.core?.invoke ?? previewInvoke;
 const chromeReady = window.__TAURI__ ? installWindowChrome(window, invoke) : Promise.resolve();
 
 let previewLaunchAt = null;
-let previewLaunchForge = false;
 let previewUpdateKey = "consent";
-/** Preview: clients whose download page was opened (installed 2.4 s later), and clients set up meanwhile. */
+/** Preview: Prism once its download page was opened (installed 2.4 s later), and once set up meanwhile. */
 const previewInstalled = new Set();
 const previewDone = new Set();
 let previewSetupGen = 0;
 let previewFailed = null;
 
-/** Preview: a fixture with the 0.18 facts (installed, set_up, instances) and what happened since. */
+/** Preview: a fixture with the 0.18 facts (installed, set_up) and what happened since. */
 function previewStatus(which) {
   const s = resolvePreviewStatus(which);
   return {
     ...s,
     targets: s.targets.map((t) => {
       const done = previewDone.has(t.kind);
-      const out = { ...t, installed: t.issue !== "missing_launcher" || previewInstalled.has(t.kind), set_up: t.state === "ready" || done };
+      const out = { ...t, installed: t.issue !== "missing_launcher" || previewInstalled.has(t.kind), set_up: t.state === "ready" || t.set_up === true || done };
       if (done && t.state !== "ready") Object.assign(out, { state: "ready", issue: null, action: "none", candidates: [] });
-      if (t.kind === "forge") {
-        out.instances = (t.candidates ?? []).map((c, i) => ({ id: c.id, name: c.name, detail: "1.8.9", last_launch_ms: 100 - i }));
-      }
       return out;
     }),
   };
@@ -137,7 +132,7 @@ function previewInvoke(command, args) {
   }
 
   if (command === "begin_setup") {
-    return Promise.resolve(previewSetupRun(args?.kind ?? "lunar", 1));
+    return Promise.resolve(previewSetupRun(args?.kind ?? "forge", 1));
   }
   if (command === "resume_setup") {
     if (!previewFailed || previewFailed.kind !== args?.kind) return Promise.reject("nothing_to_resume");
@@ -150,42 +145,19 @@ function previewInvoke(command, args) {
   }
 
   if (command === "get_launcher") {
-    const kind = args?.kind ?? "lunar";
+    const kind = args?.kind ?? "forge";
     setTimeout(() => previewInstalled.add(kind), 2400);
-    return Promise.resolve({
-      installed: kind === "forge" ? !PREVIEW_STATUS.prismNoInstances : false,
-      download_url:
-        kind === "forge"
-          ? "https://prismlauncher.org/download/"
-          : "https://www.lunarclient.com/download",
-    });
+    return Promise.resolve({ installed: false, download_url: "https://prismlauncher.org/download/" });
   }
 
-  if (command === "open_launcher" || command === "open_setup_location") {
+  if (command === "open_launcher") {
     return Promise.resolve();
-  }
-
-  if (command === "lunar_version_ready") {
-    return Promise.resolve("unknown");
-  }
-
-  if (command === "choose_forge_target") {
-    return Promise.resolve(PREVIEW_STATUS.bothReady);
   }
 
   if (command === "launch_preferences") {
     return Promise.resolve({
       useExternalOverlay: true,
-      quitLunarAfterLaunch: false,
       health: "missing",
-    });
-  }
-
-  if (command === "set_quit_lunar_after_launch") {
-    return Promise.resolve({
-      useExternalOverlay: true,
-      quitLunarAfterLaunch: args?.enabled ?? false,
-      health: "valid",
     });
   }
 
@@ -239,7 +211,7 @@ function previewInvoke(command, args) {
   if (command === "reset_session_end" || command === "abort_launch_session") {
     return Promise.resolve({
       status: "ok",
-      preferences: { useExternalOverlay: true, quitLunarAfterLaunch: false, health: "valid" },
+      preferences: { useExternalOverlay: true, health: "valid" },
     });
   }
 
@@ -248,9 +220,8 @@ function previewInvoke(command, args) {
     return Promise.resolve();
   }
 
-  if (command === "launch_lunar" || command === "launch_forge") {
+  if (command === "launch_forge") {
     previewLaunchAt = Date.now();
-    previewLaunchForge = command === "launch_forge";
     return Promise.resolve({
       status: "launched",
       outcome: {
@@ -287,11 +258,11 @@ function previewInvoke(command, args) {
   if (command === "launch_progress") {
     const q = new URLSearchParams(location.search);
     const t = previewLaunchAt ? Date.now() - previewLaunchAt : 0;
-    const prefix = previewLaunchForge ? "forge_" : "";
+    const prefix = "forge_";
     const outcome = q.get("outcome");
     if (outcome && t >= 2300) return Promise.resolve({ stage: `${prefix}discovered`, percent: 60, outcome });
-    // A made instance's first launch: Prism downloads Minecraft first (prototype pacing).
-    const download = previewLaunchForge && q.get("first") ? 3200 : 0;
+    // A new instance's first launch: Prism downloads Minecraft first (prototype pacing).
+    const download = q.get("first") ? 3200 : 0;
     if (download && t >= 900 && t < 900 + download) {
       return Promise.resolve({ stage: "forge_downloading", percent: 22 });
     }
@@ -337,34 +308,16 @@ watchUnits();
 setAccent(NEW_PLAYER_THEME.accent);
 setFont(NEW_PLAYER_THEME.font);
 
-const CLIENT_KEY = "cobblify.client";
-function readStoredClient() {
-  try {
-    return window.localStorage?.getItem(CLIENT_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-function storeClient(id) {
-  try {
-    window.localStorage?.setItem(CLIENT_KEY, id);
-  } catch {
-    // a remembered client is a convenience: without storage the first ready client is used
-  }
-}
-
 let lastStatus = { state: "loading", targets: [] };
 let refreshTimer = null;
 let suppressRefresh = false;
-/** The remembered client (decision 5). */
-let selected = readStoredClient();
 /** The latest backend launch stage (progress.rs), shown as the Launch key's phase. */
 let progressStage = null;
 /**
  * How the last launch ended when Cobblify did not come up in it: the progress poll's
- * `outcome` ("wrong_version" | "not_loaded") and the client it was for. Kept on the home the
- * launch returns to, until the next launch or another client is picked.
- * @type {{ outcome: string, kind: string } | null}
+ * `outcome` ("not_loaded" | "not_started"). Kept on the home the launch returns to, until the
+ * next launch or setup.
+ * @type {string | null}
  */
 let launchOutcome = null;
 /** The dev switch's value while its save is in flight. */
@@ -373,10 +326,10 @@ let devPending = null;
 let openInfoReply = null;
 let openPlayed = false;
 let themeKind = null;
-/** The last home model drawn (the add-wait follows through only on an idle home). */
+/** The last home model drawn. */
 let lastHome = null;
 
-// ── setting a client up (spec-flows.md §1.1-1.7) ────────────────────────────
+// ── setting Prism up (spec-flows.md §1.1-1.7) ───────────────────────────────
 /** The setup run the window shows (a `setup://progress` snapshot), or null. Failed stays until Try again. */
 let setupSnap = null;
 /** The check whose island part hangs grey (model.stuckAfter). */
@@ -387,69 +340,26 @@ let setupHolding = false;
 let doneGen = -1;
 /** A begin/resume request is in flight (one setup at a time). */
 let setupRequest = false;
-/** First run: the client whose download page was opened; setup starts by itself once it is installed. */
-let installWait = null;
-/** Home: "Add <client>" opened its download page; its setup starts once it is installed and home is idle. Session only. */
-let addWait = null;
-/** The Prism instance pick: { picked } while it is up. */
-let pick = null;
-/** Setup just finished: the ready line (one client) until the next launch or pick. */
+/** First run: Prism's download page was opened; setup starts by itself once Prism is installed. */
+let installWait = false;
+/** Setup just finished: the ready line until the next launch. */
 let freshSetup = false;
 
 const INSTALL_POLL_MS = 2000;
 let installTimer = null;
 
 const ui = createApp(el("app"), {
-  play: (id) => startLaunch(CL[id]?.kind ?? "lunar"),
-  select: (id) => {
-    if (launchOutcome && launchOutcome.kind !== CL[id]?.kind) launchOutcome = null;
-    selected = id;
-    freshSetup = false;
-    // picking a set-up client drops Add's wait: Launch is back for it
-    addWait = null;
-    storeClient(id);
-    refreshUi();
-  },
-  // Choose Your Setup's installed row; settings Repair; the add row of an installed client.
-  setupNow: (id) => addClient(id),
-  // Choose Your Setup's row for a client that isn't installed: its download page, then wait for the install.
-  // Add's wait: the missing client's row opens its download page again and keeps waiting.
-  get: (id) => (addWait === id ? openDownload(id) : awaitInstall(id)),
-  add: (desc) => {
-    if (!desc) return;
-    if (desc.installed) {
-      addClient(desc.id);
-      return;
-    }
-    // Settings' Add before anything is set up: the first run's own wait.
-    if (!setUpClients(lastStatus).length) {
-      awaitInstall(desc.id);
-      return;
-    }
-    addWait = desc.id;
-    // Launch is paused while it waits: "Set Lunar to 1.8.9" must not relaunch by itself under it.
-    if (launchOutcome?.outcome === "wrong_version") launchOutcome = null;
-    openDownload(desc.id);
-    refreshUi();
-    watchInstall();
-  },
+  play: () => startLaunch(),
   download: (id) => openDownload(id),
   openClient: (id) => {
     invoke("open_launcher", { kind: CL[id].kind }).catch((e) => console.warn("open_launcher failed", e));
   },
   retrySetup: () => retrySetup(),
-  repairSetup: (id) => addClient(id),
-  setupPrism: () => {
-    const id = pick?.picked ?? prismInstances(lastStatus)[0]?.id;
-    addClient("prism", id ?? undefined);
-  },
-  pick: (id) => {
-    if (!pick) return;
-    pick = { picked: id };
-    refreshUi();
-  },
-  // Settings' Prism Repair: Prism's setup again (no instance pick: Cobblify's own instance).
-  change: () => addClient("prism"),
+  repairSetup: () => setUpPrism(),
+  // Set up Prism (home's first run, or Settings): its setup, or its download page and the wait for the install.
+  setupPrism: () => (isInstalled(lastStatus) ? setUpPrism() : awaitInstall()),
+  // Settings' Prism Repair: Prism's setup again (Cobblify's own instance).
+  change: () => setUpPrism(),
   refresh: () => {
     invoke("refresh_setup")
       .then((next) => next && setStatus(next))
@@ -463,7 +373,6 @@ const ui = createApp(el("app"), {
   },
   update: (action) => updateController.action(action),
   setOverlay: (on) => launchController.setOverlay(on),
-  setQuitLunar: (on) => launchController.setQuitLunar(on),
   setAutoUpdate: (on) => updateController.action(on ? "enable" : "disable"),
   setDev: (on) => {
     devPending = on;
@@ -473,21 +382,17 @@ const ui = createApp(el("app"), {
       refreshUi();
     });
   },
-  // Repair re-runs Lunar's setup through the flow (default 12).
-  repairLunar: () => addClient("lunar"),
-  // The sheet or What's New closed: the add-wait may follow through now.
-  idle: () => addWaitGo(),
 });
 
-/** First run: the client's download page opens and Choose Your Setup waits for the install (spec 1.1). */
-function awaitInstall(id) {
-  installWait = id;
-  openDownload(id);
+/** First run: Prism's download page opens and Set up Prism waits for the install (spec 1.1). */
+function awaitInstall() {
+  installWait = true;
+  openDownload("prism");
   refreshUi();
   watchInstall();
 }
 
-/** Opens a client's download page in the browser (get_launcher). */
+/** Opens Prism's download page in the browser (get_launcher). */
 function openDownload(id) {
   invoke("get_launcher", { kind: CL[id].kind }).catch((e) => console.warn("get_launcher failed", e));
 }
@@ -497,21 +402,19 @@ const setupShown = () => setupSnap != null;
 const setupRunning = () => setupRequest || (setupSnap != null && setupSnap.phase !== "failed");
 
 /**
- * Sets a client up (proto addClient): the menu and the sheet close, a pending wait is dropped. Prism always gets
- * Cobblify's own Ornithe instance, so there is no instance pick.
+ * Sets Prism up (proto addClient): the sheet closes, a pending install wait is dropped. Prism always gets Cobblify's
+ * own Ornithe instance.
  */
-async function addClient(id, instanceId) {
+async function setUpPrism() {
   if (setupRunning()) return;
   const st = launchController.getState();
   if (st.activeOutcome != null || st.launchBusy) return;
   ui.closeOverlays();
-  installWait = null;
-  if (addWait === id) addWait = null;
-  pick = null;
-  const kind = CL[id].kind;
+  installWait = false;
+  const kind = CL.prism.kind;
   setupRequest = true;
   try {
-    const snap = await beginSetup(invoke, kind, instanceId);
+    const snap = await beginSetup(invoke, kind);
     setupRequest = false;
     onSetupSnapshot(snap, { fromReply: true, fresh: true });
   } catch (e) {
@@ -536,19 +439,11 @@ async function retrySetup() {
       // The backend no longer holds the failure (it began elsewhere, or restarted): start over.
       setupSnap = null;
       setupStuckAt = null;
-      addClient(uiId(kind));
+      setUpPrism();
       return;
     }
     console.warn("resume_setup failed", kind, e);
   }
-}
-
-/** The Prism instance pick: the most recently played instance is preselected (the backend sorts them). */
-function openPick() {
-  if (setupRunning()) return;
-  ui.closeOverlays();
-  pick = { picked: prismInstances(lastStatus)[0]?.id ?? null };
-  refreshUi();
 }
 
 /**
@@ -566,7 +461,6 @@ function onSetupSnapshot(s, { fromReply = false, fresh = false } = {}) {
   if (fresh || (setupSnap && s.gen !== setupSnap.gen && setupStuckAt != null && s.check < setupStuckAt)) setupStuckAt = null;
   setupStuckAt = stuckAfter(setupStuckAt, s);
   setupSnap = s;
-  pick = null;
   freshSetup = false;
   if (s.phase === "done") {
     finishSetup(s);
@@ -577,7 +471,7 @@ function onSetupSnapshot(s, { fromReply = false, fresh = false } = {}) {
 
 /**
  * The last check passed: the bar holds full while the last part and then the bed land, and Launch comes with the
- * bed (proto setupDone). Meanwhile the status is read again, so home has the new client.
+ * bed (proto setupDone). Meanwhile the status is read again, so home has Prism set up.
  */
 function finishSetup(s) {
   setupHolding = true;
@@ -585,16 +479,12 @@ function finishSetup(s) {
   refreshUi();
   const land = new Promise((r) => setTimeout(r, ui.buildEnd()));
   Promise.all([refreshStatusQuietly(), land]).then(() => {
-    const id = uiId(s.kind);
     setupHolding = false;
     setupSnap = null;
     setupStuckAt = null;
-    selected = id;
-    storeClient(id);
     freshSetup = true;
     launchOutcome = null;
     refreshUi();
-    addWaitGo();
   });
 }
 
@@ -615,36 +505,6 @@ async function refreshStatusQuietly() {
   }
 }
 
-/**
- * An idle home (proto idleHome): Launch (or Add's wait) showing, nothing running, no sheet, no What's New, no setup
- * or pick.
- */
-function homeIdle() {
-  const s = ui.state;
-  return (
-    !!lastHome &&
-    (lastHome.hero.kind === "play" || (addWait != null && lastHome.hero.kind === "setup")) &&
-    !lastHome.launching &&
-    !lastHome.under?.kind?.match(/setLunar|notLoaded/) &&
-    !setupShown() &&
-    !setupRequest &&
-    !pick &&
-    stage.dataset.view !== "dash" &&
-    !s.sheetOpen &&
-    !s.modal &&
-    s.view === "home"
-  );
-}
-
-/** Add's wait: once that client is installed and home is idle, its setup starts. */
-function addWaitGo() {
-  if (!addWait || !isInstalled(lastStatus, addWait) || !homeIdle()) return false;
-  const id = addWait;
-  addWait = null;
-  addClient(id);
-  return true;
-}
-
 /** Polls detection every 2 s while an install is awaited (default 2). */
 function watchInstall() {
   if (installTimer) return;
@@ -653,7 +513,7 @@ function watchInstall() {
 
 let installPollInFlight = false;
 async function pollInstall() {
-  if (!installWait && !addWait) {
+  if (!installWait) {
     clearInterval(installTimer);
     installTimer = null;
     return;
@@ -670,8 +530,7 @@ async function pollInstall() {
   } finally {
     installPollInFlight = false;
   }
-  if (installWait && isInstalled(lastStatus, installWait)) addClient(installWait);
-  else addWaitGo();
+  if (installWait && isInstalled(lastStatus)) setUpPrism();
 }
 
 // The home window and the post-launch dashboard take turns: stage.dataset.view
@@ -695,8 +554,7 @@ function launchView() {
     phase: st.launchPhase,
     busy: st.launchBusy,
     stage: progressStage,
-    outcome: launchOutcome?.outcome ?? null,
-    outcomeKind: launchOutcome?.kind ?? null,
+    outcome: launchOutcome,
     prefError: st.prefError,
     prefHealth: st.prefHealth,
     prefUncertain: st.prefUncertain,
@@ -713,13 +571,10 @@ function refreshUi() {
   const version = openInfoReply?.version || update.currentVersion || "";
   const home = homeModel({
     status: lastStatus,
-    selected,
     launch,
     update,
     setup: setupSnap ? { snap: setupSnap, stuckAt: setupStuckAt } : null,
     wait: installWait,
-    addWait,
-    pick,
     freshSetup,
   });
   lastHome = home;
@@ -729,15 +584,13 @@ function refreshUi() {
     update,
     overlayOn: st.optimisticOverlay,
     overlaySaving: st.prefSaving,
-    quitLunarOn: st.quitLunar,
-    quitLunarSaving: st.quitLunarSaving,
     version,
     devPending,
-    setupActive: setupShown() || setupRequest || !!pick,
+    setupActive: setupShown() || setupRequest,
   });
   ui.update({ home, sheet, version, dev: update.updateChannel === "dev" });
   el("dash-dev").hidden = update.updateChannel !== "dev";
-  applyTheme(home.sel);
+  applyTheme();
   maybeOpen(home);
   maybeShowWindow();
 }
@@ -767,9 +620,9 @@ function maybeShowWindow() {
 }
 setTimeout(showWindow, SHOW_WINDOW_MAX_MS);
 
-/** The launcher wears the accent and font of the client you play (decision 8). */
-function applyTheme(sel) {
-  const kind = sel ? CL[sel].kind : "lunar";
+/** The launcher wears the accent and font of the game you play in Prism (decision 8). */
+function applyTheme() {
+  const kind = CL.prism.kind;
   if (kind === themeKind) return;
   themeKind = kind;
   gameTheme(invoke, kind)
@@ -789,7 +642,7 @@ function applyTheme(sel) {
  */
 function maybeOpen(home) {
   if (openPlayed || !openInfoReply || document.hidden || lastStatus.state === "loading" || home.launching) return;
-  if (!openInfoReply.updated && home.solo && home.hero?.kind === "setup") {
+  if (!openInfoReply.updated && home.solo && home.hero?.act === "setup-prism") {
     openPlayed = true;
     return;
   }
@@ -822,19 +675,18 @@ function setStatus(status) {
 }
 
 // ── launch: stay on the homepage, narrate boot progress, poll lobby.json ───
-// Launches never join a server: Lunar opens through the bare play link, Prism
-// without --server, and the player joins Hypixel themselves. The dashboard
-// opens once Cobblify reports in (progress `loaded`, or an acknowledged
-// snapshot of this game), asking the player to join Hypixel until a live
-// snapshot draws the board - never from cosmetic progress alone. A progress `outcome` (wrong Lunar version,
-// Cobblify didn't load) ends the launch back on home with that outcome.
+// Launches never join a server: Prism starts without --server, and the player
+// joins Hypixel themselves. The dashboard opens once Cobblify reports in
+// (progress `loaded`, or an acknowledged snapshot of this game), asking the
+// player to join Hypixel until a live snapshot draws the board - never from
+// cosmetic progress alone. A progress `outcome` (Cobblify didn't load, Prism
+// closed first) ends the launch back on home with that outcome.
 const PROGRESS_POLL_MS = 600;
 let progressTimer = null;
 let lobbyTimer = null;
 let lobbyPollInFlight = false;
 let lastKey = null;
 let firstLiveSeen = false;
-let lastLaunchKind = "lunar";
 /** Route-specific manual subtitle preserved across unavailable polls. */
 let manualRouteSubtitle = null;
 /**
@@ -845,7 +697,7 @@ let manualRouteSubtitle = null;
 let homeUntilLive = false;
 /** Cobblify reported in from this launch's game (`loaded`): the window is the dashboard. */
 let gameUp = false;
-/** No game yet ~15 s after the click, Lunar/Prism still up (launch_progress `waiting`). */
+/** No game yet ~15 s after the click, Prism still up (launch_progress `waiting`). */
 let progressWaiting = false;
 /** Overlay off with a confirmed game: no dashboard at all, Cobblify quits once it loaded (overlay-exit.js). */
 let noDashboard = false;
@@ -900,7 +752,7 @@ const connectionShell = createConnectionShell({
         dash.classList.remove("on");
         stage.dataset.view = "home";
         refreshUi();
-        startLaunch(lastLaunchKind, { retry: true });
+        startLaunch({ retry: true });
       },
     },
   },
@@ -1004,8 +856,6 @@ const sessionReset = createSessionReset({
     stage.dataset.view = "home";
     refreshUi();
     updateController.setGameActive(false);
-    // The launch ended: an add-wait follows through on the idle home.
-    addWaitGo();
   },
   refreshHome: async () => {
     const next = await invoke("refresh_setup");
@@ -1063,7 +913,7 @@ function startProgressPolling() {
           progressWaiting = waiting;
           refreshUi();
         }
-        if (p.stage === "settled" || p.stage === "forge_settled") {
+        if (p.stage === "forge_settled") {
           launchController.settleLaunchPhase();
         }
       }
@@ -1082,11 +932,6 @@ function startProgressPolling() {
 }
 
 const launchHooks = {
-  onWrongVersion() {
-    launchOutcome = { outcome: "wrong_version", kind: lastLaunchKind };
-    watchLunarVersion();
-    refreshUi();
-  },
   onLaunchReply(reply) {
     if (reply.status === "preexisting_game") {
       connection.setForcedMode("preexisting_game");
@@ -1113,7 +958,7 @@ const launchHooks = {
     homeUntilLive = view.stayHome;
     // A null subtitle tells the poll handler no manual screen exists.
     manualRouteSubtitle = view.subtitleKind
-      ? manualRouteSubtitleFor(view.subtitleKind, lastLaunchKind)
+      ? manualRouteSubtitleFor(view.subtitleKind)
       : null;
     // Every surviving route polls the lobby. The overlay-off confirmed route
     // polls HEADLESSLY (the marker suppresses its shell) purely so a
@@ -1142,8 +987,8 @@ function releaseRefreshUnlessLive() {
   if (launchController.getState().activeOutcome == null) suppressRefresh = false;
 }
 
-function startLaunch(kind, { retry = false } = {}) {
-  lastLaunchKind = kind;
+function startLaunch({ retry = false } = {}) {
+  const kind = CL.prism.kind;
   suppressRefresh = true;
   progressStage = null;
   progressWaiting = false;
@@ -1154,7 +999,7 @@ function startLaunch(kind, { retry = false } = {}) {
 }
 
 /**
- * The launch ended without Cobblify: the backend's verdict (`wrong_version` / `not_loaded`).
+ * The launch ended without Cobblify: the backend's verdict (`not_loaded` / `not_started`).
  * The session is released through the forcing abort, which
  * guards a game still running so the next Launch cannot start a second one over it - and
  * home shows the outcome. Never kills the game; never quits the app (overlay off quits only
@@ -1162,65 +1007,15 @@ function startLaunch(kind, { retry = false } = {}) {
  */
 function endLaunchWithOutcome(outcome) {
   if (sessionReset.isActive()) return;
-  launchOutcome = { outcome, kind: lastLaunchKind };
+  launchOutcome = outcome;
   stopProgressPolling();
   sessionReset.resetToHome("launch_outcome");
-  if (outcome === "wrong_version") watchLunarVersion();
-}
-
-const VERSION_POLL_MS = 1000;
-/** Ready this many looks in a row before the launch goes on (a moment for Lunar to settle). */
-const VERSION_READY_LOOKS = 3;
-/** The wait gives up after this long; Launch still works by hand. */
-const VERSION_WAIT_MS = 10 * 60 * 1000;
-let versionTimer = null;
-/**
- * While "Set Lunar to 1.8.9" shows, the launch goes on by itself once the player has switched Lunar
- * to 1.8.9 (lunar_version_ready): only after the selection was seen on another version and then
- * reads ready for VERSION_READY_LOOKS looks in a row. A Lunar game seen at any point ends the wait
- * for good - the player is playing from Lunar, and no second game is started - and so does
- * VERSION_WAIT_MS. Each call starts a fresh wait.
- */
-function watchLunarVersion() {
-  clearInterval(versionTimer);
-  const started = Date.now();
-  let sawOther = false;
-  let readyLooks = 0;
-  let inFlight = false;
-  const timer = setInterval(async () => {
-    const waiting = () => versionTimer === timer && launchOutcome?.outcome === "wrong_version" && launchOutcome.kind === "lunar";
-    const stop = () => {
-      clearInterval(timer);
-      if (versionTimer === timer) versionTimer = null;
-    };
-    if (!waiting() || Date.now() - started > VERSION_WAIT_MS) return stop();
-    if (inFlight || setupRunning() || stage.dataset.view === "dash") return;
-    const st = launchController.getState();
-    if (st.launchBusy || st.activeOutcome != null) return;
-    inFlight = true;
-    let seen = "unknown";
-    try {
-      seen = await lunarVersionReady(invoke);
-    } catch {
-      // fail-soft: the next look asks again
-    } finally {
-      inFlight = false;
-    }
-    if (!waiting()) return stop();
-    if (seen === "game") return stop();
-    if (seen === "other") sawOther = true;
-    readyLooks = seen === "ready" && sawOther ? readyLooks + 1 : 0;
-    if (readyLooks < VERSION_READY_LOOKS) return;
-    stop();
-    startLaunch("lunar");
-  }, VERSION_POLL_MS);
-  versionTimer = timer;
 }
 
 /**
  * The lobby poll latched the game's end before the first live snapshot. If Cobblify never
- * came up, the game died early: the progress poll owns that verdict (Weave's log may say
- * wrong version), so ask it once before the ordinary reset.
+ * came up, the game died early: the progress poll owns that verdict (the game's log may say
+ * Cobblify didn't load), so ask it once before the ordinary reset.
  */
 async function resetFromLobby(reason) {
   const gen = launchController.getState().launchGen;

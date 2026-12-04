@@ -6,7 +6,6 @@ const READY = {
   state: "ready",
   mod_version: "0.18.1",
   targets: [
-    { kind: "lunar", state: "ready", label: "Lunar Client" },
     { kind: "forge", state: "ready", label: "Prism" },
   ],
 };
@@ -43,12 +42,10 @@ test("What's New contains keyboard focus, blocks background actions, and release
   $('[data-act="play"]').focus();
   assert.equal($(".modal").contains(document.activeElement), true, "programmatic background focus is contained too");
   $('[data-act="play"]').click();
-  $(".caret").click();
-  $(".caret").dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  $('[data-act="play"]').dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   $(".gear").click();
   await tick();
   assert.equal(calls.filter((c) => c.command.startsWith("launch_")).length, launches);
-  assert.equal($("#client-menu"), null);
   assert.equal($("#sheet").classList.contains("open"), false);
 
   buttons().at(-1).focus();
