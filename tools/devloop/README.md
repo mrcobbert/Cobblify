@@ -159,7 +159,7 @@ instead of failing. Exit status is 1 if any check failed.
 
 The HUD look step (`HL`, cycle 2026-11-14-hud-look) follows the HUD check in `cobdev smoke`. In the `cobdev`
 world at GUI scale 2, Minecraft font, Pale Blue accent and HUD Size Medium, it turns on one module at a time and finds
-it by diffing frames. With its Background on, each module must draw Lunar's see-through panel: every pixel of a ring
+it by diffing frames. With its Background on, each module must draw a see-through panel: every pixel of a ring
 just inside the panel equals the backdrop darkened by alpha 0x6F (Keystrokes: one pixel in each cap). With it off,
 that ring equals the backdrop and the module's content is still drawn. Sub-checks: `HL-bg` (every module),
 `HL-persist` (an Off survives a restart), `HL-potion` (rows, blink), `HL-mapinfo` (accent labels), `HL-keys`
@@ -260,9 +260,7 @@ copy away; with the jar's helper it uses `rewind-export-helper hide` instead. Bo
 release-jar check.
 
 Run `tools/devloop/cobdev` from any checkout with the `ornithe/` project, or
-`/Users/Shared/cobblify-dev/bin/cobdev` from a branch that predates this tool. Forge-era runtimes
-staged by an older cobdev still start with the new `start.sh` (Intel Java 8 and the old agent at
-`/Users/Shared/cobblify-dev/devagent.jar`, which setup leaves alone).
+`/Users/Shared/cobblify-dev/bin/cobdev` from a branch that predates this tool.
 
 ## Rules
 
@@ -275,6 +273,4 @@ staged by an older cobdev still start with the new `start.sh` (Intel Java 8 and 
   hot-swap still work on a server.
 - Input is injected into Pylon's mouse state (not the SDL event queue) and never moves the user's
   real pointer. Real device input, IME and focus behaviour are not exercised.
-- The window shows the Ornithe build, not Lunar. Port UI changes to `lunar/` as usual
-  (`tools/check-tree-drift.sh`).
 - Screens and HUD elements with example data: `cobdev open hud` shows the HUD editor's preview.

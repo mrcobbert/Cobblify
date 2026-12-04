@@ -1,21 +1,9 @@
 # Cobblify Launcher
 
-A small desktop app (macOS and Windows) that installs Cobblify for Lunar
-Client and for Prism Launcher (a Minecraft 1.8.9 Ornithe instance the launcher
-builds itself), and registers it so the mod loads however the game is started.
-
-The two targets are set up **independently**. Either can be absent, blocked or
-broken without taking the other down - a friend with Prism and no Lunar reaches
-a working app, which is exactly what the previous Lunar-only version could not
-do (it called `lunar_config::register` unconditionally and a missing
-`launcher.json` was an app-wide error).
-
-Both platforms are live-verified. On 2026-08-20 the owner reported roughly two
-hours of real Bedwars play across macOS and Windows on 0.9.1 with no surprises:
-launch, deep link, dashboard, and roster all behaved as designed on each.
-`lunar/dist/Install BedwarsQOL (Lunar).bat` remains the manual fallback route on
-Windows. See "Verification status" under "Ship it for Windows" for the two paths
-that real play still has not touched.
+A small desktop app (macOS and Windows) that sets Cobblify up in Prism Launcher and
+launches it. The game is Cobblify's own Minecraft 1.8.9 **Ornithe instance**, which
+the launcher builds itself, so the mod loads whenever the game is started from that
+instance.
 
 ## Launcher updates
 
@@ -23,9 +11,8 @@ The home window includes a compact updater row. Every install checks stable
 metadata at startup and again every six hours (with ±10% jitter). The first run
 offers an inline, non-blocking choice to enable automatic downloads; manual
 **Check** and **Update** actions remain available when automatic downloads are
-off. Downloads are resumable and remain cached after restart, pause while a
-game is active, and are verified with both SHA-256 and the Tauri Minisign key
-before **Restart to update** is offered.
+off. Downloads are resumable and remain cached after restart, and are verified with
+both SHA-256 and the Tauri Minisign key before **Restart to update** is offered.
 
 The stable channel is private: authenticated metadata comes from the existing
 stats Worker, artifacts are streamed from a private R2 bucket through expiring
@@ -52,117 +39,49 @@ only when explicitly started with `--check`.
 
 ## How it works
 
-The launcher writes `-javaagent:<weave agent>` into Lunar's own JVM arguments in
-`~/.lunarclient/settings/launcher.json` (both `settings.jvm-args` and
-`settings.jvmArgs` - Lunar carries both spellings, and the field is global, not
-per-profile).
+Cobblify runs as a Fabric Loader mod on Ornithe (Minecraft 1.8.9), in a Prism Launcher
+instance that the launcher makes and keeps current (see "Prism (Ornithe)" below). The
+launcher never starts Minecraft itself; it asks Prism to.
 
-That is the whole trick, and it is why the launcher is not a "you must launch
-from here" tool: once Lunar's own config carries the agent, Cobblify loads from
-the Dock, from Spotlight, from anywhere.
+**Launch Cobblify** runs the Prism executable that holds the instance with
 
-**Launch Cobblify** (Lunar) fires Lunar's official bare deep link,
+    --launch <instance id>
 
-    open -g "lunarclient://play"
+and nothing else (`launch.rs`). There is never a `--server` argument, so launches
+never join a server: the player joins Hypixel themselves. Before it dispatches, the
+launch re-reads the preferences and refuses a stale External Overlay choice, and it
+stops with **Game Already Running** when a game that exports `lobby.json` is already
+alive (see "Lobby writer identity" below).
 
-which makes Lunar's OWN launcher boot the game on its ACTIVE version profile.
-Launches never join a server: the player joins Hypixel themselves. Lunar has no
-link parameter that picks a version without also joining a server, so the
-version is read at launch from the fresh Weave log instead: a Lunar that is not
-on 1.8.9 ends the launch with "Set Lunar to 1.8.9" + Open.
+Launch progress is read from the instance's `logs/latest.log` (Fabric Loader's
+lines): Fabric started, Fabric listed a non-zero number of mods, then Cobblify's own
+`Cobblify ready (ornithe)` line. The stages are cosmetic and fail-soft. The game's
+JVM is found by its working directory (inside the instance folder) and told apart by
+its OS birth time, never by its command line.
 
-`open -g` avoids stealing focus. Cobblify never hides, minimises or re-hides a
-Lunar or Prism window, on macOS or Windows. Lunar hides its own launcher when
-the game starts (unless its "Launcher visibility on Game Launch" setting is Keep
-Open) and shows it again when the game exits; that setting has no option to
-close it. Lunar stays open after a game. Cobblify quits it in two places only,
-always politely (macOS: a quit to the exe-verified pid, `lunar_quit.rs`;
-Windows: Lunar's own `lunarclient://close-launcher` link), never with a kill:
+## First run and setup
 
-- setup's "Closing Lunar", where it must write `launcher.json`;
-- **Quit Lunar after launch**, a setting that is off by default. Once Cobblify
-  has loaded in the game of a Lunar launch that Lunar confirmed, Cobblify asks
-  Lunar's launcher to quit, once per session, so nothing reappears when the
-  game closes. Never for Prism, an unconfirmed launch (Lunar stays so the
-  player can press Play), a launch that ended without Cobblify, or a game
-  started from Lunar itself. The backend sends it when it proves the load (the
-  progress poll's `loaded` or the first acknowledged lobby snapshot), so with
-  External Overlay off it goes out before Cobblify quits itself. Failures are
-  only logged. The session goes on and ends as usual, and the next Launch
-  reopens Lunar.
+Startup only reads: it never writes into a Prism instance the player has not set up.
+Prism is **set up** once a valid saved Ornithe instance is in the `ornithe` key of
+`~/.cobblify/launcher-targets.json`. A set-up instance still gets the current Cobblify
+jar silently after an update.
 
-Before writing it:
-
-- backs the file up to `launcher.json.bak-cobblify`, once, never overwriting an
-  existing backup - that file is the uninstall path
-- refuses to write while Lunar is running, because Lunar rewrites that file on
-  exit and would clobber the edit
-- preserves any other JVM args, and replaces a stale Weave javaagent rather than
-  appending a second one
-- reads the user's arguments from `settings.jvmArgs` when that key is present
-  (Lunar's own UI writes it), falling back to `settings.jvm-args` only when it
-  is absent, then writes both keys
-- refuses to touch the file at all if the JSON is unparseable
-
-It also installs the jars into `~/.weave/` using a same-directory temp file plus
-an atomic rename, so a running game never sees a half-written jar. Weave loads
-every jar in `~/.weave/mods/`, so the install deletes the older releases the new
-jar replaces: any other `Cobblify-Lunar-<x.y.z>.jar` up to our version, matched
-without regard to case. It deletes them only after the new jar is staged and
-hash-checked. Any other `Cobblify-Lunar-*` entry is left alone and reported as a
-conflict: a newer release, a `-dev` or renamed build, or a symlink. An old
-release that could not be deleted (Windows, game still open) is reported too,
-and the new jar is not installed beside it until the next try.
-
-**Uninstalling on Windows undoes that registration first.** The NSIS
-uninstaller's `NSIS_HOOK_PREUNINSTALL` (`src-tauri/nsis/hooks.nsh`) runs
-`cobblify-launcher.exe --uninstall-lunar-integration`, which strips the Weave
-`-javaagent:` from both jvm keys in `launcher.json` and deletes only the two
-jars the launcher installed - `~/.weave/Weave-Loader-Agent-*.jar` and
-`~/.weave/mods/Cobblify-Lunar-*.jar` - removing `mods/` and `.weave` only if
-they end up empty. The exit code is the contract: `0` done, `3` Lunar is
-running or cannot be determined, `4` another launcher process is alive, `1` an
-I/O error. Both refusals (`3`, `4`) happen before the first write, so they
-guarantee nothing was changed; a `1` can come after `launcher.json` was already
-rewritten (the jar deletion failed), so it means "partially undone, look at
-`~/.weave`". On any non-zero exit the hook shows a message and aborts the
-uninstall so the user can retry. They are not paranoia: Lunar rewrites `launcher.json` when it exits
-and would put back a javaagent whose jar had just been deleted, and the NSIS
-template's own running-app check happens *after* this hook. Residual race: a
-Lunar or Cobblify process started in the milliseconds between the check and
-the write is not covered. `launcher.json.bak-cobblify` is deliberately left in
-place - it is the user's pristine pre-Cobblify copy.
-
-## First run and setup (0.18)
-
-Startup only reads: it never writes into a client the player has not set up. A
-client is **set up** once Cobblify is registered in it (Lunar: our javaagent in
-`launcher.json` and the jar in `~/.weave/mods`; Prism: a valid saved Ornithe instance
-in the `ornithe` key of `~/.cobblify/launcher-targets.json`). A set-up client still gets current jars
-silently after an update.
-
-- **Nothing set up:** the window shows "Choose Your Setup" alone, with no island.
-  Its menu lists Lunar Client and Prism; a client that is not installed
-  carries a download mark. Picking it opens its download page and shows
-  "Install Lunar/Prism" + Download; detection is polled every 2 s and setup
-  starts by itself once it is installed.
+- **Prism not installed:** the window opens Prism's download page and waits for the
+  install (detection is polled every 2 s); setup starts by itself once Prism is
+  installed.
 - **Setup** (`begin_setup` / `resume_setup`, progress on `setup://progress`)
   runs six checks, each held to 0.9 s so the island visibly builds one part per
-  check: Cobblify's own files, the client, sign-in, the client closed (Lunar is
-  quit politely; Prism's instance must not be running), old Cobblify files, then
-  adding Cobblify. It stops at "Sign in to Lunar/Prism" + Open until an account
-  exists, at "Close Minecraft" while that client's game runs, and fails with
-  "Try again" (which resumes at the failed check). Launch arrives with the bed.
-- **Prism:** there is no instance pick. Setup uses the saved Ornithe target, else
-  finds Cobblify's instance by its marker, else makes "Cobblify 1.8.9 Ornithe"
-  (see "Prism (Ornithe)" below). Check 5 pins Java 25 and downloads the pinned
-  mods ("Downloading Java 25" / "Downloading mods" appear only when something
-  downloads); check 6 places the mods and the Cobblify jar and saves the target.
-- **From home**, the client menu's "Add Prism/Lunar" sets the other client up the
-  same way (download + "Install …" wait first when it is missing; it follows
-  through only on an idle home). Settings: Lunar **Repair** re-runs Lunar's
-  setup; Prism **Add** is the same add flow, and **Repair** (once Prism is set up)
-  re-runs Prism's setup.
+  check: Cobblify's own files, Prism and the instance, sign-in, the instance closed
+  (or made), Java 25 and the mods, then adding Cobblify. It stops at "Sign in to
+  Prism" + Open until an account exists, at "Close Minecraft" while the instance's
+  game runs, and fails with "Try again" (which resumes at the failed check). Launch
+  arrives with the bed.
+- **The instance:** setup uses the saved Ornithe target, else finds Cobblify's
+  instance by its marker, else makes "Cobblify 1.8.9 Ornithe" (see "Prism (Ornithe)"
+  below). Check 5 pins Java 25 and downloads the pinned mods ("Downloading Java 25" /
+  "Downloading mods" appear only when something downloads); check 6 places the mods
+  and the Cobblify jar and saves the target.
+- **Settings:** Repair re-runs setup.
 - **The window** is created hidden and shown once the island's first frame is
   drawn (at once without one, 1.5 s at most); the backend shows it after 3 s if
   it is somehow still hidden.
@@ -171,9 +90,8 @@ silently after an update.
 
 The Prism build is Cobblify's own **Ornithe instance**: Minecraft 1.8.9 on Ornithe's
 Fabric Loader, built by the launcher (`ornithe.rs`) with no runtime call to Ornithe's
-meta. The Cobblify jar is `Cobblify-1.8.9-ornithe-<x.y.z>.jar`. Prism is the only
-supported target, because it has a documented instance-id CLI, so Prism can match
-Lunar's one-click launch, progress text and external lobby/queue/game dashboard.
+meta. The Cobblify jar is `Cobblify-1.8.9-ornithe-<x.y.z>.jar`. Prism is the launch
+target because it can start an instance by id from the command line.
 
 **The instance.** It is named `Cobblify 1.8.9 Ornithe` (`(1)`, `(2)`... if the folder
 exists), staged and renamed into Prism's instances directory in one step. Its pack
@@ -186,13 +104,13 @@ first launch, which the UI shows as "Downloading Minecraft".
 **The marker.** `.cobblify-ornithe.json` in the instance folder says Cobblify made it
 and records every file Cobblify placed in `mods/` (name + sha512). A re-run finds the
 instance by it instead of making another, and an instance only counts as ours while
-it has the marker, Minecraft 1.8.9 and Fabric Loader, and no Forge component.
+it has the marker, Minecraft 1.8.9 and Fabric Loader.
 
 **Java 25.** The instance is always pinned to Prism's `java-runtime-epsilon`
 (`OverrideJavaLocation` + `JavaPath` + `IgnoreJavaCompatibility` in the instance's
 `instance.cfg`; Prism's global settings are never written). An existing Prism copy is
 reused; otherwise Java 25 is downloaded from Prism's meta (`java25`) through the same
-hash-checked chain as before. Prism's automatic Java is never used, because an
+hash-checked chain. Prism's automatic Java is never used, because an
 installed 8, 17 or 21 cannot load Argentum or Sarcio.
 
 **What is downloaded.** Each mod is a pin in `ornithe.rs` (URL, size, sha512, platform):
@@ -203,21 +121,6 @@ come only from their upstream GitHub releases and are **never bundled**; a missi
 asset is a failure, not a mirror. A pin change is never fetched silently: the saved
 target carries a fingerprint of the profile, Java 25 and the pins, and a different one
 shows "Prism needs a new setup."
-
-**Settings copy.** A new instance arrives with the player's `options.txt`,
-`resourcepacks/`, `servers.dat` and Cobblify config (`config/cobblify.json`, and the
-legacy `config/bedwarsqol.json`) copied from their Forge instance: the saved Forge
-target, else the most recently played compatible Forge 1.8.9 instance. The Forge
-instance is **left untouched** (read only, and setup waits while its game is running).
-A file the new instance already has is never replaced, a missing item is skipped, and
-OptiFine's zoom key becomes Cobblify's. Nothing is copied again on a later run.
-
-**Old Forge instances are left alone.** Cobblify no longer offers Forge, installs
-nothing into a Forge instance and never deletes one. A player whose saved target is
-Forge only sees "Prism needs a new setup." The Forge key stays in
-`launcher-targets.json` as it was (every other key is kept when the `ornithe` key is
-written). `forge.rs` remains only for finding that Forge instance and its saved target;
-its install code is dead and slated for removal.
 
 ### The install transaction
 
@@ -248,8 +151,11 @@ also tries to produce a `.dmg`, and that step needs Finder automation permission
 and fails with `AppleEvent timed out (-1712)`. The `.app` itself builds fine
 either way; only the dmg step fails.
 
-The build is **blank on purpose** - no jars inside it. That is what keeps the
-backend token out of every build artifact. Jars are injected later, locally.
+The build is **blank on purpose** - no jar inside it. That is what keeps the
+backend token out of every build artifact. The Ornithe jar and a `manifest.json`
+(`ornithe_jar`, `ornithe_sha256`, `mod_version`) are injected later, locally. The app
+verifies the jar against the manifest before setup uses it (`resources.rs`); a
+development build has neither, which is reported as a normal error state.
 
 The app icon (a pocket island with a red bed) is drawn by
 `node tools/make-app-icon.mjs`, which writes everything in `src-tauri/icons/`; edit
@@ -279,7 +185,7 @@ Node 22. `--no-bundle` skips the NSIS installer; the release workflow builds
 that with credentials baked in.
 
 To run a local build end to end, drop the exe next to any existing `resources/`
-folder (the jars + `manifest.json` from a bundle) - resource resolution is
+folder (the jar + `manifest.json` from a bundle) - resource resolution is
 relative to the executable, and the file name does not matter, so a second exe
 can sit beside the shipped one as a control.
 
@@ -289,19 +195,9 @@ loop, never for a friend.
 
 ## Test it without packaging
 
-`launcher/tools/test-drive.command` builds a runnable launcher using the
-current locally built Lunar and Ornithe jars plus the Weave agent already installed
-in `~/.weave`. It runs no Gradle build itself and touches no token. It drops
-the app on the Desktop.
-
-`launcher/tools/check-state.sh` is read-only and reports what the launcher did:
-whether the backup exists, whether there is exactly one javaagent per key,
-whether the jars are installed, and whether the last game actually loaded
-Cobblify.
-
 `launcher/tools/test-injection.sh` proves the packaging path - injection,
-manifest, signing, signature validation and the archive listing - using fake
-jars and no token.
+manifest, signing, signature validation and the archive listing - using a fake
+jar and no token.
 
 ### A Next test build beside the stable launcher
 
@@ -310,30 +206,28 @@ jars and no token.
 
 - **Updater:** built with the three updater values unset. `strings` confirms
   the binary has no update host.
-- **Jars:** the vendor dir is a released launcher's
-  `Contents/Resources/resources` (three jars + `manifest.json`). The jars are
-  checked against that manifest, and the Weave agent against the hash pinned in
-  `launcher-update.yml`. Only the launcher carries the prerelease version; the
-  jars keep their release names.
+- **Jar:** the vendor dir is a released launcher's
+  `Contents/Resources/resources` (the Ornithe jar + `manifest.json`). The jar is
+  checked against that manifest. Only the launcher carries the prerelease version;
+  the jar keeps its release name.
 - **Output:** `/Users/Shared/CobblifyNext/<version>/`. That folder is sticky:
   copy the app out, don't move it. `--quarantine` makes Gatekeeper ask as it
   would for a download.
 
 The identity only separates the single-instance lock and the `~/Library`
 webview folders. Every other launcher file is in `$HOME`, shared with the
-stable launcher, and opening Next writes there at once (`~/.weave`,
-`launcher.json`, a saved Prism instance). Open it only with your setup set
-aside.
+stable launcher (`~/.cobblify`, the saved Prism instance). Open it only with
+your setup set aside.
 
 ### Testing as a brand-new player: fresh-mac.sh
 
 `launcher/tools/fresh-mac.sh`, delivered next to the Next build, moves a Mac's
-Lunar / Prism / Cobblify state out of the way and puts it back exactly. Run it
-in your own account, with Lunar, Prism, their games and both launchers closed.
+Prism / Cobblify state out of the way and puts it back exactly. Run it
+in your own account, with Prism, its game and both launchers closed.
 
 1. **`status`** is read-only. It lists every known path, other matches in
    `~/Library`, related processes, login items, and any active stash.
-2. **`aside <lunar|prism|all> [--data-only]`** moves the chosen clients' state,
+2. **`aside <prism|all> [--data-only]`** moves Prism's state,
    plus Cobblify's own, into `~/CobblifyStash/<timestamp>/`. Before anything
    moves, it records every file's path, mode, size and sha256. Apps become
    `.app.stashed` so nothing can start them. `--data-only` leaves the apps
@@ -344,8 +238,7 @@ in your own account, with Lunar, Prism, their games and both launchers closed.
    it picks up where it stopped.
 
 It never deletes. Delete the stash folder yourself once you are happy.
-Reinstall Lunar or Prism into `/Applications` while testing: the launcher only
-looks there. On macOS 15, moving apps may need Terminal to have App Management
+Reinstall Prism into `/Applications` while testing. On macOS 15, moving apps may need Terminal to have App Management
 (System Settings › Privacy & Security); the tool says so when that is the
 cause.
 
@@ -364,7 +257,7 @@ twin of `next-build.sh`: "Cobblify Launcher (Next)", version `0.18.0-next.<N>`, 
 - **Updater:** the three updater values are removed from the build's environment, and the
   exe is searched for the update host (with a string that must be present, so the search is
   known to work).
-- **Jars:** as on the Mac: checked against the vendor manifest and the pinned agent hash.
+- **Jar:** as on the Mac: checked against the vendor manifest.
 - **Output:** `C:\ProgramData\CobblifyNext\<version>\` holds `Cobblify Launcher (Next).exe`
   and `resources\` (resource resolution is relative to the exe), plus `fresh-win.ps1` one
   folder up. Every account on the PC can read it. `-Replace` overwrites the same version.
@@ -377,88 +270,47 @@ powershell -ExecutionPolicy Bypass -File launcher\tools\next-build.ps1 11 -Vendo
 ### Testing as a brand-new player on Windows: fresh-win.ps1
 
 `fresh-win.ps1` is `fresh-mac.sh` for Windows (PowerShell 5.1), with the same `status`,
-`aside <lunar|prism|all> [--data-only] [--yes]` and `restore [--yes]`. Run it in your own
-account with Lunar (check the system tray), Prism, their games and both launchers closed:
+`aside <prism|all> [--data-only] [--yes]` and `restore [--yes]`. Run it in your own
+account with Prism, its game and both launchers closed:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\ProgramData\CobblifyNext\fresh-win.ps1 status
 ```
 
-- It moves Cobblify's state (`.cobblify`, `.weave`, `.bedwarsqol`, the installed launcher, its
-  webview data and shortcuts), Lunar's (both install layouts, `.lunarclient`, its AppData
-  folders, shortcuts, Weave's `.minecraft\versions\1.8.9`) and Prism's (installer and Scoop
-  installs, its data folders, shortcuts; a portable Prism Cobblify remembered; absolute
-  `InstanceDir`/`JavaDir`) into `%USERPROFILE%\CobblifyStash\<timestamp>\`, recording every
-  file first. Nothing outside your user folder is moved; a Prism folder outside it stops
-  `aside` before anything moves.
+- It moves Cobblify's state (`.cobblify`, the installed launcher, its webview data and
+  shortcuts) and Prism's (installer and Scoop installs, its data folders, shortcuts; a
+  portable Prism Cobblify remembered; absolute `InstanceDir`/`JavaDir`) into
+  `%USERPROFILE%\CobblifyStash\<timestamp>\`, recording every file first. Nothing
+  outside your user folder is moved; a Prism folder outside it stops `aside` before
+  anything moves.
 - It never deletes. `restore` moves what testing created into `<stash>\new\`, returns the
   originals and checks every file. It can be re-run after a crash or a failure.
 - It records login-time starters (the Run key, the Startup folder) for you to re-check, and
-  never writes the registry. A reinstalled Lunar or Prism re-registers its own links.
+  never writes the registry. A reinstalled Prism re-registers its own links.
 
 `launcher\tools\test-fresh-win.ps1` runs it against a fake profile in `%TEMP%`.
 
 ## Ship it
 
-```sh
-tools/package-owner-bundle.sh
-```
-
-Owner-only. It bakes the real backend URL and token into the jars, so it needs
-`cobblifyBackendUrl` / `cobblifyBackendToken` in `~/.gradle/gradle.properties`,
-and it runs both Gradle builds. It expects a launcher build to already exist and
-will tell you the exact command if one does not.
-
-It stages the `.app` into a temp dir, injects the jars and a `manifest.json`,
-ad-hoc signs **after** injection (injecting invalidates any earlier signature),
-validates with `codesign --verify --deep --strict`, and asserts the finished zip
-contains exactly the expected paths and nothing else.
-
-Output lands in `dist-owner/`. **DM it. Never attach it to a public GitHub
-Release.**
-
-### Ship it for Windows
-
 This Mac cannot build Windows binaries. The Windows setup exe (and the Mac ZIP)
-come from the manually started `Launcher Update Candidate` workflow, and
-`Promote Launcher Update` publishes those exact files to the private R2 bucket.
-See [UPDATE_RELEASE.md](UPDATE_RELEASE.md). Same distribution rule: DM only.
+come from the manually started `Launcher Update Candidate` workflow, driven by
+`tools/local-ci/run-release.py` (see [tools/local-ci/README.md](../tools/local-ci/README.md)),
+and `Promote Launcher Update` publishes those exact files to the private R2 bucket.
+See [UPDATE_RELEASE.md](UPDATE_RELEASE.md). Never attach these files to a public
+GitHub Release.
 
 ### Verification status
 
 The cargo suite (including the argv-canary privacy test) runs on the Windows
-box during the dev loop and in `Launcher Update Candidate`. Beyond that, as of
-2026-08-20:
-
-- **Live-verified on macOS and Windows** by roughly two hours of real Bedwars
-  play on 0.9.1 - auto-join on (launch, deep link, dashboard, roster),
-  auto-join off followed by a manual join, and a mid-session disconnect
-  followed by a reconnect.
-- **Windows `launcher.json` has been observed** on a real Windows machine
-  (2026-08-13). A fresh Windows install carries no jvm keys at all and Lunar
-  writes camelCase `jvmArgs` only; the schema guard accepts that shape and
-  still refuses missing-settings and non-string files. Because Lunar edits
-  `jvmArgs` alone, the two spellings diverge as soon as a user changes their
-  arguments after setup, so a present `jvmArgs` (empty included - that is a
-  cleared setting) is authoritative and `jvm-args` is read only when the
-  camelCase key is absent. The guard used to refuse that divergence outright,
-  which reverted the user's flags to whatever Cobblify last wrote.
-- **Not exercised by real play:** the bounded "Still Waiting for Hypixel"
-  state, and the refusal to attach to a game that was already running before
-  the launch. Both are covered by tests only. Still-waiting may be hard to
-  reach in practice - Minecraft's own connect timeout is short enough that it
-  tends to fail first.
-- **Not exercised yet:** Quit Lunar after launch - whether the game keeps
-  running when Lunar's launcher quits under it, and whether the close-launcher
-  link quits Lunar on Windows at that point. Covered by tests only.
+box during the dev loop and in `Launcher Update Candidate`.
 
 ## Gotchas worth knowing
 
 **Never run the `.app` from `/tmp`.** Tauri refuses to resolve its bundled
 resources when the executable has a symlinked ancestor on macOS, and `/tmp` is a
 symlink to `/private/tmp`. The app dies with "Cannot locate the bundled
-resources". `~/Applications`, `/Applications` and `~/Downloads` are fine. The
-friend instructions say to move it to Applications for this reason.
+resources". `~/Applications`, `/Applications` and `~/Downloads` are fine.
+`friend/MAC INSTALL.txt` tells the player to run it from Applications.
 
 **Gatekeeper blocks the first open.** The bundle is ad-hoc signed, not
 notarized, so macOS blocks it once and the user clears it through
@@ -470,18 +322,16 @@ bypass, so the instructions name the System Settings path specifically.
 
 **`status()` is computed once at startup and cached.** There is deliberately no
 Retry button - it would report stale state. Blocked and error states tell the
-user to quit and reopen. It now lives behind a `Mutex` because an *explicit* user
-action - setting up Prism - produces a new one; it is still never
-recomputed behind the user's back, which is the invariant that mattered.
+user to quit and reopen. It lives behind a `Mutex` because an *explicit* user
+action - setting up Prism - produces a new one; it is never recomputed behind
+the user's back.
 
-**No auto-join (0.18).** Lunar always opens through the bare `lunarclient://play` link
-and Prism always launches with `--launch <instance-id>` only. The 0.17 launcher's
+**No auto-join.** Prism always launches with `--launch <instance-id>` only. The
 `auto_join_hypixel` key in `~/.cobblify/launcher-preferences.json` is still read
-leniently and written back unchanged (0.17 shares the file and requires it), but
-nothing acts on it. The UI does not narrate Hypixel connectivity until a verified
-live lobby snapshot proves it.
+leniently and written back unchanged, but nothing acts on it. The UI does not
+narrate Hypixel connectivity until a verified live lobby snapshot proves it.
 
-**Test dev builds (update channel).** A third checkbox in the same row switches the
+**Test dev builds (update channel).** A settings checkbox switches the
 updater to the opt-in dev channel (`update_channel` in the same preference file). Ticked,
 the launcher is offered whichever of the stable and dev channels is newer and labels a
 `-dev.N` build as a dev build in the update strip; unticked, nothing about the update
@@ -513,36 +363,22 @@ roster.
 `-1` because launchers built before the removal require the key, while the launcher accepts a player without it
 (fixture `valid/no-seraph-threat.json`) and never draws it.
 
-**The Prism dashboard uses the same writer binding as Lunar.** A launch stamps a
+**The dashboard binds to the launch.** A launch stamps a
 per-launch baseline; only snapshots from a JVM born after that baseline and still alive
 at poll time can connect. Prism cosmetic progress still comes from the saved Ornithe
 instance's `logs/latest.log` (Fabric Loader's lines).
 
-**`proc.rs` is the only file allowed to use `sysinfo`.** Lunar's game JVM
-carries a live Minecraft access token in its command line, so process inspection
+**`proc.rs` is the only file allowed to use `sysinfo`.** A Minecraft game JVM
+can carry a live access token in its command line, so process inspection
 uses an exe-only refresh
 (`ProcessRefreshKind::nothing().with_exe(...)`) and never reads argv. There is a
 test that proves a process's `cmd()` is empty under that refresh; do not weaken
 it, and do not call `new_all()` or `refresh_all()` anywhere.
 
-**Launch Lunar limitations, stated plainly.**
-
-- The game boots whatever version profile is ACTIVE in Lunar. A 1.8.9
-  profile merely existing is not enough; it must be the selected one.
-- Lunar's login and update windows appear when Lunar needs them, and
-  Cobblify leaves every Lunar and Prism window where it is.
-- The button disables for the rest of the session after a successful
-  dispatch (a second play request mid-boot has no defined meaning);
-  reopening Cobblify resets it.
-- On Windows, when Lunar starts the game on `java.exe` rather than
-  `javaw.exe`, the game's console window stays on screen.
-- The deep link goes through ShellExecute on Windows (never `cmd /C start` -
-  it breaks on `&` and flashes a console).
-- The Windows exe is linked into the GUI subsystem
-  (`windows_subsystem = "windows"` in `main.rs`, release builds only). Without
-  it Windows opens a console window next to the launcher that the user cannot
-  close - closing a console kills the process attached to it. Verified against
-  the 0.9.0 bundle: PE Subsystem was 3 (CONSOLE).
+**Windows console.** The Windows exe is linked into the GUI subsystem
+(`windows_subsystem = "windows"` in `main.rs`, release builds only). Without
+it Windows opens a console window next to the launcher that the user cannot
+close - closing a console kills the process attached to it.
 
 ## Layout
 
@@ -553,18 +389,16 @@ launcher/
   src/ui/         the 0.18 home: app.js (DOM), model.js (backend -> what it shows),
                   island3d.js (three.js island), kit.js, tokens.css, fonts/
   src-tauri/
-    src/main.rs         startup sequence + the two commands
-    src/lunar_quit.rs   the polite Lunar quit ("Closing Lunar", Quit Lunar after launch),
-                        macOS - pid-targeted
+    src/main.rs         startup sequence + the commands
     src/proc.rs         the only sysinfo call site
-    src/resources.rs    manifest verification: global fail-closed, per-target isolated
+    src/resources.rs    manifest verification: fail-closed on the manifest, per-jar digest check
     src/install.rs      stage_verified + commit, the atomic jar primitive
-    src/ornithe.rs      the Ornithe instance, pinned mods, settings copy, marker, saved target
-    src/forge.rs        Forge instance detection and saved target (legacy; install code slated for removal)
-    src/lunar_config.rs the launcher.json edit
-    resources/          empty in git; THREE jars + manifest injected at package time
-  tools/          test-drive, check-state, test-injection, app-inject-lib
-  friend/         READ ME FIRST.txt - ships to friends inside the bundle;
-                  MAC INSTALL.txt - rides inside the release .dmg.
+    src/ornithe.rs      the Ornithe instance, pinned mods, marker, saved target
+    src/prism.rs        Prism facts: where it is installed, its data, sign-in
+    src/setup.rs        the six-check setup engine
+    src/launch.rs       the launch dispatch (`--launch <instance id>`)
+    resources/          empty in git; the Ornithe jar + manifest injected at package time
+  tools/          test-injection, app-inject-lib, next-build, fresh-mac / fresh-win
+  friend/         MAC INSTALL.txt - rides inside the release .dmg.
                   Lives OUTSIDE dist/ because Vite wipes dist/ on every build.
 ```

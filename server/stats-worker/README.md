@@ -120,20 +120,14 @@ node -e "crypto.subtle.digest('SHA-256',new TextEncoder().encode(process.argv[1]
 
 That printed value is the `<identity>` suffix on the `urchin:cfg:*` KV entries.
 
-## Owner packaging flow
+## Backend in official builds
 
-Official client builds get the backend URL and a token baked in at build time:
+Official game builds get the backend URL and a token baked in at build time:
 
 1. Put `cobblifyBackendUrl` and `cobblifyBackendToken` in
    `~/.gradle/gradle.properties` (never on a command line, never committed).
-2. One-time: fill in `WEAVE_AGENT_SHA256` at the top of
-   `tools/package-owner-bundle.sh` with the pinned Weave agent's digest
-   (`shasum -a 256` output); the script refuses to run with the placeholder.
-3. Run `tools/package-owner-bundle.sh`. It builds both trees, verifies the
-   agent hash and the baked properties in both jars, assembles `dist-owner/`
-   (the baked Forge jar + the `Cobblify-Lunar-<version>.zip` bundle), runs the
-   secret-hygiene greps, and scrubs every plaintext intermediate.
+2. Build with `cd ornithe && ./gradlew build`. The values go into the jar as
+   the `cobblify-backend.properties` resource.
 
-`dist-owner/` is gitignored and its artifacts are **distributed privately
-only** (DM). Public GitHub Releases keep receiving only the blank CI jars,
-which require self-hosting.
+With the properties unset the jar carries empty values and needs a
+self-hosted Worker.
