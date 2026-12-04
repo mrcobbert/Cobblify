@@ -1,8 +1,8 @@
-# Injection of the token-baked jars into a built Cobblify Launcher .app.
+# Injection of the token-baked Ornithe jar into a built Cobblify Launcher .app.
 #
-# Sourced by tools/package-owner-bundle.sh (the real owner run) and by
-# launcher/tools/test-injection.sh, which drives these same functions with fake
-# jars and no token. Nothing here reads the backend url/token - the jars arrive
+# Sourced by launcher/tools/next-build.sh (a local test build) and by
+# launcher/tools/test-injection.sh, which drives these same functions with a fake
+# jar and no token. Nothing here reads the backend url/token - the jar arrives
 # already baked - so the test exercises the real code path rather than a
 # re-implementation of it.
 #
@@ -12,12 +12,12 @@
 command -v die >/dev/null 2>&1 \
   || { echo "app-inject-lib.sh: the sourcing script must define die()" >&2; exit 1; }
 
-# Where the launcher is expected to be built. Tauri writes this path; the owner
+# Where the launcher is expected to be built. Tauri writes this path; a sourcing
 # script only ever reads it, and copies it before touching anything.
 #
 # Both are defaults a sourcing script may set first: tools/next-build.sh builds
-# "Cobblify Launcher (Next).app" with --config. Every existing caller leaves
-# them unset and gets the stable names.
+# "Cobblify Launcher (Next).app" with --config. test-injection.sh leaves them
+# unset and gets the stable names.
 : "${COBBLIFY_APP_NAME:=Cobblify Launcher.app}"
 : "${COBBLIFY_APP_BUILD_DIR:=launcher/src-tauri/target/release/bundle/macos}"
 
@@ -25,7 +25,7 @@ command -v die >/dev/null 2>&1 \
 #
 # MEASURED 2026-08-04, not assumed: a real `npm run tauri build` put
 # `bundle.resources` at Contents/Resources/resources/, and running that bundle
-# with HOME redirected to a temp dir installed the staged jars - so the path the
+# with HOME redirected to a temp dir read the staged jars - so the path the
 # Rust side derives (`resource_dir().join("resources")`, i.e.
 # Contents/MacOS/../Resources/resources) is the same directory this script
 # writes into. Both halves verified; do not change one without the other.
@@ -48,26 +48,24 @@ Contents/Resources/resources/.gitkeep
 EOF
 }
 
-# The same list after injection and ad-hoc signing: the four injected resource
+# The same list after injection and ad-hoc signing: the two injected resource
 # files, plus the seal codesign writes.
-# Usage: cobblify_injected_app_files <mod jar name> <agent jar name> <ornithe jar name>
+# Usage: cobblify_injected_app_files <ornithe jar name>
 cobblify_injected_app_files() {
-  local mod_jar=$1 agent_jar=$2 ornithe_jar=$3
+  local ornithe_jar=$1
   cobblify_blank_app_files
   printf '%s\n' \
     "$COBBLIFY_APP_RESOURCES/manifest.json" \
-    "$COBBLIFY_APP_RESOURCES/$mod_jar" \
-    "$COBBLIFY_APP_RESOURCES/$agent_jar" \
     "$COBBLIFY_APP_RESOURCES/$ornithe_jar" \
     "Contents/_CodeSignature/CodeResources"
 }
 
 # The zip entry names those files get, i.e. each one prefixed with the .app
 # directory as it is stored in the archive.
-# Usage: cobblify_app_zip_entries <app dir name> <mod jar> <agent jar> <ornithe jar>
+# Usage: cobblify_app_zip_entries <app dir name> <ornithe jar>
 cobblify_app_zip_entries() {
   local app_name=$1
-  cobblify_injected_app_files "$2" "$3" "$4" | sed "s|^|$app_name/|"
+  cobblify_injected_app_files "$2" | sed "s|^|$app_name/|"
 }
 
 # A launcher build must be blank: the jars are injected into a COPY at package
@@ -85,65 +83,51 @@ $found
 Delete launcher/src-tauri/resources/*.jar and rebuild."
 }
 
-# Writes manifest.json and copies all three jars into a STAGED bundle.
+# Writes manifest.json and copies the Ornithe jar into a STAGED bundle.
 #
 # The manifest shape is fixed by the Rust side (launcher/src-tauri/src/resources.rs,
-# serde with deny_unknown_fields): exactly mod_jar, agent_jar, mod_version,
-# mod_sha256, agent_sha256, ornithe_jar, ornithe_sha256, all snake_case. An extra
-# or renamed key makes the launcher refuse to start, by design.
+# serde with deny_unknown_fields): exactly ornithe_jar, ornithe_sha256 and
+# mod_version, all snake_case. An extra or renamed key makes the launcher refuse to
+# start, by design. A name that is not a plain ASCII .jar leaf is refused here and
+# again by the launcher, because that string is joined onto the resource directory
+# and opened.
 #
-# ornithe_jar/ornithe_sha256 are a pair on the Rust side (all-or-nothing), so
-# this writer always emits both. A name that is not a plain ASCII .jar leaf is refused here
-# and again by the launcher, because those strings are joined onto the resource
-# directory and opened.
-#
-# Usage: cobblify_inject_app <staged app> <mod jar> <agent jar> <version> <ornithe jar>
+# Usage: cobblify_inject_app <staged app> <ornithe jar> <version>
 cobblify_inject_app() {
-  local app=$1 mod_src=$2 agent_src=$3 version=$4 ornithe_src=$5
+  local app=$1 ornithe_src=$2 version=$3
   local res="$app/$COBBLIFY_APP_RESOURCES"
-  local mod_name agent_name ornithe_name mod_sha agent_sha ornithe_sha
+  local ornithe_name ornithe_sha
 
   [ -d "$res" ] || die "$res does not exist in the staged bundle"
-  [ -f "$mod_src" ] || die "mod jar not found: $mod_src"
-  [ -f "$agent_src" ] || die "agent jar not found: $agent_src"
-  [ -n "$ornithe_src" ] || die "cobblify_inject_app now requires an ornithe jar argument"
+  [ -n "$ornithe_src" ] || die "cobblify_inject_app needs an ornithe jar argument"
   [ -f "$ornithe_src" ] || die "ornithe jar not found: $ornithe_src"
+  [ -n "$version" ] || die "cobblify_inject_app needs a version argument"
 
-  mod_name=$(basename "$mod_src")
-  agent_name=$(basename "$agent_src")
   ornithe_name=$(basename "$ornithe_src")
 
-  # The names and version go into JSON unescaped, so refuse anything that would
+  # The name and version go into JSON unescaped, so refuse anything that would
   # need escaping instead of silently producing a broken manifest.
   printf '%s' "$version" | grep -Eq '^[0-9A-Za-z._+-]+$' \
     || die "version '$version' is not safe to write into manifest.json"
-  local n
-  for n in "$mod_name" "$agent_name" "$ornithe_name"; do
-    printf '%s' "$n" | grep -Eq '^[0-9A-Za-z._+-]+\.jar$' \
-      || die "jar name '$n' is not safe to write into manifest.json"
-    # A reserved Windows device stays a device behind any extension (NUL.jar,
-    # NUL.payload.jar), so compare the text before the FIRST period. Checked on
-    # this host too: a Mac-built bundle must not carry a name that becomes a
-    # device on a friend's Windows machine.
-    printf '%s' "${n%%.*}" \
-      | grep -Eiqv '^(con|prn|aux|nul|com[1-9]|lpt[1-9])$' \
-      || die "jar name '$n' is a reserved Windows device name"
-  done
+  printf '%s' "$ornithe_name" | grep -Eq '^[0-9A-Za-z._+-]+\.jar$' \
+    || die "jar name '$ornithe_name' is not safe to write into manifest.json"
+  # A reserved Windows device stays a device behind any extension (NUL.jar,
+  # NUL.payload.jar), so compare the text before the FIRST period. Checked on
+  # this host too: a Mac-built bundle must not carry a name that becomes a
+  # device on a friend's Windows machine.
+  printf '%s' "${ornithe_name%%.*}" \
+    | grep -Eiqv '^(con|prn|aux|nul|com[1-9]|lpt[1-9])$' \
+    || die "jar name '$ornithe_name' is a reserved Windows device name"
 
-  cp "$mod_src" "$res/$mod_name" || die "could not stage $mod_name"
-  cp "$agent_src" "$res/$agent_name" || die "could not stage $agent_name"
   cp "$ornithe_src" "$res/$ornithe_name" || die "could not stage $ornithe_name"
 
-  # Hash the STAGED copies, not the sources: the manifest must describe the
-  # bytes that ship, so a truncated copy is caught here rather than by a friend.
-  mod_sha=$(shasum -a 256 "$res/$mod_name" | awk '{print $1}')
-  agent_sha=$(shasum -a 256 "$res/$agent_name" | awk '{print $1}')
+  # Hash the STAGED copy, not the source: the manifest must describe the bytes
+  # that ship, so a truncated copy is caught here rather than by a friend.
   ornithe_sha=$(shasum -a 256 "$res/$ornithe_name" | awk '{print $1}')
-  [ -n "$mod_sha" ] && [ -n "$agent_sha" ] && [ -n "$ornithe_sha" ] \
-    || die "could not hash the staged jars"
+  [ -n "$ornithe_sha" ] || die "could not hash the staged jar"
 
-  printf '{"mod_jar":"%s","agent_jar":"%s","mod_version":"%s","mod_sha256":"%s","agent_sha256":"%s","ornithe_jar":"%s","ornithe_sha256":"%s"}\n' \
-    "$mod_name" "$agent_name" "$version" "$mod_sha" "$agent_sha" "$ornithe_name" "$ornithe_sha" \
+  printf '{"ornithe_jar":"%s","ornithe_sha256":"%s","mod_version":"%s"}\n' \
+    "$ornithe_name" "$ornithe_sha" "$version" \
     > "$res/manifest.json" \
     || die "could not write manifest.json"
 
@@ -151,11 +135,7 @@ cobblify_inject_app() {
   # file here would be a bundle that fails on the friend's machine.
   local jars
   jars=$(find "$res" -maxdepth 1 -type f -name '*.jar' | wc -l | tr -d '[:space:]')
-  [ "$jars" = "3" ] || die "staged resources hold $jars jar(s), expected exactly 3"
-  grep -q "\"mod_sha256\":\"$mod_sha\"" "$res/manifest.json" \
-    || die "manifest.json does not describe the staged mod jar"
-  grep -q "\"agent_sha256\":\"$agent_sha\"" "$res/manifest.json" \
-    || die "manifest.json does not describe the staged agent jar"
+  [ "$jars" = "1" ] || die "staged resources hold $jars jar(s), expected exactly 1"
   grep -q "\"ornithe_sha256\":\"$ornithe_sha\"" "$res/manifest.json" \
     || die "manifest.json does not describe the staged ornithe jar"
 }
@@ -175,17 +155,4 @@ cobblify_sign_app() {
     || die "ad-hoc codesign failed for $app"
   codesign --verify --deep --strict "$app" \
     || die "codesign --verify --deep --strict failed for $app - refusing to ship an invalid bundle"
-}
-
-# Locates the installed Weave loader agent, if there is one.
-#
-# A missing directory or an empty match prints nothing and returns 0, so a caller running
-# under `set -euo pipefail` reaches its own die() with an explanation instead of aborting
-# on find's exit code - which is exactly what `find "$dir" ... | head -1` did when
-# ~/.weave was not there.
-# Usage: cobblify_find_weave_agent <directory>
-cobblify_find_weave_agent() {
-  local dir=$1
-  [ -d "$dir" ] || return 0
-  find "$dir" -maxdepth 1 -name 'Weave-Loader-Agent-*.jar' -print -quit
 }

@@ -251,6 +251,62 @@ case_channel 'a missing dev.json is the first dev build' \
 case_channel 'an API failure refuses to publish blind' \
   "$UPDATE" publish-dev "$DEV_STEP" BUILD_VERSION 0.16.0-dev.7 error '' 1 '' 'Authentication error'
 
+echo "== A10: the candidate builds and stages the Ornithe jar alone =="
+# Static checks over the build jobs, read with the same YAML loader. Each prints one
+# problem per line; no output is a pass.
+check_yaml() { # <label> <ruby body using `doc`>
+  local label=$1
+  if ! ruby -ryaml -rshellwords -e "doc = YAML.load_file(ARGV[0]); $2" "$UPDATE" >"$tmp/out" 2>"$tmp/err"; then
+    last_rc=1; bad "$label"; return
+  fi
+  if [ -s "$tmp/out" ]; then last_rc=0; bad "$label"; return; fi
+  ok "$label"
+}
+
+check_yaml 'every repository script a build job runs exists' '
+  doc["jobs"].each do |job_name, job|
+    (job["steps"] || []).each do |step|
+      next unless step["run"]
+      base = step["working-directory"] || "."
+      step["run"].scan(%r{(?:^|[\s(;&|])(?:bash |node |python3 |\./)?((?:\.\./|launcher/|tools/|encoder/)[\w./-]+\.(?:sh|mjs|py))}).each do |(path)|
+        full = File.expand_path(path, base)
+        puts "#{job_name} / #{step["name"]}: #{path} does not exist" unless File.file?(full)
+      end
+    end
+  end'
+
+check_yaml 'the resources step stages exactly the Ornithe jar and the version' '
+  %w[macos windows].each do |job_name|
+    step = doc["jobs"][job_name]["steps"].find { |s| s["name"] == "Build private mod resources" }
+    next puts("#{job_name}: no Build private mod resources step") unless step
+    calls = step["run"].gsub(/\\\n\s*/, " ").lines.grep(/stage-update-resources\.mjs/)
+    next puts("#{job_name}: #{calls.size} stage-update-resources calls") unless calls.size == 1
+    args = Shellwords.split(calls[0])
+    args = args.drop(args.index { |a| a.end_with?("stage-update-resources.mjs") } + 1)
+    puts "#{job_name}: stages #{args.size - 1} jar(s): #{args.inspect}" unless args.size == 3
+    puts "#{job_name}: stages #{args[1]}, not the Ornithe jar" unless args[1].to_s.include?("ornithe/build/libs/Cobblify-1.8.9-ornithe-")
+  end'
+
+check_yaml 'the build jobs set up JDK 25 only' '
+  %w[macos windows].each do |job_name|
+    doc["jobs"][job_name]["steps"].select { |s| s["uses"].to_s.start_with?("actions/setup-java") }.each do |s|
+      versions = s["with"]["java-version"].to_s.split
+      puts "#{job_name}: setup-java installs #{versions.inspect}" unless versions == ["25"]
+    end
+    caches = doc["jobs"][job_name]["steps"].find { |s| s["name"] == "Configure private local caches" }
+    caches["run"].scan(/JAVA_HOME_\d+_X64|java_home -v \d+|JavaVirtualMachines\/[\w.-]+/).each do |hit|
+      puts "#{job_name}: local runner sets #{hit}" unless hit =~ /\b25\b|_25_/
+    end
+  end'
+
+check_yaml 'the mod version is read from ornithe/gradle.properties' '
+  [%w[macos Verify\ version], %w[windows Verify\ version], ["publish-dev", "Check source version"]].each do |job_name, name|
+    step = doc["jobs"][job_name]["steps"].find { |s| s["name"] == name }
+    next puts("#{job_name}: no #{name} step") unless step
+    reads = step["run"].scan(/sed -n .s\/\^mod_version=\/\/p. (\S+)\)/).flatten
+    puts "#{job_name} / #{name}: reads #{reads.inspect}" unless reads == ["ornithe/gradle.properties"]
+  end'
+
 echo
 if [ "$fail" -ne 0 ]; then
   echo "$fail of $((pass + fail)) cases FAILED" >&2

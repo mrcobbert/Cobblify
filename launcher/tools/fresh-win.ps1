@@ -1,13 +1,13 @@
 #
-# Sets this PC's Lunar / Prism / Cobblify state aside so a launcher test build
-# meets a brand-new player, then puts everything back exactly.
+# Sets this PC's Prism / Cobblify state aside so a launcher test build meets a
+# brand-new player, then puts everything back exactly.
 #
 #   fresh-win.ps1 status
-#   fresh-win.ps1 aside <lunar|prism|all> [--data-only] [--yes]
+#   fresh-win.ps1 aside <prism|all> [--data-only] [--yes]
 #   fresh-win.ps1 restore [--yes]
 #
-# Run it in your own Windows account, from PowerShell, with Lunar, Prism, their
-# games and every Cobblify launcher closed:
+# Run it in your own Windows account, from PowerShell, with Prism, its games and
+# every Cobblify launcher closed:
 #   powershell -ExecutionPolicy Bypass -File C:\ProgramData\CobblifyNext\fresh-win.ps1 status
 # It never deletes anything:
 #   - aside MOVES items into %USERPROFILE%\CobblifyStash\<timestamp>\items\;
@@ -15,11 +15,14 @@
 #     originals back, and checks every file against what was recorded at aside.
 # You delete the stash folder yourself once you are happy.
 #
-# Every mode also sets aside Cobblify's own state (.weave, .cobblify,
-# .bedwarsqol, the installed Cobblify Launcher and its webview data, its
-# shortcuts): a new player has none of it, and a test build writes there the
-# moment it opens. --data-only leaves the Lunar / Prism programs installed (an
-# installed but never opened client).
+# Every mode also sets aside Cobblify's own state (.cobblify, .bedwarsqol, the
+# installed Cobblify Launcher and its webview data, its shortcuts): a new player
+# has none of it, and a test build writes there the moment it opens. prism and
+# all are the same set today. --data-only leaves the Prism program installed
+# (installed but never opened).
+#
+# A stash made by an older version may hold groups this one no longer knows:
+# restore returns and verifies them like any other item, and never deletes one.
 #
 # Safety model (the same as fresh-mac.sh):
 #   - inventory.tsv records every known path as present / absent / kept /
@@ -91,23 +94,12 @@ function Inventory {
   $items = New-Object System.Collections.Generic.List[object]
   function Add([string]$g, [string]$p, [bool]$app) { $items.Add([pscustomobject]@{ Group = $g; Path = $p; App = $app }) }
   Add cobblify (Join-Path $HomeDir '.cobblify') $false
-  Add cobblify (Join-Path $HomeDir '.weave') $false
   Add cobblify (Join-Path $HomeDir '.bedwarsqol') $false
   Add cobblify (Join-Path $LocalDir 'Cobblify Launcher') $false
   Add cobblify (Join-Path $LocalDir 'club.cobblify.launcher') $false
   Add cobblify (Join-Path $LocalDir 'club.cobblify.launcher.next') $false
   Add cobblify (Join-Path $StartMenuDir 'Cobblify Launcher.lnk') $false
   Add cobblify (Join-Path $DesktopDir 'Cobblify Launcher.lnk') $false
-  Add lunar (Join-Path $LocalDir 'Programs\Lunar Client') $true
-  Add lunar (Join-Path $LocalDir 'Programs\lunarclient') $true
-  Add lunar (Join-Path $StartMenuDir 'Lunar Client.lnk') $true
-  Add lunar (Join-Path $DesktopDir 'Lunar Client.lnk') $true
-  Add lunar (Join-Path $HomeDir '.lunarclient') $false
-  Add lunar (Join-Path $RoamingDir 'lunarclient') $false
-  Add lunar (Join-Path $LocalDir 'lunarclient-updater') $false
-  # Weave's vanilla 1.8.9 jar (the one Cobblify downloads), at the home-based path Weave reads, not %APPDATA%;
-  # the rest of .minecraft is the player's own.
-  Add lunar (Join-Path $HomeDir 'AppData\Roaming\.minecraft\versions\1.8.9') $false
   Add prism (Join-Path $LocalDir 'Programs\PrismLauncher') $true
   # Scoop installs the portable build: its app folder holds the live accounts.json and settings,
   # so it is data and moves whole even with --data-only (subagent review I1).
@@ -229,7 +221,6 @@ function InProfile([string]$p) {
 
 function GroupOfName([string]$path) {
   $n = (Split-Path -Leaf $path).ToLowerInvariant()
-  if ($n.Contains('lunar') -or $n.Contains('moonsworth')) { return 'lunar' }
   if ($n.Contains('prism')) { return 'prism' }
   if ($n.Contains('cobblify')) { return 'cobblify' }
   return 'other'
@@ -248,7 +239,7 @@ function Children([string]$dir) {
   try { return @([IO.Directory]::GetFileSystemEntries($dir)) } catch { return @() }
 }
 
-# Name discovery: anything named like Lunar / Moonsworth / Prism / Cobblify directly
+# Name discovery: anything named like Prism / Cobblify directly
 # in %APPDATA%, %LOCALAPPDATA%, %LOCALAPPDATA%\Programs and the Start menu (one
 # folder down there), minus what the fixed inventory covers. Windows' own folders
 # (Temp, Microsoft, Packages) are never searched.
@@ -277,15 +268,14 @@ function Discover {
 }
 
 # Related processes that must not run while files move, described by pid and
-# executable path. Never a command line: a signed-in Lunar game's arguments carry
-# the account's access token.
+# executable path. Never a command line: a signed-in game's arguments carry the
+# account's access token.
 function Running {
-  $dirs = @((Join-Path $LocalDir 'Programs\Lunar Client'), (Join-Path $LocalDir 'Programs\lunarclient'),
-            (Join-Path $HomeDir '.lunarclient'), (Join-Path $LocalDir 'Programs\PrismLauncher'),
+  $dirs = @((Join-Path $LocalDir 'Programs\PrismLauncher'),
             (Join-Path $RoamingDir 'PrismLauncher'), (Join-Path $HomeDir 'scoop\apps\prismlauncher'),
             (Join-Path $HomeDir 'scoop\persist\prismlauncher'), (Join-Path $LocalDir 'Cobblify Launcher'))
   # Any Java program counts: Minecraft runs on whatever Java its launcher picked, from any folder.
-  $names = @('Lunar Client.exe', 'prismlauncher.exe', 'cobblify-launcher.exe', 'java.exe', 'javaw.exe')
+  $names = @('prismlauncher.exe', 'cobblify-launcher.exe', 'java.exe', 'javaw.exe')
   $procs = @()
   $fake = [Environment]::GetEnvironmentVariable('FRESH_PROCS')
   if ($fake) {
@@ -317,8 +307,7 @@ function Running {
 function RefuseIfRunning {
   $r = @(Running)
   if ($r.Count -gt 0) {
-    Die ("close these first (Lunar, Prism, Minecraft and any other Java program, every Cobblify launcher;`n" +
-         "Lunar may be in the system tray - right-click its icon by the clock and quit it):`n" + ($r -join "`n"))
+    Die ("close these first (Prism, Minecraft and any other Java program, every Cobblify launcher):`n" + ($r -join "`n"))
   }
 }
 
@@ -514,7 +503,7 @@ function JMove([string]$op, [string]$src, [string]$dst) {
   }
   Warn "fresh-win: could not move ${src}: $err"
   if ($err -match 'being used by another process|denied') {
-    Warn "fresh-win: something still has it open. Close Lunar, Prism, Minecraft and Cobblify (check the system tray), then run this again."
+    Warn "fresh-win: something still has it open. Close Prism, Minecraft and Cobblify (check the system tray), then run this again."
   }
   return $false
 }
@@ -657,11 +646,11 @@ function CmdStatus {
 }
 
 function CmdAside([string[]]$argv) {
-  $usage = 'usage: fresh-win.ps1 aside <lunar|prism|all> [--data-only] [--yes]'
+  $usage = 'usage: fresh-win.ps1 aside <prism|all> [--data-only] [--yes]'
   $mode = $null; $dataOnly = $false
   foreach ($a in $argv) {
     switch ($a) {
-      { @('lunar', 'prism', 'all') -contains $_ } { $mode = $a; break }
+      { @('prism', 'all') -contains $_ } { $mode = $a; break }
       '--data-only' { $dataOnly = $true; break }
       '--yes' { $script:yes = $true; break }
       default { Die $usage }
@@ -673,7 +662,7 @@ function CmdAside([string[]]$argv) {
   if ($s) { Die "a stash is already active: $s. Run: fresh-win.ps1 restore" }
   RefuseIfRunning
 
-  $inMode = { param($g) ($g -eq 'cobblify') -or ($g -eq $mode) -or ($mode -eq 'all' -and ($g -eq 'lunar' -or $g -eq 'prism')) }
+  $inMode = { param($g) ($g -eq 'cobblify') -or ($g -eq $mode) -or ($mode -eq 'all' -and $g -eq 'prism') }
   $extras = @(PrismExtras)
   $leftInstalled = @()
   foreach ($x in $extras) {
@@ -781,7 +770,8 @@ function CmdRestore([string[]]$argv) {
   while (Exists (Join-Path $script:STASH "new\$attempt")) { $attempt++ }
   $newdir = Join-Path $script:STASH "new\$attempt"
 
-  # Sweep: what testing created. Never a returned original.
+  # Sweep: what testing created. Never a returned original. Every recorded row counts, whatever
+  # its group: a stash from an older version may name groups this one does not.
   $pending = @{}
   foreach ($e in (StashedNotReturned)) { $pending[$e.Src.ToLowerInvariant()] = $true }
   $sweep = @()
@@ -795,7 +785,7 @@ function CmdRestore([string[]]$argv) {
   # (read now, before its .cobblify is swept), its data and settings folders; and name discovery.
   $outsideNew = @()
   foreach ($i in (@(PrismExtras) + @(Discover))) {
-    $want = ($i.Group -eq 'cobblify') -or ($i.Group -eq $mode) -or ($mode -eq 'all' -and ($i.Group -eq 'lunar' -or $i.Group -eq 'prism'))
+    $want = ($i.Group -eq 'cobblify') -or ($i.Group -eq $mode) -or ($mode -eq 'all' -and $i.Group -eq 'prism')
     if (-not $want -or -not (Exists $i.Path)) { continue }
     $known = $false
     foreach ($p in $recorded) { if (SameText $p $i.Path) { $known = $true } }
@@ -852,7 +842,7 @@ switch ($cmd) {
   'aside' { CmdAside $rest }
   'restore' { CmdRestore $rest }
   default {
-    Say 'fresh-win.ps1 status | aside <lunar|prism|all> [--data-only] [--yes] | restore [--yes]'
+    Say 'fresh-win.ps1 status | aside <prism|all> [--data-only] [--yes] | restore [--yes]'
     Say 'Run: powershell -ExecutionPolicy Bypass -File fresh-win.ps1 <command>'
     exit 2
   }
