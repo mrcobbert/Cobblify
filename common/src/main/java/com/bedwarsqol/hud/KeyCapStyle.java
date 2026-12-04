@@ -3,7 +3,7 @@ package com.bedwarsqol.hud;
 import com.bedwarsqol.gui.render.GuiTheme;
 
 /**
- * Keystrokes cap colours for a press level from 0 (idle) to 1 (held): idle caps are Lunar's see-through black with the
+ * Keystrokes cap colours for a press level from 0 (idle) to 1 (held): idle caps are see-through black with the
  * Background on and absent with it off; a pressed cap is the solid accent with its letter white, or near-black on an
  * accent too light for white. Labels have a shadow only on bare caps that are not pressed.
  */

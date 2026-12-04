@@ -2,11 +2,11 @@ package com.bedwarsqol.hud;
 
 /**
  * One HUD module's editable layout: where it sits, how big it is, whether it shows and whether it draws its
- * background (Ornithe's per-item Background switch; the 5-arg form, used by Forge and Lunar, means On).
+ * background (the per-item Background switch).
  *
- * <p>Ornithe stores positions to a fraction of a GUI pixel: {@link #x}/{@link #y} hold the rounded stored
+ * <p>Positions are stored to a fraction of a GUI pixel: {@link #x}/{@link #y} hold the rounded stored
  * position (exactly what the int-only path would store) and {@link #fracX}/{@link #fracY} the rest, in
- * [-0.5, 0.5). Forge and Lunar never set a fraction, so it stays 0 there.
+ * [-0.5, 0.5); the 6-arg form has no fraction.
  */
 public final class HudModuleState {
 
@@ -19,10 +19,6 @@ public final class HudModuleState {
     /** Sub-pixel part of the stored position, in [-0.5, 0.5) GUI px: the exact position is {@code x + fracX}. */
     public final float fracX;
     public final float fracY;
-
-    public HudModuleState(int x, int y, int anchor, float scale, boolean enabled) {
-        this(x, y, anchor, scale, enabled, true);
-    }
 
     public HudModuleState(int x, int y, int anchor, float scale, boolean enabled, boolean background) {
         this(x, y, anchor, scale, enabled, background, 0f, 0f);

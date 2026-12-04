@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Item Physics, a Visuals module of the Ornithe build: dropped items lie flat and tumble. Off by default.
+ * Item Physics, a Visuals module: dropped items lie flat and tumble. Off by default.
  *
  * <p>Every number the render hooks use. Units are blocks and degrees. Sizes come from vanilla 1.8.9: the
  * item model is drawn at 0.5 ({@code RenderItem.renderItem}), a 3D block model a further 0.5

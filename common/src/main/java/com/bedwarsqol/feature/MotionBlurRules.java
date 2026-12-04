@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Motion Blur, a Visuals module of the Ornithe build: the world smears along the direction the camera turns. Off by
+ * Motion Blur, a Visuals module: the world smears along the direction the camera turns. Off by
  * default, with one Strength slider 1..9 whose middle, 5, matches PolyBlur's default world strength 3.
  *
  * <p>Strength {@code s} maps to a PolyBlur-equivalent world strength {@code Pw = 3 * (10/3)^((s - 5) / 4)} (0.9 at 1,

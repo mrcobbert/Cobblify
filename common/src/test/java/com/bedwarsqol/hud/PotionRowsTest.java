@@ -6,7 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** Lunar's two-line potion rows (the approved sandbox): name with level, vanilla m:ss, blink under 10 s, geometry. */
+/** Two-line potion rows (the approved sandbox): name with level, vanilla m:ss, blink under 10 s, geometry. */
 public class PotionRowsTest {
 
     @Test

@@ -162,7 +162,7 @@ public class SessionStatsTest {
 
     /**
      * Solo: no roll-call line, only the VICTORY! title (HM WIN_VICTORY / BedwarsGameEndListener.java:38)
-     * and the killer row (BM GAME_END). This is the shape Lunar's mod misses.
+     * and the killer row (BM GAME_END). Session trackers that wait for a roll-call line miss this shape.
      */
     @Test
     public void soloWinTitleThenKillerRow() {
@@ -372,7 +372,7 @@ public class SessionStatsTest {
         assertFalse(s.reset());
     }
 
-    /** "You are now nicked as X!" / "Your nick has been reset!" (Lunar NicknameListener), memory only. */
+    /** "You are now nicked as X!" / "Your nick has been reset!" (Hypixel's nick replies), memory only. */
     @Test
     public void chatNickMemory() {
         SessionStats s = new SessionStats();

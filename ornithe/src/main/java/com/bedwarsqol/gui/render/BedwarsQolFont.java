@@ -277,7 +277,7 @@ public final class BedwarsQolFont {
     }
 
     /**
-     * {@code s} with no shadow in either font, for text on a surface of its own (Keystrokes' Lunar caps); {@link #draw}
+     * {@code s} with no shadow in either font, for text on a surface of its own (the Keystrokes caps); {@link #draw}
      * always shadows light text in Minecraft's font.
      */
     public static void drawFlat(String s, float x, float y, float scale, int color) {

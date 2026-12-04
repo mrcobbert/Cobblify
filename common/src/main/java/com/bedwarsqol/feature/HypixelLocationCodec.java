@@ -16,7 +16,8 @@ import java.nio.charset.StandardCharsets;
  * string map} where an optional is a {@code bool present} prefix. A {@code success=false} frame
  * carries a varint error id instead. Strings are UTF-8 with a varint byte length.
  *
- * <p>Other clients (Lunar itself, the official Forge Mod API mod) may register the same event; the
+ * <p>Other mods and clients (the official Forge Mod API mod, a client with its own Hypixel support) may
+ * register the same event; the
  * server sends one packet per registration and every handler sees each, so a second registration
  * is harmless and versions we do not understand are ignored.
  */

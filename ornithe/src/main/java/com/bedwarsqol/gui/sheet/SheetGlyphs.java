@@ -24,7 +24,7 @@ import java.util.Map;
  * The sheet's Inter glyphs, drawn in device pixels. Each size the sheet needs is rasterized on first use from the
  * outlines {@code tools/fonts/bake-sheet-font.py} writes ({@link GlyphRaster}, which draws as FreeType does), so text
  * is drawn 1:1 on whole pixels at every GUI scale and GUI Size. Should that ever fail, text falls back to the baked,
- * mipmapped masters. Everything loads straight from the classpath, so Forge and Weave load it the same way.
+ * mipmapped masters. Everything loads straight from the classpath.
  */
 final class SheetGlyphs {
 

@@ -16,8 +16,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Fullbright, Item Physics, 1.7 Animations, Particles and Motion Blur: Visuals modules of the Ornithe sheet (Forge
- * and Lunar do not list them; see SheetPlatformOnlyTest), all off by default with their rows at the agreed defaults,
+ * Fullbright, Item Physics, 1.7 Animations, Particles and Motion Blur: Visuals modules of the sheet (see
+ * SheetModulesTest), all off by default with their rows at the agreed defaults,
  * also for a config saved before they existed; every row reads and writes its {@link ClientSettings} field.
  */
 public class SettingsBindingsVisualsTest {
@@ -48,9 +48,9 @@ public class SettingsBindingsVisualsTest {
     @Test
     public void listedOnOrnithe() {
         SettingsBindings values = new SettingsBindings();
-        for (String id : TOGGLES) assertTrue(id, SheetSchema.shows(values, id));
-        assertTrue(SheetSchema.shows(values, "ptMultiplier"));
-        assertTrue(SheetSchema.shows(values, "mbStrength"));
+        for (String id : TOGGLES) assertTrue(id, values.has(id));
+        assertTrue(values.has("ptMultiplier"));
+        assertTrue(values.has("mbStrength"));
     }
 
     @Test

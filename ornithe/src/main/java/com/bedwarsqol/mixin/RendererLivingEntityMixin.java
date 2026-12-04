@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Posts {@link ModEvents#NAMETAG_POST} at the end of {@code RendererLivingEntity.renderName}, where
- * Forge posts {@code RenderLivingEvent.Specials.Post} (also when vanilla drew no name). Own Nametag: answers
+ * Posts {@link ModEvents#NAMETAG_POST} at the end of {@code RendererLivingEntity.renderName} (also
+ * when vanilla drew no name). Own Nametag: answers
  * {@code canRenderName} for the local player, the one check that keeps vanilla from drawing your own tag.
  */
 @Mixin(RendererLivingEntity.class)

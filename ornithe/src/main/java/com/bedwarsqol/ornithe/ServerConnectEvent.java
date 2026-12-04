@@ -4,7 +4,7 @@ import net.minecraft.network.NetworkManager;
 
 /**
  * The client finished logging in and switched the connection to the play state, still on the netty
- * thread (where FML fires {@code ClientConnectedToServerEvent}).
+ * thread.
  */
 public final class ServerConnectEvent {
 

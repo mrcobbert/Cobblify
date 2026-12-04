@@ -28,8 +28,8 @@ import org.lwjgl.input.Mouse;
  *
  * <p>The chat hook runs at the highest priority and also receives cancelled events, so a
  * chat-cleaner mod that hides a kill, death or bed line cannot hide it from the tally (the same
- * subscription {@code GameRosterChat} uses). Action-bar messages, which Forge sends through the
- * same event, are skipped. Both entry points catch their own errors: the tally never breaks chat
+ * subscription {@code GameRosterChat} uses). Action-bar messages, which arrive through the same
+ * event, are skipped. Both entry points catch their own errors: the tally never breaks chat
  * or titles.
  */
 public final class SessionStatsWatch {
@@ -96,7 +96,7 @@ public final class SessionStatsWatch {
         }
     }
 
-    /** One colour-stripped chat line, from either platform's chat hook. */
+    /** One colour-stripped chat line, from the chat hook. */
     private static void onLine(String plain) {
         if (plain == null) return;
         Minecraft mc = Minecraft.getMinecraft();

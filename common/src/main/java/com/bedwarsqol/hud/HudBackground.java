@@ -13,7 +13,7 @@ import java.util.Map;
  */
 public final class HudBackground {
 
-    /** Lunar's square see-through panel: black at alpha 0x6F (about 44%). */
+    /** The square see-through panel: black at alpha 0x6F (about 44%). */
     public static final int FILL = 0x6F000000;
 
     /**

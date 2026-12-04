@@ -59,17 +59,13 @@ public class SettingsBindingsBackgroundTest {
         for (String id : HudModules.ids()) {
             SheetSchema.Row r = backgroundRowFor(id);
             assertEquals("Background", r.name);
-            assertTrue(id, SheetSchema.shows(values, r.id));
-            assertTrue(id, values.hasPlatformOnly(r.id));
+            assertTrue(id, values.has(r.id));
             // the row switches this module
             values.setOn(r.id, false);
             assertFalse(id, HudModules.background(BedwarsQol.config, id));
             values.setOn(r.id, true);
             assertTrue(id, HudModules.background(BedwarsQol.config, id));
         }
-        // opting in to the Background rows does not reach the modules or other rows
-        assertFalse(values.hasPlatformOnly("potion"));
-        assertFalse(values.hasPlatformOnly("potionInGame"));
     }
 
     @Test
@@ -114,7 +110,7 @@ public class SettingsBindingsBackgroundTest {
         assertEquals("teamUpgradesBg", r.id);
         assertEquals(BedwarsHudRenderer.TEAM_UPGRADES_HUD, r.hudItem());
         assertEquals("See-through panel behind it", r.desc);
-        assertTrue(SheetSchema.shows(values, "teamUpgradesBg"));
+        assertTrue(values.has("teamUpgradesBg"));
         assertTrue(values.on("teamUpgradesBg"));
         values.setOn("teamUpgradesBg", false);
         assertFalse(HudModules.background(BedwarsQol.config, BedwarsHudRenderer.TEAM_UPGRADES_HUD));

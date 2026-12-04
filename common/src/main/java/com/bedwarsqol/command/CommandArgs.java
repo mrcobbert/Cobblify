@@ -1,10 +1,10 @@
 package com.bedwarsqol.command;
 
 /**
- * Argument tidying shared by both command front-ends. Vanilla and Forge hand a command the raw line
+ * Argument tidying for the client commands. Vanilla's command handler hands a command the raw line
  * split on a single space, so every doubled space in {@code /cobblify mode  solo} arrives as an empty
- * token and the subcommand reads it as its argument ("Unknown mode ''"). Weave splits on
- * {@code \s+}, so on Lunar this only ever has nothing to do.
+ * token and the subcommand reads it as its argument ("Unknown mode ''"). A line already split on
+ * {@code \s+} has nothing here to tidy.
  */
 public final class CommandArgs {
 

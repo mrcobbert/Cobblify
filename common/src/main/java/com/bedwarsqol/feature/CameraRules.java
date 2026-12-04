@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Zoom, No Hurt Cam and Dynamic FOV, the camera options of the Ornithe build (Lunar has its own). Zoom divides
+ * Zoom, No Hurt Cam and Dynamic FOV, the camera options. Zoom divides
  * the world field of view by {@link #ZOOM_FACTOR} while its key is held, like OptiFine's zoom; it is
  * evaluated every frame, so releasing the key restores the view at once. No Hurt Cam skips the camera
  * tilt when the player takes damage.

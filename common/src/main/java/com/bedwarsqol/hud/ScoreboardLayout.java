@@ -70,7 +70,7 @@ public final class ScoreboardLayout {
         return OverlayBox.scaledAbout(rect, sw, sh / 2f, s);
     }
 
-    /** Fill behind each line and the gap under the title: Lunar's see-through black, or none. */
+    /** Fill behind each line and the gap under the title: see-through black, or none. */
     public static int lineFill(boolean background) {
         return background ? FILL : 0;
     }

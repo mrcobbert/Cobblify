@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Motion Blur (Ornithe build): the world smears along the direction the camera turns. Two hooks drive it.
+ * Motion Blur: the world smears along the direction the camera turns. Two hooks drive it.
  * <ul>
  *   <li><b>W</b>, {@code EntityRendererMotionBlurMixin}, runs in the final world pass just before the hand is drawn,
  *       so the held item, the HUD and every screen stay sharp. It calls {@link #gate}, fills a

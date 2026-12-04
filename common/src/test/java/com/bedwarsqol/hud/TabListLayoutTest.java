@@ -74,7 +74,7 @@ public class TabListLayoutTest {
     }
 
     @Test
-    public void backgroundOnUsesTheLunarFills() {
+    public void backgroundOnUsesTheSeeThroughFills() {
         assertEquals(0x80000000, TabListLayout.listFill(true));
         assertEquals(0x20000000, TabListLayout.rowFill(true));
         assertEquals(0, TabListLayout.listFill(false));

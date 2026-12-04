@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * <p>Shapes come from upstream sources, not from observation here: AxolotlClient's
  * {@code BedwarsMessages} (death / bed / game-end templates) and the {@code 1mshy/bedwars} and
  * {@code crow-1.8.9} mods (outcome tokens). The end-of-game winner row
- * ({@code "     Blue - FakeSlime, [VIP] Studying"}) follows a 2026 log capture and Lunar's own
+ * ({@code "     Blue - FakeSlime, [VIP] Studying"}) follows a 2026 log capture and another client's
  * winner-row patterns. The outcome TITLE ({@link #parseTitle}) is the primary win/loss signal; the
  * chat outcome shapes are the fallback.
  */
@@ -189,8 +189,7 @@ public final class SessionChatLine {
 
     /**
      * The nick a Hypixel nick line sets: the name for {@code You are now nicked as X!}, {@code ""}
-     * for {@code Your nick has been reset!}, {@code null} for any other line (Lunar's
-     * NicknameListener reads the same two lines).
+     * for {@code Your nick has been reset!}, {@code null} for any other line.
      */
     public static String parseNickChange(String plain) {
         if (plain == null) return null;

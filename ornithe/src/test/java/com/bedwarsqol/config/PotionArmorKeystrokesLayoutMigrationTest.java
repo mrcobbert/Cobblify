@@ -6,8 +6,8 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 
-/** Settings v3 for the Forge-only HUD modules: Potion, Armor and Keystrokes. */
-public class ForgeHudLayoutMigrationTest {
+/** Settings v3 for the Potion, Armor and Keystrokes HUD modules. */
+public class PotionArmorKeystrokesLayoutMigrationTest {
 
     private static final Gson GSON = new Gson();
     private static final float EPS = 1e-4f;
@@ -42,7 +42,7 @@ public class ForgeHudLayoutMigrationTest {
     }
 
     @Test
-    public void hudSizeRescalesTheForgeModulesToo() {
+    public void hudSizeRescalesPotionArmorAndKeystrokes() {
         ClientSettings s = new ClientSettings();
         s.sanitize();
         s.setHudSize(2);

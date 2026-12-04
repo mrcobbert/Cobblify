@@ -10,8 +10,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
 /**
- * The config-dir seam that replaced Forge's {@code Loader.getConfigDir()} (and the test-scope Loader
- * stub): the {@code cobblify.test.configDir} override wins, and outside a running game, where Fabric
+ * The config-dir seam: the {@code cobblify.test.configDir} override wins, and outside a running game, where Fabric
  * has no game directory, it refuses to guess.
  */
 public class ConfigDirTest {

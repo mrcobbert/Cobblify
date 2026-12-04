@@ -7,7 +7,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Zoom and No Hurt Cam (Ornithe build): the defaults, when zoom applies, the FOV it produces, and
+ * Zoom and No Hurt Cam: the defaults, when zoom applies, the FOV it produces, and
  * that releasing the key gives the unzoomed FOV back on the very next frame (no latching).
  */
 public class CameraRulesTest {

@@ -66,7 +66,7 @@ public class GameChatLineTest {
     }
 
     @Test
-    public void playerChatCannotForgeAnyShape() {
+    public void playerChatCannotFakeAnyShape() {
         // Rankless, ranked, team-prefixed and channel-prefixed chat all carry a first token that is
         // not a bare name followed by the broadcast text.
         assertNull(GameChatLine.parse("Tenko: coolkid2013 disconnected."));

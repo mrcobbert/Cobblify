@@ -5,11 +5,11 @@ import org.junit.Test;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
-/** Lunar's Keystrokes geometry, as the approved sandbox draws it: 18 px caps, 1 px gaps, mouse row over a 10 px space bar. */
+/** The Keystrokes geometry, as the approved sandbox draws it: 18 px caps, 1 px gaps, mouse row over a 10 px space bar. */
 public class KeystrokesLayoutTest {
 
     @Test
-    public void capsAreLunarGeometry() {
+    public void capsAre18PxWithOnePxGaps() {
         float[][] want = {{19, 0, 18, 18}, {0, 19, 18, 18}, {19, 19, 18, 18}, {38, 19, 18, 18},
                 {0, 57, 56, 10}, {0, 38, 27.5f, 18}, {28.5f, 38, 27.5f, 18}};
         assertEquals(7, KeystrokesLayout.CAPS.length);

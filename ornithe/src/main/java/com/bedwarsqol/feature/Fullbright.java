@@ -6,7 +6,7 @@ import com.bedwarsqol.config.SettingsManager;
 import net.minecraft.client.settings.KeyBinding;
 
 /**
- * Fullbright (Ornithe build): the "Toggle Fullbright" key flips {@link ClientSettings#fullbright}, and the
+ * Fullbright: the "Toggle Fullbright" key flips {@link ClientSettings#fullbright}, and the
  * lightmap is raised toward white by a level that fades with {@link FullbrightRules#step}. The level is
  * kept here between frames so a toggle mid-fade reverses from where it is. Render thread only.
  */

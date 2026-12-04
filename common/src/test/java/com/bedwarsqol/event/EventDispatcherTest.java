@@ -12,8 +12,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * The dispatcher stands in for Forge's event bus on platforms without one, so it must keep the bus
- * semantics the features rely on: HIGHEST listeners first, registration order inside a priority,
+ * The dispatcher is the mod's event bus, so it must keep the bus semantics the features rely on: HIGHEST listeners first, registration order inside a priority,
  * canceled events reaching only {@code receiveCanceled} listeners, and one shared event object so an
  * in-place edit by an early listener is what later listeners see.
  */
@@ -128,7 +127,7 @@ public class EventDispatcherTest {
     }
 
     @Test
-    public void listenerExceptionPropagatesAndStopsDispatchLikeForge() {
+    public void listenerExceptionPropagatesAndStopsDispatch() {
         EventDispatcher<Msg> bus = new EventDispatcher<>();
         List<String> seen = new ArrayList<>();
         bus.register(EventPriority.HIGHEST, false, e -> {

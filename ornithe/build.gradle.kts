@@ -6,21 +6,22 @@ plugins {
     id("ploceus") version "1.19.2"
 }
 
-// The single version source is mod_version in the repository root gradle.properties (one level up
-// from this build), the same file the Forge build and tools/check-release-version.sh read.
-val rootGradleProperties = Properties().apply {
-    rootDir.parentFile.resolve("gradle.properties").inputStream().use { load(it) }
+// The single version source is mod_version in gradle.properties beside this build, the same file
+// tools/check-release-version.sh and the release workflow read. Read from the file itself, so a
+// mod_version in ~/.gradle/gradle.properties or on the command line cannot override it.
+val modProperties = Properties().apply {
+    rootDir.resolve("gradle.properties").inputStream().use { load(it) }
 }
-val modVersion: String = rootGradleProperties.getProperty("mod_version")
-    ?: error("mod_version missing from the root gradle.properties")
-val modArchivesName: String = rootGradleProperties.getProperty("mod_archives_name")
-    ?: error("mod_archives_name missing from the root gradle.properties")
+val modVersion: String = modProperties.getProperty("mod_version")
+    ?: error("mod_version missing from ornithe/gradle.properties")
+val modArchivesName: String = modProperties.getProperty("mod_archives_name")
+    ?: error("mod_archives_name missing from ornithe/gradle.properties")
 
 group = "com.bedwarsqol"
 version = modVersion
 
-// Release jar: build/libs/Cobblify-1.8.9-ornithe-<mod_version>.jar (mirrors Forge's
-// Cobblify-1.8.9-forge-<version>.jar). The unremapped jar carries the "dev" classifier.
+// Release jar: build/libs/Cobblify-1.8.9-ornithe-<mod_version>.jar. The unremapped jar carries the
+// "dev" classifier.
 base {
     archivesName.set("$modArchivesName-1.8.9-ornithe")
 }
@@ -33,7 +34,7 @@ val oslVersion = "0.23.1"
 
 dependencies {
     minecraft("com.mojang:minecraft:1.8.9")
-    // MCP stable_22: the same names the Forge and Lunar trees compile against.
+    // MCP stable_22 names (Minecraft, theWorld, getUnformattedText, ...), the names the sources use.
     mappings(ploceus.mcpMappings("stable", "1.8.9", "22"))
     modImplementation("net.fabricmc:fabric-loader:0.20.1")
 
@@ -130,8 +131,8 @@ val generateEncodeHelper by tasks.registering {
     }
 }
 
-// fabric.mod.json and com/bedwarsqol/version.properties carry the version (replaces Forge's
-// Blossom @VER@ token; BedwarsQol.VERSION reads the properties file).
+// fabric.mod.json and com/bedwarsqol/version.properties carry the version (BedwarsQol.VERSION reads
+// the properties file).
 tasks.processResources {
     dependsOn(generateBackendProperties)
     dependsOn(generateEncodeHelper)
@@ -141,9 +142,8 @@ tasks.processResources {
     }
 }
 
-// Code that is byte-identical between the platform trees and imports nothing platform-specific
-// lives once in `common/` (repo root, one level up from this build) and is compiled by every
-// build, exactly as lunar/build.gradle.kts does it.
+// Code that imports no Minecraft, Fabric, LWJGL or Mixin type lives in `common/` (repo root, one
+// level up from this build); it is compiled here as extra main and test source directories.
 sourceSets {
     main {
         java.srcDir(rootDir.parentFile.resolve("common/src/main/java"))

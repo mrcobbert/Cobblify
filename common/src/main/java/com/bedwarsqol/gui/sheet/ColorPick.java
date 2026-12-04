@@ -4,8 +4,8 @@ import java.util.Locale;
 
 /**
  * The colour picker's arithmetic: HSV to and from RGB, hex text, and the pixels of its gradient fields. The fields
- * are computed here, one colour per device pixel, and drawn through {@link Canvas#pixels}, so every platform shows
- * the same pixels. Hue, saturation and brightness are all 0..1.
+ * are computed here, one colour per device pixel, and drawn through {@link Canvas#pixels}, so every GPU and driver
+ * shows the same pixels. Hue, saturation and brightness are all 0..1.
  */
 public final class ColorPick {
 

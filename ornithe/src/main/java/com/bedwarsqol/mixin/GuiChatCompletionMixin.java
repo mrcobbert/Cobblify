@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.List;
 
 /**
- * Tab completion for client commands, as Forge's {@code GuiChat} patch did it: the completions are
+ * Tab completion for client commands: the completions are
  * computed when the request goes to the server and put in front of the server's answer when it
  * arrives.
  *

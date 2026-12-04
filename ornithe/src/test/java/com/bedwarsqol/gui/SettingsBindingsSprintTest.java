@@ -38,7 +38,7 @@ public class SettingsBindingsSprintTest {
 
     @Test
     public void ornitheListsToggleSprint() {
-        assertTrue(SheetSchema.shows(new SettingsBindings(), "toggleSprint"));
+        assertTrue(new SettingsBindings().has("toggleSprint"));
     }
 
     @Test

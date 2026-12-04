@@ -1,7 +1,7 @@
 package com.bedwarsqol.ornithe;
 
 /**
- * One event from the in-game mouse loop of {@code Minecraft.runTick} (Forge's {@code MouseEvent}):
+ * One event from the in-game mouse loop of {@code Minecraft.runTick}:
  * {@code button} -1 for movement/wheel, {@code buttonstate} true on press.
  */
 public final class MouseButtonEvent {

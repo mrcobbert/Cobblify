@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Toggle Sprint, an option of the Ornithe build (Lunar has its own). One press of its key (default G)
+ * Toggle Sprint. One press of its key (default G)
  * toggles sprint; while toggled, the build holds vanilla's sprint key for the player, so sprinting
  * starts and stops exactly as if the player held it (forward, enough food, not using an item).
  */

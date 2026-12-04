@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Posts {@link ModEvents#WORLD_LOAD} when a client world is built, where Forge posts {@code WorldEvent.Load}. */
+/** Posts {@link ModEvents#WORLD_LOAD} when a client world is built. */
 @Mixin(WorldClient.class)
 public abstract class WorldClientMixin {
 

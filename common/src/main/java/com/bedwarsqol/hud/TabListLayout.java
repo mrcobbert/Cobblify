@@ -79,12 +79,12 @@ public final class TabListLayout {
         return OverlayBox.scaledAbout(rect, screenWidth / 2f, 0f, scale);
     }
 
-    /** Fill behind the list, header and footer: Lunar's, or none. */
+    /** Fill behind the list, header and footer: see-through black at alpha 0x80, or none. */
     public static int listFill(boolean background) {
         return background ? LIST_FILL : 0;
     }
 
-    /** Fill behind each player's row: Lunar's, or none. */
+    /** Fill behind each player's row: see-through black at alpha 0x20, or none. */
     public static int rowFill(boolean background) {
         return background ? ROW_FILL : 0;
     }

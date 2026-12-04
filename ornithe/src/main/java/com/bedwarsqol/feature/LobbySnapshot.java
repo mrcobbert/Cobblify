@@ -28,8 +28,7 @@ import java.util.regex.Pattern;
  * Builds the Cobblify lobby-dashboard snapshot on the client thread and hands it to {@link LobbyExport}.
  * Called every tick from {@code GameSessionTracker.onClientTick}; the heavy work (tab scan, per-player
  * cache reads) is throttled so it runs at most a couple of times a second, matching the writer's
- * debounce. Everything here touches only vanilla {@code net.minecraft} types that map identically on
- * Forge and Weave, so this file is byte-identical in both trees (not a declared divergence).
+ * debounce. Everything here touches only vanilla {@code net.minecraft} types.
  *
  * <p>During a game the roster comes from {@link GameRoster}, not the raw tab list: Hypixel drops a
  * player from tab while they respawn, disconnect or are eliminated, and the roster remembers everyone

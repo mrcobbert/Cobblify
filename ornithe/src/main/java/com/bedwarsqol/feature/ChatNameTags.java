@@ -45,13 +45,13 @@ import java.util.UUID;
  * once so already-shown lines (a player's first message included) pick up the newly-resolved data.
  *
  * <p><b>Why splice in place instead of reassigning.</b> We mutate the message component's own sibling
- * list rather than swapping the event's message reference. That is what lets the same path work under
- * Forge and Weave alike: Weave's hook renders from the original component reference (not the event's
- * final message field), so an in-place mutation is seen while a reassignment would be ignored. Inserting
+ * list rather than swapping the event's message reference, so the edit is seen even by a chat path that
+ * renders from the original component reference (not the event's final message field), where a
+ * reassignment would be ignored. Inserting
  * the FKDR at sibling index 0 lands it at the very front because Hypixel's formatted chat lines carry an
  * empty-text root with all content in siblings. Prepending ahead of the name also keeps us clear of
- * Hypixel's rank-card hover, which hangs off the name component. (Lunar can still detach the <i>stored</i>
- * line from this reference by storing a converted copy at add time — {@link #ensureVisible} detects and
+ * Hypixel's rank-card hover, which hangs off the name component. (A chat that stores a converted copy at
+ * add time would detach the <i>stored</i> line from this reference — {@link #ensureVisible} detects and
  * repairs that after each tag write.)
  *
  * <p><b>Where it runs, and when it decides.</b> Every name-shaped line received on Hypixel is spliced
@@ -161,8 +161,8 @@ public final class ChatNameTags {
         // first frame isn't blank when the stats are cached.
         decide(h, operate(), typedChatContext());
         if (h.live) h.apply(cfg);
-        // What the line reads as right now — a cache-hit tag included — is what a Lunar-stored COPY of
-        // it will still read as later; ensureVisible() relocates the copy by exactly this text.
+        // What the line reads as right now — a cache-hit tag included — is what a stored COPY of it
+        // will still read as later; ensureVisible() relocates the copy by exactly this text.
         h.baselineText = safeText(event.message);
     }
 
@@ -371,8 +371,8 @@ public final class ChatNameTags {
      * component itself, which always renders ahead of any sibling and would push the FKDR to the end
      * of the line. For those we first hoist the root's own text into a sibling at index 0: the moved
      * component's empty style inherits the root's, so the rendered line is unchanged. The hoist must
-     * blank the root in place (Weave renders the original component reference and ignores a swapped
-     * message), hence the reflective write; if that write ever fails we degrade to the old end-of-line
+     * blank the root in place (a chat path may render the original component reference and ignore a
+     * swapped message), hence the reflective write; if that write ever fails we degrade to the old end-of-line
      * spot rather than lose the tag.
      */
     private static String prependSibling(IChatComponent parent, IChatComponent child) {
@@ -400,14 +400,13 @@ public final class ChatNameTags {
     }
 
     /**
-     * Set the root's own text to "" in place, then confirm it actually happened. We can't name the
-     * backing field (obfuscated under Weave) and must NOT pick it as "the only String field": Lunar adds
-     * extra String fields to vanilla classes (see the {@code lunar-modifies-vanilla-fields} note), and
-     * blanking the wrong one leaves the text on screen — exactly why the FKDR landed after the name on
-     * queue/in-game <i>root-text</i> lines while the lobby's empty-root lines were fine. Instead we blank
-     * every non-static String field whose current value IS the own text (the text field found <i>by
-     * value</i>, however many same-typed fields Lunar added), walking up the class hierarchy in case
-     * Lunar subclassed or relocated it. We then verify through the public accessor and only report
+     * Set the root's own text to "" in place, then confirm it actually happened. We don't name the
+     * backing field (its name differs between mappings) and must NOT pick it as "the only String field":
+     * a client may add extra String fields to vanilla classes, and blanking the wrong one leaves the text on
+     * screen — exactly why the FKDR landed after the name on queue/in-game <i>root-text</i> lines while the
+     * lobby's empty-root lines were fine. Instead we blank every non-static String field whose current
+     * value IS the own text (the text field found <i>by value</i>, however many same-typed fields were
+     * added), walking up the class hierarchy in case the class was subclassed or relocated. We then verify through the public accessor and only report
      * success when the text is genuinely gone, so a wrong guess degrades to "FKDR after the name" rather
      * than duplicating the line.
      */
@@ -498,8 +497,8 @@ public final class ChatNameTags {
      * already-shown lines — that resets the view of anyone reading back-scroll, the reported "chat keeps
      * jumping down" bug.
      *
-     * <p>We can't pin down the {@code scrollPos} field by name (obfuscated under Weave) nor as the lone
-     * int (Lunar's GuiNewChat carries several extra int fields), so instead we snapshot <i>every</i>
+     * <p>We don't pin down the {@code scrollPos} field by name (its name differs between mappings) nor as
+     * the lone int (a client's GuiNewChat may carry extra int fields), so instead we snapshot <i>every</i>
      * primitive int/boolean field, refresh, then restore only those the refresh cleared — an int reset
      * to 0, a boolean reset to false — which is exactly {@code resetScroll}'s footprint. The rebuilt
      * drawn-line list is a {@code List} field, never snapshotted, so it survives; any unrelated primitive
@@ -553,31 +552,30 @@ public final class ChatNameTags {
         } catch (Throwable ignored) { }
     }
 
-    // ---- stored-line surgery (Lunar copy-on-add) ----------------------------
+    // ---- stored-line surgery (a chat that stores a copy at add time) --------
 
     /**
      * Make sure {@code h}'s tags reach the component the chat GUI actually <i>stores</i>, not just the
-     * one we spliced at receive. Lunar routes every freshly added line through its own chat pipeline
-     * (decompiled: its GuiNewChat mixin posts the message to Lunar's event bus on the add path), and
-     * whenever any of its listeners marks the message changed, vanilla ends up storing a converted
-     * <b>copy</b> of the component. Our holders then live in an orphaned tree: {@link Holder#apply}
+     * one we spliced at receive. A client chat pipeline that sees every freshly added line (a GuiNewChat
+     * hook on the add path) can make vanilla store a converted <b>copy</b> of the component whenever one
+     * of its listeners marks the message changed. Our holders then live in an orphaned tree: {@link Holder#apply}
      * mutates them, {@link #refreshChat()} rebuilds — from the copy — and nothing changes on screen.
      * That was the "FKDR only shows when it resolved instantly" bug: a tag present <i>before</i> the add
-     * survives inside the copy; every late back-patch lands on the orphan. (Refreshes are safe: the same
-     * mixin passes {@code displayOnly} rebuilds through untouched.)
+     * survives inside the copy; every late back-patch lands on the orphan. (Refreshes are safe: such a
+     * hook passes {@code displayOnly} rebuilds through untouched.)
      *
      * <p>So after a tag write we verify the stored line by <b>identity</b> — if any of the chat GUI's
-     * line lists holds our component, in-place holder writes render (Forge always; Lunar when nothing
-     * marked the line changed) and the holder is marked verified for good. Otherwise we relocate the
+     * line lists holds our component, in-place holder writes render (always, unless something stored a
+     * copy) and the holder is marked verified for good. Otherwise we relocate the
      * stored copy by <b>value</b> — the line whose flattened text equals what this line read at add time
      * ({@link Holder#baselineText}) — and swap our original component back in, rebuilding the
      * {@link ChatLine} with its own update counter and id. From then on the holders are live again and
      * every future back-patch (mode switches included) renders normally.
      *
-     * <p>Reflection follows the same rules as the scroll fix (see {@code lunar-modifies-vanilla-fields}):
+     * <p>Reflection follows the same rules as the scroll fix and {@link #blankRootText}:
      * fields are taken by type and contents, never by name or by being "the only one of a type", and any
      * failure degrades to the old behavior — the tag stays off that one line — rather than touching chat
-     * state we don't understand. A line whose text a Lunar feature <i>visibly</i> rewrote no longer
+     * state we don't understand. A line whose text another chat feature <i>visibly</i> rewrote no longer
      * equals its baseline and is deliberately left alone: we never clobber another mod's transform.
      */
     private static boolean ensureVisible(Holder h) {
@@ -657,7 +655,7 @@ public final class ChatNameTags {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
                 if (!List.class.isAssignableFrom(f.getType())) continue;
                 f.setAccessible(true);
-                lists.add(f); // non-ChatLine lists (sent history, Lunar extras) are skipped per-element
+                lists.add(f); // non-ChatLine lists (sent history, added fields) are skipped per-element
             }
         } catch (Throwable ignored) { }
         chatLineListFields = lists.toArray(new Field[0]);
@@ -692,14 +690,14 @@ public final class ChatNameTags {
         /** The line names its players for real in any Bedwars context: typed chat, or a party roster. */
         final boolean typedShape;
         final long receivedMs;     // decide-window anchor
-        final IChatComponent root; // the whole received line — re-attached when Lunar stored a copy
+        final IChatComponent root; // the whole received line — re-attached when a copy was stored
         final ChatComponentText prefix;
         final ChatComponentText suffix;
         /** Per-member tag slots on a {@code /party list} roster line; null on single-sender lines. */
         List<Slot> roster;
         boolean decided;           // verdict reached (final either way)
         boolean live;              // verdict: sender trusted, annotate + back-patch
-        /** The line's full text at add time — the fingerprint a Lunar-stored copy still carries. */
+        /** The line's full text at add time — the fingerprint a stored copy still carries. */
         String baselineText;
         /** The chat GUI verifiably stores {@link #root} (found or repaired) — holder writes render. */
         boolean storedVerified;

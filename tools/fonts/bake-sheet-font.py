@@ -2,7 +2,7 @@
 """Bake the settings sheet's Inter glyph atlases and metrics.
 
 The sheet draws Inter 4.001 (the files in inter-4.001/, the exact fonts the approved prototype uses) at
-Regular 400, Medium 500 and SemiBold 600. This writes, into both trees' assets/bedwarsqol/font/sheet/:
+Regular 400, Medium 500 and SemiBold 600. This writes, into ornithe/src/main/resources/assets/bedwarsqol/font/sheet/:
 
   inter-<w>.metrics          advances and kerning pairs in font units (HarfBuzz shaping, as WebKit measures)
   inter-<w>.outlines         the glyphs' TrueType contours in font units; the game rasterizes them at the exact
@@ -27,8 +27,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-OUTS = [os.path.join(ROOT, "src/main/resources/assets/bedwarsqol/font/sheet"),
-        os.path.join(ROOT, "lunar/src/main/resources/assets/bedwarsqol/font/sheet")]
+OUTS = [os.path.join(ROOT, "ornithe/src/main/resources/assets/bedwarsqol/font/sheet")]
 REFS = os.path.join(ROOT, "common/src/test/resources/sheet-font-ref")
 SOURCES = {400: "Inter-Regular.woff2", 500: "Inter-Medium.woff2", 600: "Inter-SemiBold.woff2"}
 CHARS = [c for c in range(0x20, 0x100) if c < 0x7F or c >= 0xA0]

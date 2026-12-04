@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * The pause menu's "Watch Last Game" row (G16, G35, G48; Rewind R2): on Hypixel, with a kept game, in a lobby or once
  * the current game has a result, a full-width row goes above Disconnect and opens the newest kept game; the decision
- * and the layout are {@link RewindGalleryScreen#pauseMenuInit}'s. Otherwise the menu is untouched. Ornithe only.
+ * and the layout are {@link RewindGalleryScreen#pauseMenuInit}'s. Otherwise the menu is untouched.
  *
  * <p>VERIFIED against the mapped 1.8.9 jar (javap): {@code public void initGui()} {@code ()V} clears
  * {@code buttonList} and adds ids 1, 4, 0, 7, 5, 6 (Disconnect at {@code h/4+104}); {@code protected void

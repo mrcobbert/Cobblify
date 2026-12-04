@@ -6,7 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Own Nametag (Ornithe build): on by default, and the player's own tag is drawn only in third person, under the
+ * Own Nametag: on by default, and the player's own tag is drawn only in third person, under the
  * rules vanilla applies to other players' tags (hidden with the HUD, while invisible, while ridden) and never in
  * the inventory screen's player preview.
  */

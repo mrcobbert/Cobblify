@@ -333,8 +333,8 @@ public final class SheetController {
      * {@code settingsKey} the bound open/close key, {@code held} whether the key has stayed down since an earlier
      * press ({@link KeyHold}). Returns whether the sheet used it.
      *
-     * <p>Keys before the first frame do nothing: on Lunar the press that opens the sheet reaches it too, because
-     * Weave's KeyboardEvent fires inside Minecraft's key loop, before the loop hands that press to the new screen.
+     * <p>Keys before the first frame do nothing: when the sheet is opened from inside Minecraft's key loop, the press
+     * that opened it reaches it too, because the loop then hands that press to the new screen.
      * A held key never closes the sheet or steps back, and is never taken as a new binding; only a fresh press of
      * the settings key or Esc closes or steps back.
      */

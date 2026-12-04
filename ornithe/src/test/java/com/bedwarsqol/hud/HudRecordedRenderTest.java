@@ -92,7 +92,7 @@ public class HudRecordedRenderTest {
         c.heightLimitEnabled = true;
         for (String id : new String[]{BedwarsHudRenderer.FPS_HUD, BedwarsHudRenderer.CPS_HUD, BedwarsHudRenderer.PING_HUD}) {
             HudModuleState s = HudModules.get(c, id);
-            HudModules.set(c, id, new HudModuleState(s.x, s.y, s.anchor, s.scale, false));
+            HudModules.set(c, id, new HudModuleState(s.x, s.y, s.anchor, s.scale, false, true));
         }
         return c;
     }

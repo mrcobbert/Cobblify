@@ -6,7 +6,7 @@ import net.minecraft.util.IChatComponent;
 
 /**
  * Carries an alert's primary tag reason on its hover component without changing rendered text.
- * Forge's Copy Chat handler reads this metadata when the full alert line is right-clicked.
+ * Copy Chat ({@code GuiChatMixin}) reads this metadata when the full alert line is right-clicked.
  */
 public final class AlertCopyReason {
 

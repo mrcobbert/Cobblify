@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * The title screen's Rewind entry (G17, G50; Rewind R2): while the Rewind module is on, the Minecraft Realms button
  * (id 14) reads "Rewind" and opens Rewind's gallery instead of Realms; with it off the button is vanilla. Also lends
- * the gallery the title's panorama ({@link RewindGalleryScreen.TitleBackdrop}). Ornithe only.
+ * the gallery the title's panorama ({@link RewindGalleryScreen.TitleBackdrop}).
  *
  * <p>VERIFIED against the mapped 1.8.9 jar (javap): {@code public void initGui()} {@code ()V} adds the Realms button
  * as {@code new GuiButton(14, ...)} in {@code addSingleplayerMultiplayerButtons}; {@code protected void

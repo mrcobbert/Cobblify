@@ -88,7 +88,7 @@ public class ClientSettings {
     public int keystrokesHudAnchor = HudPlacement.AUTO; // the default layout until moved
     public float keystrokesHudScale = 1.0f;
 
-    /** Session Stats: Lunar-layout game + session tally, on its panel while its Background is on. */
+    /** Session Stats: game + session tally (Game and Session blocks), on its panel while its Background is on. */
     public boolean sessionStatsEnabled = false;
     /** Hold Key to Show: the HUD stays hidden until {@link #sessionStatsKeyCode} is held. */
     public boolean sessionStatsHoldKey = false;
@@ -99,7 +99,7 @@ public class ClientSettings {
     public int sessionStatsHudAnchor = HudPlacement.AUTO; // the default layout until moved
     public float sessionStatsHudScale = 1.0f;
 
-    /** Height Limit: Lunar-style map name, build limit (highest placeable Y) and blocks left below it. */
+    /** Height Limit: map name, build limit (highest placeable Y) and blocks left below it, one row each. */
     public boolean heightLimitEnabled = false;
     public boolean heightLimitInGameOnly = false;
     public int heightLimitHudX = 0;
@@ -118,7 +118,7 @@ public class ClientSettings {
     public int teamUpgradesHudAnchor = HudPlacement.AUTO; // the default layout until moved
     public float teamUpgradesHudScale = 1.0f;
 
-    /** FPS: the game's frames per second in a small box (Ornithe build). */
+    /** FPS: the game's frames per second in a small box. */
     public boolean fpsEnabled = false;
     public int fpsHudX = 0;
     public int fpsHudY = 0;
@@ -129,7 +129,7 @@ public class ClientSettings {
     /** Where the word goes, a {@link TextModules.Label} ordinal: 0 After (150 FPS), 1 Before (FPS 150), 2 Off (150). */
     public int fpsLabel = 0;
 
-    /** CPS: left and right clicks per second in a small box (Ornithe build). */
+    /** CPS: left and right clicks per second in a small box. */
     public boolean cpsEnabled = false;
     public int cpsHudX = 0;
     public int cpsHudY = 0;
@@ -138,7 +138,7 @@ public class ClientSettings {
     public boolean cpsBrackets = false;
     public int cpsLabel = 0;
 
-    /** Ping: your own latency from the tab list, in a small box (Ornithe build); "--" in singleplayer. */
+    /** Ping: your own latency from the tab list, in a small box; "--" in singleplayer. */
     public boolean pingEnabled = false;
     public int pingHudX = 0;
     public int pingHudY = 0;
@@ -202,7 +202,7 @@ public class ClientSettings {
     /** Split's Teammate Returning row: a yellow "CHECK" when a teammate comes back to base toward the forge. Off by default. */
     public boolean splitInbound = false;
 
-    /** Rewind (Ornithe build): the module switch; recording needs it and {@link #rewindRecordGames} both on. */
+    /** Rewind: the module switch; recording needs it and {@link #rewindRecordGames} both on. */
     public boolean rewind = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_ENABLED;
     /** Rewind's Record Games row. */
     public boolean rewindRecordGames = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_RECORD_GAMES;
@@ -373,25 +373,25 @@ public class ClientSettings {
     public boolean blockOverlaySeeThrough = false;
     public float blockOverlayLineWidth = 2.0f;
 
-    /** Fullbright (Ornithe build): the world drawn at full brightness. */
+    /** Fullbright: the world drawn at full brightness. */
     public boolean fullbright = com.bedwarsqol.feature.FullbrightRules.DEFAULT_ENABLED;
-    /** Item Physics (Ornithe build): dropped items lie flat and tumble. */
+    /** Item Physics: dropped items lie flat and tumble. */
     public boolean itemPhysics = com.bedwarsqol.feature.ItemPhysicsRules.DEFAULT_ENABLED;
-    /** 1.7 Animations (Ornithe build) and its rows; a row applies only while the module is on. */
+    /** 1.7 Animations and its rows; a row applies only while the module is on. */
     public boolean oldAnimations = com.bedwarsqol.feature.OldAnimRules.DEFAULT_ENABLED;
     public boolean oaBlockHit = com.bedwarsqol.feature.OldAnimRules.DEFAULT_BLOCK_HIT;
     public boolean oaItemPosition = com.bedwarsqol.feature.OldAnimRules.DEFAULT_ITEM_POSITION;
     public boolean oaSmoothSneak = com.bedwarsqol.feature.OldAnimRules.DEFAULT_SMOOTH_SNEAK;
     public boolean oaHearts = com.bedwarsqol.feature.OldAnimRules.DEFAULT_HEARTS;
     public boolean oaRedArmor = com.bedwarsqol.feature.OldAnimRules.DEFAULT_RED_ARMOR;
-    /** Particles (Ornithe build) and its rows; a row applies only while the module is on. */
+    /** Particles and its rows; a row applies only while the module is on. */
     public boolean particles = com.bedwarsqol.feature.ParticleRules.DEFAULT_ENABLED;
     public boolean ptAlwaysCrit = com.bedwarsqol.feature.ParticleRules.DEFAULT_ALWAYS_CRIT;
     public boolean ptHideOwnPotion = com.bedwarsqol.feature.ParticleRules.DEFAULT_HIDE_OWN_POTION;
     public boolean ptHideBlockBreak = com.bedwarsqol.feature.ParticleRules.DEFAULT_HIDE_BLOCK_BREAK;
     /** Crit and sharpness particles per hit, 1 to 3. */
     public int ptMultiplier = com.bedwarsqol.feature.ParticleRules.DEFAULT_MULTIPLIER;
-    /** Motion Blur (Ornithe build): the world smears along the camera's turn. */
+    /** Motion Blur: the world smears along the camera's turn. */
     public boolean motionBlur = com.bedwarsqol.feature.MotionBlurRules.DEFAULT_ENABLED;
     /** Motion Blur's Strength, 1 to 9; 5 matches PolyBlur's default. */
     public int mbStrength = com.bedwarsqol.feature.MotionBlurRules.DEFAULT_STRENGTH;
@@ -401,7 +401,7 @@ public class ClientSettings {
     public int tntFuseRadius = 10;
 
     /**
-     * Clutch Practice (Forge, singleplayer only): throwable fire charges, unlimited pearls / fire
+     * Clutch Practice (singleplayer only): throwable fire charges, unlimited pearls / fire
      * charges / wool, and a void reset to the last solid ground. Inert on any multiplayer server.
      */
     public boolean clutchPractice = false;
@@ -409,18 +409,18 @@ public class ClientSettings {
     public boolean clutchBlockDamage = false;
 
     /**
-     * Zoom (Ornithe build): holding the "Zoom" key (default C, rebindable in Controls) divides the FOV by
+     * Zoom: holding the "Zoom" key (default C, rebindable in Controls) divides the FOV by
      * {@link com.bedwarsqol.feature.CameraRules#ZOOM_FACTOR}; this turns the key on or off.
      */
     public boolean zoomEnabled = com.bedwarsqol.feature.CameraRules.DEFAULT_ZOOM_ENABLED;
-    /** No Hurt Cam (Ornithe build): skip the camera tilt when you take damage. */
+    /** No Hurt Cam: skip the camera tilt when you take damage. */
     public boolean noHurtCam = com.bedwarsqol.feature.CameraRules.DEFAULT_NO_HURT_CAM;
-    /** Dynamic FOV (Ornithe build): off keeps the field of view fixed while sprinting, with Speed and with bows. */
+    /** Dynamic FOV: off keeps the field of view fixed while sprinting, with Speed and with bows. */
     public boolean dynamicFov = com.bedwarsqol.feature.CameraRules.DEFAULT_DYNAMIC_FOV;
-    /** Own Nametag (Ornithe build): your own name tag above your head in third person, as other players see it. */
+    /** Own Nametag: your own name tag above your head in third person, as other players see it. */
     public boolean ownNametag = com.bedwarsqol.feature.NametagRules.DEFAULT_OWN_NAMETAG;
     /**
-     * Toggle Sprint (Ornithe build): the "Toggle Sprint" key (default G, rebindable in Controls) toggles
+     * Toggle Sprint: the "Toggle Sprint" key (default G, rebindable in Controls) toggles
      * sprint; this turns the key on or off. {@link #toggleSprintOn} is the toggle itself, kept across restarts.
      */
     public boolean toggleSprintEnabled = com.bedwarsqol.feature.SprintRules.DEFAULT_TOGGLE_SPRINT_ENABLED;

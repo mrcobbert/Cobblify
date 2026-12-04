@@ -16,7 +16,7 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * The sidebar scoreboard as a HUD item for the Ornithe build: where vanilla would draw it, where the item
+ * The sidebar scoreboard as a HUD item: where vanilla would draw it, where the item
  * box puts it, and the transform between the two, applied around the {@code renderScoreboard} call
  * ({@code GuiIngameOverlayScaleMixin}) rather than inside the method. Argentum's Font Batching records the
  * scoreboard's text and background and draws them after {@code renderScoreboard} returns, with whatever GL

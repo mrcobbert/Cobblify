@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Clutch Practice's player tick: end of {@code onUpdate} (Forge's {@code PlayerTickEvent} END; the
- * hook keeps only the server side).
+ * Clutch Practice's player tick: end of {@code onUpdate}, after vanilla's own update (the hook keeps
+ * only the server side).
  */
 @Mixin(EntityPlayer.class)
 public abstract class EntityPlayerMixin {

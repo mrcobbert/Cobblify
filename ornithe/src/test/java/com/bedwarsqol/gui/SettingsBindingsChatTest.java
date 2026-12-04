@@ -43,12 +43,10 @@ public class SettingsBindingsChatTest {
     }
 
     @Test
-    public void ornitheListsTheModuleAndBothRows() {
+    public void theSheetListsTheModuleAndBothRows() {
         SettingsBindings v = new SettingsBindings();
         for (String id : new String[]{"cobblifyChat", "chatParty", "chatGlobal"}) {
             assertTrue(id, v.has(id));
-            assertTrue(id, v.hasPlatformOnly(id));
-            assertTrue(id, SheetSchema.shows(v, id));
         }
         assertEquals("chat", SheetSchema.module("cobblifyChat").category().id);
     }

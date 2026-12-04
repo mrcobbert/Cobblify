@@ -213,7 +213,7 @@ public final class SheetLayout {
         hero.text = "Edit HUD";
         hero.font = SheetFont.HERO;
         f.chrome.add(hero);
-        if (values.hasPlatformOnly(RESET_POSITIONS_ID)) {
+        if (values.has(RESET_POSITIONS_ID)) {
             // Reset Positions, right of Edit HUD: as tall, as wide as its label plus the side room of an accent
             // button, 4 su apart; Edit HUD takes the rest
             float w = tm.width(RESET_POSITIONS_LABEL, SheetFont.HERO) + 24f;
@@ -226,7 +226,7 @@ public final class SheetLayout {
         }
     }
 
-    /** The footer's Reset Positions button: a tree opts in with {@code hasPlatformOnly("resetPositions")}. */
+    /** The footer's Reset Positions button, drawn when {@code values.has("resetPositions")}. */
     public static final String RESET_POSITIONS_ID = "resetPositions";
     static final String RESET_POSITIONS_LABEL = "Reset Positions";
 
@@ -244,7 +244,7 @@ public final class SheetLayout {
             }
         } else {
             for (Module m : c.modules) {
-                if (!SheetSchema.shows(values, m.id)) continue;
+                if (!values.has(m.id)) continue;
                 y = module(f, m, y, first, null, null, state.open.contains(m.id), visibleRows(m), false);
                 first = false;
             }
@@ -254,14 +254,14 @@ public final class SheetLayout {
 
     private List<Row> visibleRows(Module m) {
         List<Row> out = new ArrayList<Row>();
-        for (Row r : m.rows) if (SheetSchema.shows(values, r.id)) out.add(r);
+        for (Row r : m.rows) if (values.has(r.id)) out.add(r);
         return out;
     }
 
-    /** A Settings-page section's rows this platform has (Ornithe sizes the scoreboard and tab list as HUD items). */
+    /** A Settings-page section's rows the values have. */
     private List<Row> visibleRows(Section s) {
         List<Row> out = new ArrayList<Row>();
-        for (Row r : s.rows) if (SheetSchema.shows(values, r.id)) out.add(r);
+        for (Row r : s.rows) if (values.has(r.id)) out.add(r);
         return out;
     }
 

@@ -54,7 +54,7 @@ public class SettingsBindingsTextModulesTest {
         SettingsBindings values = new SettingsBindings();
         for (String id : new String[]{"fps", "cps", "ping", "fpsBg", "cpsBg", "pingBg", "fpsBrackets", "cpsBrackets",
                 "pingBrackets", "fpsLabel", "cpsLabel", "pingLabel"}) {
-            assertTrue(id, SheetSchema.shows(values, id));
+            assertTrue(id, values.has(id));
         }
     }
 

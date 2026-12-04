@@ -52,17 +52,17 @@ import java.io.InputStream;
 import java.util.Properties;
 
 /**
- * Ornithe entry point. Replaces the Forge {@code @Mod} lifecycle with OSL events:
+ * The mod's entry point, on OSL events:
  * <ul>
  *   <li>{@code KeybindEvents.REGISTER_KEYBINDS} (inside {@code GameSettings}' constructor, before
  *       options.txt loads) loads the config and registers the vanilla key bindings, so they persist
- *       in options.txt as they did on Forge;</li>
+ *       in options.txt;</li>
  *   <li>{@code MinecraftClientEvents.READY} (end of {@code Minecraft.startGame}) registers every
  *       feature on {@link ModEvents} and the client command, then logs the ready line;</li>
- *   <li>{@code MinecraftClientEvents.TICK_END} (end of {@code runTick}, Forge's client tick END)
+ *   <li>{@code MinecraftClientEvents.TICK_END} (end of {@code runTick})
  *       feeds {@link ModEvents#CLIENT_TICK}.</li>
  * </ul>
- * Listener order and priorities match the Forge registration order.
+ * Listener order and priorities are set in {@code onReady}.
  */
 public class BedwarsQol implements ClientModInitializer {
 
@@ -122,9 +122,9 @@ public class BedwarsQol implements ClientModInitializer {
         ClientCommands.register(new ChatPartyCommand());
         ClientCommands.register(new ChatGlobalCommand());
 
-        // Same order as the Forge build's EVENT_BUS registrations; only GameRosterChat and
-        // SessionStatsWatch listen to chat at HIGHEST with receiveCanceled, as on Forge (plus the
-        // Ornithe-only TeamUpgradesWatch, so no other listener can hide a line from it).
+        // Registration order is dispatch order within a priority. Only GameRosterChat,
+        // SessionStatsWatch and TeamUpgradesWatch listen to chat at HIGHEST with receiveCanceled,
+        // so no other listener can hide a line from them.
         SettingsKeyHandler settingsKey = new SettingsKeyHandler(settingsKeyBinding);
         ModEvents.CLIENT_TICK.register(mc -> settingsKey.onClientTick());
         PauseKeyHandler pauseKey = new PauseKeyHandler(pauseKeyBinding);
@@ -204,7 +204,7 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.SERVER_CONNECT.register(partyRoster::onServerConnect);
         ModEvents.CHAT.register(partyRoster::onChat);
         ModEvents.CLIENT_TICK.register(mc -> partyRoster.onClientTick());
-        // Cobblify Chat (Ornithe only): sign-in, the relay socket, the party feed and the lines.
+        // Cobblify Chat: sign-in, the relay socket, the party feed and the lines.
         ChatRelay chatRelay = ChatRelay.get();
         ModEvents.SERVER_CONNECT.register(chatRelay::onServerConnect);
         ModEvents.CLIENT_TICK.register(mc -> chatRelay.onClientTick());
@@ -213,7 +213,7 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.WORLD_LOAD.register(world -> teamUpgrades.onWorldLoad());
         ModEvents.CHAT.register(EventPriority.HIGHEST, true, teamUpgrades::onChat);
         ModEvents.CLIENT_TICK.register(mc -> teamUpgrades.onClientTick());
-        // Rewind: records games (capture handler, self track, carry-over, markers, flash); Ornithe only.
+        // Rewind: records games (capture handler, self track, carry-over, markers, flash).
         com.bedwarsqol.rewind.Rewind.register(VERSION);
         // Rewind playback (watching a recording): its screens, cameras and failure gallery.
         wireRewindPlayback();
@@ -225,7 +225,7 @@ public class BedwarsQol implements ClientModInitializer {
     }
 
     /**
-     * Rewind playback's screens, cameras, failure gallery and playback parts (Ornithe only). The parts' order matters:
+     * Rewind playback's screens, cameras, failure gallery and playback parts. The parts' order matters:
      * the puppet's own sounds before the derived footsteps (StepSoundPart registers PuppetSounds first), the recorded
      * screens (the camera's window holder) before the container writes, the v2 hand before another player's hand is
      * put over it, and the ridden view's tab entry (their skin and arm) before the recorded identity's. Registering

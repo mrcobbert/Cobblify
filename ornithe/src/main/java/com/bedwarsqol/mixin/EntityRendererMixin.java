@@ -15,12 +15,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Posts {@link ModEvents#BLOCK_HIGHLIGHT} in place of each block-outline draw in
- * {@code renderWorldPass} (both of them, as Forge's {@code DrawBlockHighlightEvent} hook does); the
+ * {@code renderWorldPass} (both of them); the
  * vanilla outline is drawn only when nobody canceled. A wrap, not a redirect, so another mod's wrap
  * of the same call still composes.
  *
  * <p>Also posts {@link ModEvents#WORLD_LAST} once per pass, right before the "hand" profiler swap (the method's only
- * {@code endStartSection("hand")}), where Forge posts {@code RenderWorldLastEvent}: after the world, before the held
+ * {@code endStartSection("hand")}): after the world, before the held
  * item. {@code EntityRendererMotionBlurMixin} hooks the instruction after that swap, so it runs after WORLD_LAST
  * listeners have drawn.
  */

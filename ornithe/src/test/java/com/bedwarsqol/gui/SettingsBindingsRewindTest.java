@@ -20,8 +20,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Rewind on the Ornithe sheet: the last Hypixel module with exactly Record Games, Marker Key, Clean View Key and Open
- * Folder (Forge and Lunar do not list it; see SheetPlatformOnlyTest). Rewind and Record Games are on and both keys
+ * Rewind on the sheet: the last Hypixel module with exactly Record Games, Marker Key, Clean View Key and Open
+ * Folder (see SheetModulesTest). Rewind and Record Games are on and both keys
  * unbound by default, also for a config saved before them; each key row stores its own binding and leaves the
  * Session Stats key alone.
  */
@@ -51,9 +51,9 @@ public class SettingsBindingsRewindTest {
         SettingsBindings values = new SettingsBindings();
         List<SheetSchema.Module> hypixel = SheetSchema.category("hypixel").modules;
         List<String> shown = new ArrayList<String>();
-        for (SheetSchema.Module m : hypixel) if (SheetSchema.shows(values, m.id)) shown.add(m.id);
+        for (SheetSchema.Module m : hypixel) if (values.has(m.id)) shown.add(m.id);
         assertEquals("rewind", shown.get(shown.size() - 1));
-        assertTrue(SheetSchema.shows(values, "rewind"));
+        assertTrue(values.has("rewind"));
 
         SheetSchema.Module m = SheetSchema.module("rewind");
         assertEquals("Rewind", m.name);
@@ -68,7 +68,7 @@ public class SettingsBindingsRewindTest {
             assertEquals(rows[i][0], r.id);
             assertEquals(rows[i][1], r.name);
             assertEquals(SheetSchema.Kind.valueOf(rows[i][2]), r.kind);
-            assertTrue(r.id, SheetSchema.shows(values, r.id));
+            assertTrue(r.id, values.has(r.id));
         }
         assertEquals("Open", SheetSchema.row("rewindOpenFolder").label());
     }

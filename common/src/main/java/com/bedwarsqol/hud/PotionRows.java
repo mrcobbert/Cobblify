@@ -1,7 +1,7 @@
 package com.bedwarsqol.hud;
 
 /**
- * Lunar's two-line potion rows, as the approved sandbox draws them: an 18 px icon, then the effect's name with its
+ * Two-line potion rows, as the approved sandbox draws them: an 18 px icon, then the effect's name with its
  * level in white and its time left (m:ss) in gray under it, one row every 20 px. An effect with under 10 s left blinks,
  * half a second hidden, half shown. Geometry is in module units (multiply by the draw scale).
  */

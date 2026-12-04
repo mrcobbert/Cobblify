@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Own Nametag, an option of the Ornithe build (Lunar has its own): the player's own name tag above their head in
+ * Own Nametag: the player's own name tag above their head in
  * third person. Vanilla never draws it; this only decides when it may, and vanilla then draws it like any other
  * player's tag (team prefix and suffix, the below-name score, dimmed while sneaking).
  */

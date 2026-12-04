@@ -44,7 +44,7 @@ public class ModChatTest {
         }
     }
 
-    /** Lunar may copy or re-serialize the component before our ChatEvent.Received listener sees it. */
+    /** A chat path may copy or re-serialize the component before a listener sees it. */
     @Test
     public void markSurvivesCopyAndJsonRoundTrip() {
         ChatComponentText line = ModChat.mark(new ChatComponentText("hello"));

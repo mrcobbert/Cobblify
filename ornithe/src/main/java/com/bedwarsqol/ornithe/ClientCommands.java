@@ -12,12 +12,11 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Client-side commands for the Ornithe build, which has no Forge {@code ClientCommandHandler} and no
- * OSL commands module. A vanilla {@link CommandHandler} holds the commands, so execution, usage and
- * error messages are vanilla's (as they were through Forge's handler). Two mixins feed it:
+ * Client-side commands (OSL has no commands module). A vanilla {@link CommandHandler} holds the
+ * commands, so execution, usage and error messages are vanilla's. Two mixins feed it:
  * {@code GuiScreenCommandMixin} (chat submit) and {@code GuiChatCompletionMixin} (tab completion).
  *
- * <p>Unlike Forge's handler, only input starting with {@code /} is treated as a command, so a plain
+ * <p>Only input starting with {@code /} is treated as a command, so a plain
  * chat line that happens to equal a command name is still sent as chat.
  *
  * <p>Command names match in any case (PLAN 2026-12-01 Amendments 13 and 22): {@code /CP hi} is our {@code /cp}, so
@@ -123,7 +122,7 @@ public final class ClientCommands {
         if (options == null || options.isEmpty()) return Collections.emptyList();
         List<String> out = new ArrayList<>(options);
         if (input.indexOf(' ') < 0) {
-            // Command names complete with their slash, as Forge's handler offered them.
+            // Command names complete with their slash.
             for (int i = 0; i < out.size(); i++) out.set(i, "/" + out.get(i));
         }
         return out;

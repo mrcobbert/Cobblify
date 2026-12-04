@@ -55,30 +55,23 @@ while :; do
   CP=$(paste -sd: "$L/classpath.txt")
   lines "$L/jvm.args"; JVM=("${ITEMS[@]}")
   echo "== Cobblify dev client: $(grep -E '"(branch|commit|worktree|mode)"' "$L/source.json" | tr -d ' ",' | tr '\n' ' ')"
-  if [ -f "$L/java.txt" ]; then
-    # Ornithe runtime: everything comes from the runtime, including the agent jar and the mode.
-    JAVA=$(cat "$L/java.txt")
-    lines "$L/args.txt"; ARGS=(${ITEMS[@]+"${ITEMS[@]}"})
-    MODS=$(cat "$L/addmods.txt" 2>/dev/null)
-    if $DEVAUTH && [ -f "$L/devauth.txt" ]; then
-      MODS="$MODS:$(cat "$L/devauth.txt")"
-    fi
-    (
-      cd "$RUN" && exec "$JAVA" \
-        -Dcobdev.port=$PORT -Dcobdev.run="$RUN" -Dcobdev.classes="$(cat "$L/classes.dir")" \
-        -Ddevauth.enabled=$DEVAUTH -Dfabric.addMods="$MODS" \
-        "${JVM[@]}" -cp "$CP" "$(cat "$L/main.txt")" ${ARGS[@]+"${ARGS[@]}"}
-    )
-  else
-    # Forge-era runtime (staged by an older cobdev): Intel Java 8 and the old agent.
-    (
-      cd "$RUN" && exec "$D/jdk/bin/java" -Xms512M -Xmx2G \
-        -javaagent:"$D/devagent.jar" \
-        -Dcobdev.port=$PORT -Dcobdev.run="$RUN" -Dcobdev.classes="$(cat "$L/classes.dir")" \
-        -Ddevauth.enabled=$DEVAUTH \
-        "${JVM[@]}" -cp "$CP" "$(cat "$L/main.txt")"
-    )
+  if [ ! -f "$L/java.txt" ]; then
+    echo "The staged runtime was made by an older cobdev. Ask the agent to run: cobdev stage"
+    exit 1
   fi
+  # Everything comes from the runtime, including the agent jar and the mode.
+  JAVA=$(cat "$L/java.txt")
+  lines "$L/args.txt"; ARGS=(${ITEMS[@]+"${ITEMS[@]}"})
+  MODS=$(cat "$L/addmods.txt" 2>/dev/null)
+  if $DEVAUTH && [ -f "$L/devauth.txt" ]; then
+    MODS="$MODS:$(cat "$L/devauth.txt")"
+  fi
+  (
+    cd "$RUN" && exec "$JAVA" \
+      -Dcobdev.port=$PORT -Dcobdev.run="$RUN" -Dcobdev.classes="$(cat "$L/classes.dir")" \
+      -Ddevauth.enabled=$DEVAUTH -Dfabric.addMods="$MODS" \
+      "${JVM[@]}" -cp "$CP" "$(cat "$L/main.txt")" ${ARGS[@]+"${ARGS[@]}"}
+  )
   code=$?
   if [ ! -f "$RUN/restart-requested" ]; then
     echo "== Game exited (code $code). Run this script again to start it."

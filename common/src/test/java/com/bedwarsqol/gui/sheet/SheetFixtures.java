@@ -154,13 +154,11 @@ final class SheetFixtures {
         @Override public float pixel(SheetFont font) { return m.pixel(font); }
     }
 
-    /** The prototype's defaults ({@code app.js defaults()}); {@code missing} ids are absent, as on Lunar. */
+    /** The prototype's defaults ({@code app.js defaults()}); {@code missing} ids are absent from the sheet. */
     static final class Values implements SheetValues {
         final Map<String, Object> v = new HashMap<String, Object>();
         final Set<String> missing = new HashSet<String>();
         final Map<String, Integer> keys = new HashMap<String, Integer>();
-        /** Platform-only ids this tree opts in to ({@link SheetValues#hasPlatformOnly}); none by default. */
-        final Set<String> platformOnly = new HashSet<String>();
         final Map<String, Integer> colors = new HashMap<String, Integer>();
         int saves, runs;
         String lastRun;
@@ -183,25 +181,15 @@ final class SheetFixtures {
             v.put("boStyle", "Both");
             v.put("boOpacity", 50.0);
             v.put("hudSize", "Medium");
-            v.put("sbSize", "Large");
-            v.put("tabSize", "Large");
             v.put("guiSize", "Large");
             v.put("font", "Modern");
             colors.put("accent", 0xF0770F);
             colors.put("boColor", 0xC0DCFF);
-            missing.add("incAlert");
-            missing.add("bedAlert");
-            missing.add("bgAlert");
         }
 
         @Override
         public boolean has(String id) {
             return !missing.contains(id);
-        }
-
-        @Override
-        public boolean hasPlatformOnly(String id) {
-            return platformOnly.contains(id);
         }
 
         @Override

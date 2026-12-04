@@ -166,7 +166,7 @@ public class SheetControllerTest {
 
     @Test
     public void keysBeforeTheFirstFrameDoNothing() {
-        // On Lunar the press that opens the sheet reaches the new screen before anything is drawn.
+        // The press that opens the sheet can reach the new screen before anything is drawn.
         assertFalse(c.key((char) 0, RSHIFT, false, true, false, RSHIFT));
         assertFalse(c.key((char) 0, SheetController.KEY_ESCAPE, false, false, false, RSHIFT));
         assertFalse(c.key('a', 30, false, false, false, RSHIFT));
@@ -338,7 +338,6 @@ public class SheetControllerTest {
 
     @Test
     public void resetPositionsRunsAndToasts() {
-        values.platformOnly.add("resetPositions");
         Node reset = find(frame(), T.RESET_POSITIONS, null);
         click(reset);
         assertEquals(1, values.runs);
@@ -349,7 +348,6 @@ public class SheetControllerTest {
 
     @Test
     public void resetPositionsComesAfterEditHudInTheFocusOrder() {
-        values.platformOnly.add("resetPositions");
         frame();
         c.key((char) 0, SheetController.KEY_TAB, false, true, false, RSHIFT);
         assertEquals("RESET_POSITIONS:resetPositions:-1", c.focus());
