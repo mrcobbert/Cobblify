@@ -13,12 +13,11 @@
 #   - No updater: built with the three compile-time updater values removed from
 #     the environment, then the exe is searched for the update host.
 #   - Only the launcher carries the prerelease version (0.18.0-next.N). The mod
-#     jars keep their release name and version: the launcher rejects a prerelease
+#     jar keeps its release name and version: the launcher rejects a prerelease
 #     jar name (resources.rs is_release_jar_name).
 #
-# The jars come from a vendor dir holding a released launcher's resources: three
-# jars plus its manifest.json. Every jar is checked against that manifest, and the
-# Weave agent also against the hash pinned in .github\workflows\launcher-update.yml.
+# The jar comes from a vendor dir holding a released launcher's resources: the
+# Ornithe jar plus its manifest.json. The jar is checked against that manifest.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File launcher\tools\next-build.ps1 <N> -Vendor <dir> [-Replace]
 #   <N>       the build number: version 0.18.0-next.<N>
@@ -67,14 +66,14 @@ function Field($obj, [string]$name) {
   return [string]$p.Value
 }
 
-# 1. The vendor jars are the released ones.
-Step "checking vendor jars in $Vendor"
+# 1. The vendor jar is the released one.
+Step "checking the vendor jar in $Vendor"
 $vm = Join-Path $Vendor 'manifest.json'
 if (-not (Test-Path -LiteralPath $vm)) { Die "$vm not found" }
 $manifest = Get-Content -LiteralPath $vm -Raw | ConvertFrom-Json
 $modVersion = Field $manifest 'mod_version'
 if ($modVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { Die "vendor mod_version '$modVersion' is not X.Y.Z; the launcher only accepts release-named jars" }
-$pairs = @(@('mod_jar', 'mod_sha256'), @('agent_jar', 'agent_sha256'), @('forge_jar', 'forge_sha256'))
+$pairs = @(,@('ornithe_jar', 'ornithe_sha256'))
 foreach ($pair in $pairs) {
   $name = Field $manifest $pair[0]; $want = Field $manifest $pair[1]
   if ($name -notmatch '^[0-9A-Za-z._+-]+\.jar$') { Die "jar name '$name' is not a plain .jar name" }
@@ -84,13 +83,6 @@ foreach ($pair in $pairs) {
   if ($got -ne $want.ToLowerInvariant()) { Die "$name sha256 $got does not match the vendor manifest ($want)" }
   Check "$name matches the vendor manifest"
 }
-$workflow = Join-Path $repoRoot '.github\workflows\launcher-update.yml'
-$pinned = @([regex]::Matches((Get-Content -LiteralPath $workflow -Raw), 'WEAVE_AGENT_SHA256: *([0-9a-f]{64})') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-if ($pinned.Count -eq 0) { Die 'no WEAVE_AGENT_SHA256 pinned in launcher-update.yml' }
-if ($pinned.Count -ne 1) { Die 'launcher-update.yml pins more than one agent hash' }
-$agentJar = Field $manifest 'agent_jar'
-if ((Sha (Join-Path $Vendor $agentJar)) -ne $pinned[0]) { Die "$agentJar does not match the hash pinned in launcher-update.yml" }
-Check "$agentJar matches launcher-update.yml"
 
 # 2. Build, blank, with no updater.
 Step "building $NEXT_NAME $version (updater values unset)"
@@ -130,10 +122,12 @@ Check 'built'
 Step 'staging'
 $stage = Join-Path $launcher "src-tauri\target\next\$version"
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-[void](New-Item -ItemType Directory -Path (Join-Path $stage 'resources'))
+[void](New-Item -ItemType Directory -Path $stage)
 Copy-Item -LiteralPath $builtExe -Destination (Join-Path $stage $exeName)
-foreach ($pair in $pairs) { Copy-Item -LiteralPath (Join-Path $Vendor (Field $manifest $pair[0])) -Destination (Join-Path $stage 'resources') }
-Copy-Item -LiteralPath $vm -Destination (Join-Path $stage 'resources\manifest.json')
+# The release workflow's own writer stages the jar and writes the manifest the launcher reads
+# (exactly ornithe_jar, ornithe_sha256, mod_version), whatever extra keys the vendor manifest has.
+& node (Join-Path $launcher 'tools\stage-update-resources.mjs') (Join-Path $stage 'resources') (Join-Path $Vendor (Field $manifest 'ornithe_jar')) $modVersion
+if ($LASTEXITCODE -ne 0) { Die 'staging the resources failed' }
 Check 'staged'
 
 # 4. Verify what will be handed over.
@@ -155,14 +149,19 @@ function Verify-Build([string]$dir) {
   }
   Check 'no update host in the exe'
   $res = Join-Path $dir 'resources'
-  if ((Sha (Join-Path $res 'manifest.json')) -ne (Sha $vm)) { Die "${dir}: resources\manifest.json differs from the vendor manifest" }
+  $staged = Get-Content -LiteralPath (Join-Path $res 'manifest.json') -Raw | ConvertFrom-Json
+  $keys = (@($staged.PSObject.Properties.Name) | Sort-Object) -join ','
+  if ($keys -ne 'mod_version,ornithe_jar,ornithe_sha256') { Die "${dir}: resources\manifest.json keys are '$keys', not exactly mod_version, ornithe_jar, ornithe_sha256" }
+  foreach ($k in 'mod_version', 'ornithe_jar', 'ornithe_sha256') {
+    if ((Field $staged $k) -ne (Field $manifest $k)) { Die "${dir}: resources\manifest.json $k differs from the vendor manifest" }
+  }
   $jars = @(Get-ChildItem -LiteralPath $res -File -Filter '*.jar')
-  if ($jars.Count -ne 3) { Die "${dir}: resources holds $($jars.Count) jar(s), expected exactly 3" }
+  if ($jars.Count -ne 1) { Die "${dir}: resources holds $($jars.Count) jar(s), expected exactly 1" }
   foreach ($pair in $pairs) {
     $f = Join-Path $res (Field $manifest $pair[0])
     if (-not (Test-Path -LiteralPath $f) -or (Sha $f) -ne (Field $manifest $pair[1]).ToLowerInvariant()) { Die "${dir}: bundled $(Field $manifest $pair[0]) differs from the vendor" }
   }
-  Check 'bundled jars match the vendor manifest'
+  Check 'the bundled jar matches the vendor manifest'
 }
 Step 'verifying the staged build'
 Verify-Build $stage

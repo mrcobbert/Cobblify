@@ -143,7 +143,7 @@ public class SessionChatLineTest {
 
     @Test
     public void winLinesSoloAndTeam() {
-        // Solo: the same VICTORY! header a solo winner sees (HM WIN_VICTORY); Lunar's solo-win miss must not recur.
+        // Solo: the same VICTORY! header a solo winner sees (HM WIN_VICTORY); a solo win must never be missed.
         assertEquals(Kind.WIN, parse("VICTORY!"));
         assertEquals(Kind.WIN, parse("You won!"));                                                // HM WIN_YOU_WON
         // Team roll-call (HM WIN_WINNERS_PREFIX / CR "Winners -")
@@ -178,7 +178,7 @@ public class SessionChatLineTest {
     /**
      * The current end-of-game block names the winning team as {@code <Team> - <names>}: a 2026 log
      * capture {@code "     Blue - FakeSlime, [VIP] Studying"} (emi-ran Bedwars-Overlay
-     * ParserTests.cs:203), Lunar's WIN/LOSS winner-row patterns (BedwarsUpdater), and the
+     * ParserTests.cs:203), another client's WIN/LOSS winner-row patterns (BedwarsUpdater), and the
      * HypixelRecreation GameEndListener. Copies are in the cycle's evidence folder.
      */
     @Test
@@ -325,6 +325,31 @@ public class SessionChatLineTest {
         assertNull(parse(""));
         assertNull(parse(null));
         assertNull(SessionChatLine.parse("Steve was killed by Self.", null));
+    }
+
+    // ---- death victim (Split) ----
+
+    @Test
+    public void deathVictimNamesTheVictimOfANonFinalDeath() {
+        assertEquals("Steve", SessionChatLine.deathVictim("Steve was killed by Alex."));
+        assertEquals("Steve", SessionChatLine.deathVictim("Steve fell into the void."));
+        assertEquals("Steve", SessionChatLine.deathVictim("Steve's heart was pierced by Alex."));
+        assertEquals("Steve", SessionChatLine.deathVictim("  Steve was fried by Alex's Golem.  "));
+    }
+
+    @Test
+    public void deathVictimIgnoresEverythingElse() {
+        assertNull(SessionChatLine.deathVictim("Steve was killed by Alex. FINAL KILL!"));
+        assertNull(SessionChatLine.deathVictim("Steve fell into the void. FINAL KILL!"));
+        assertNull(SessionChatLine.deathVictim("Steve disconnected."));
+        assertNull(SessionChatLine.deathVictim("Steve reconnected."));
+        assertNull(SessionChatLine.deathVictim("Steve purchased Iron Forge"));
+        assertNull(SessionChatLine.deathVictim("Steve: I fell into the void."));
+        assertNull(SessionChatLine.deathVictim("BED DESTRUCTION > Blue Bed was destroyed by Steve!"));
+        assertNull(SessionChatLine.deathVictim("TEAM ELIMINATED > Blue Team has been eliminated!"));
+        assertNull(SessionChatLine.deathVictim("You will respawn in 5 seconds!"));
+        assertNull(SessionChatLine.deathVictim(""));
+        assertNull(SessionChatLine.deathVictim(null));
     }
 
     @Test

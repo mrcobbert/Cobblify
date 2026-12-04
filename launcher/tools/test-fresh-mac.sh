@@ -44,7 +44,7 @@ echo "$*" >> "$FAKE_LSLOG"
 EOF
 cat > "$T/bin/osascript" <<'EOF'
 #!/bin/bash
-echo "Lunar Client"
+echo "Some App"
 EOF
 # mv wrapper: FAKE_FAIL_DST (ERE on the destination) makes the move fail;
 # FAKE_CRASH_DST does the move and then SIGKILLs the calling script, i.e. a crash
@@ -71,30 +71,25 @@ HOME_="$T/home" APPS_="$T/Applications"
 
 mkfile() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-$1}" > "$1"; }
 
-populate() {   # populate [no-weave]
-  command rm -rf "$T/home" "$T/Applications"
+populate() {   # populate [sparse]: sparse leaves ~/.bedwarsqol and Prism's cache absent
+  command rm -rf "${T:?}/home" "${T:?}/Applications"
   mkdir -p "$HOME_" "$APPS_"
-  local L="$HOME_/Library"
-  mkfile "$HOME_/.lunarclient/settings/launcher.json" '{"settings":{"jvm-args":"-javaagent:/x"}}'
-  mkfile "$HOME_/.lunarclient/settings/launcher.json.bak-cobblify" '{"settings":{}}'
-  mkfile "$HOME_/.lunarclient/jre/zulu/bin/java" 'java'
-  chmod 755 "$HOME_/.lunarclient/jre/zulu/bin/java"
-  mkdir -p "$HOME_/.lunarclient/empty dir"
-  ln -s settings/launcher.json "$HOME_/.lunarclient/link"
-  [ "${1:-}" = no-weave ] || mkfile "$HOME_/.weave/mods/Cobblify-Lunar-0.17.0.jar" jar
+  local L="$HOME_/Library" P="$HOME_/Library/Application Support/PrismLauncher"
+  mkfile "$P/prismlauncher.cfg" 'original prism cfg'
+  mkfile "$P/instances/My 1.8.9/mmc-pack.json"
+  mkfile "$P/java/java-runtime-epsilon/bin/java" 'java'
+  chmod 755 "$P/java/java-runtime-epsilon/bin/java"
+  mkdir -p "$P/empty dir"
+  ln -s prismlauncher.cfg "$P/link"
   mkfile "$HOME_/.cobblify/launcher-preferences.json" '{"auto_join_hypixel":true}'
   chmod 600 "$HOME_/.cobblify/launcher-preferences.json"
-  mkfile "$HOME_/.bedwarsqol/config.json"
-  mkfile "$L/Application Support/lunarclient/state.json"
-  [ "${1:-}" = no-weave ] || mkfile "$L/Application Support/minecraft/options.txt"
-  mkfile "$L/Preferences/com.moonsworth.client.plist"
-  mkfile "$L/Application Support/PrismLauncher/prismlauncher.cfg"
-  mkfile "$L/Application Support/PrismLauncher/instances/My 1.8.9/mmc-pack.json"
+  [ "${1:-}" = sparse ] || mkfile "$HOME_/.bedwarsqol/config.json"
+  [ "${1:-}" = sparse ] || mkfile "$L/Caches/PrismLauncher/x"
+  mkfile "$L/Preferences/org.prismlauncher.PrismLauncher.plist"
   mkfile "$L/Caches/club.cobblify.launcher/WebKit/x"
-  mkfile "$L/Logs/Lunar Client/launcher.log"
+  mkfile "$L/Logs/PrismLauncher/launcher.log"
   mkfile "$L/Preferences/com.apple.unrelated.plist"
   mkfile "$HOME_/Documents/keep me.txt"
-  mkfile "$APPS_/Lunar Client.app/Contents/Info.plist"
   mkfile "$APPS_/Prism Launcher.app/Contents/Info.plist"
   mkfile "$APPS_/Cobblify Launcher.app/Contents/Info.plist"
   mkfile "$APPS_/Safari.app/Contents/Info.plist"
@@ -122,14 +117,14 @@ run() {   # run <args...>  (env FAKE_* passes through)
 stash() { ls -d "$HOME_"/CobblifyStash/*/ 2>/dev/null | tail -1 | sed 's:/$::'; }
 
 simulate_testing() {
-  mkfile "$HOME_/.lunarclient/settings/launcher.json" 'fresh lunar'
-  mkfile "$HOME_/.weave/mods/Cobblify-Lunar-0.17.0.jar" 'next jar'
+  mkfile "$HOME_/Library/Application Support/PrismLauncher/prismlauncher.cfg" 'fresh prism'
+  mkfile "$HOME_/.bedwarsqol/config.json" 'new config'
   mkfile "$HOME_/.cobblify/launcher-last-seen" '0.18.0-next.1'
-  mkfile "$HOME_/Library/Application Support/minecraft/options.txt" 'new'
+  mkfile "$HOME_/Library/Caches/PrismLauncher/y" 'new cache'
   mkfile "$HOME_/Library/Caches/club.cobblify.launcher.next/x"
   mkfile "$HOME_/Library/WebKit/club.cobblify.launcher.next/y"
   mkfile "$HOME_/Applications/Cobblify Launcher (Next).app/Contents/Info.plist"
-  mkfile "$APPS_/Lunar Client.app/Contents/Info.plist" 'fresh install'
+  mkfile "$APPS_/Prism Launcher.app/Contents/Info.plist" 'fresh install'
 }
 
 expect_tree() { if [ "$(tree)" = "$1" ]; then ok "$2"; else bad "$2"; diff <(echo "$1") <(tree) | head -20; fi; }
@@ -137,7 +132,7 @@ expect_tree() { if [ "$(tree)" = "$1" ]; then ok "$2"; else bad "$2"; diff <(ech
 # --- cases ------------------------------------------------------------------
 echo "== status is read-only =="
 populate; : > "$T/running"; before=$(tree)
-run status && grep -q 'present  \[lunar\]' "$T/out" && ok "status lists present paths" || bad "status output"
+run status && grep -q 'present  \[prism\]' "$T/out" && ok "status lists present paths" || bad "status output"
 expect_tree "$before" "status changes nothing"
 [ ! -e "$HOME_/CobblifyStash" ] && ok "status makes no stash" || bad "status made a stash"
 
@@ -145,12 +140,12 @@ echo "== aside all, test, restore: exact round trip =="
 populate; : > "$T/lslog"; before=$(tree)
 run aside all --yes; rc=$?
 [ $rc = 0 ] && ok "aside all succeeds" || { bad "aside all exit $rc"; cat "$T/out"; }
-for p in .lunarclient .weave .cobblify .bedwarsqol "Library/Application Support/PrismLauncher" "Library/Logs/Lunar Client" "Library/Caches/club.cobblify.launcher"; do
+for p in .cobblify .bedwarsqol "Library/Application Support/PrismLauncher" "Library/Logs/PrismLauncher" "Library/Caches/club.cobblify.launcher"; do
   [ ! -e "$HOME_/$p" ] || bad "still present after aside: $p"
 done
-[ ! -e "$APPS_/Lunar Client.app" ] && [ -d "$(stash)/items/apps/Lunar Client.app.stashed" ] \
+[ ! -e "$APPS_/Prism Launcher.app" ] && [ -d "$(stash)/items/apps/Prism Launcher.app.stashed" ] \
   && ok "apps stashed as .app.stashed" || bad "app stash layout"
-grep -q -- "-u $APPS_/Lunar Client.app" "$T/lslog" && ok "lsregister -u before moving an app" || bad "no lsregister -u"
+grep -q -- "-u $APPS_/Prism Launcher.app" "$T/lslog" && ok "lsregister -u before moving an app" || bad "no lsregister -u"
 [ -e "$HOME_/Documents/keep me.txt" ] && [ -e "$HOME_/Library/Preferences/com.apple.unrelated.plist" ] && [ -e "$APPS_/Safari.app" ] \
   && ok "unrelated files untouched" || bad "unrelated files moved"
 [ "$(cat "$(stash)/state")" = active ] && ok "stash is active" || bad "stash state"
@@ -160,40 +155,40 @@ run restore --yes; rc=$?
 expect_tree "$before" "every original path is byte-identical after restore"
 s=$(stash)
 [ -f "$s/new/1/home/.cobblify/launcher-last-seen" ] && [ -d "$s/new/1/home/Applications/Cobblify Launcher (Next).app.stashed" ] \
-  && [ -d "$s/new/1/home/Library/Caches/club.cobblify.launcher.next" ] && [ -d "$s/new/1/apps/Lunar Client.app.stashed" ] \
+  && [ -d "$s/new/1/home/Library/Caches/club.cobblify.launcher.next" ] && [ -d "$s/new/1/apps/Prism Launcher.app.stashed" ] \
   && ok "test-created items are under new/" || { bad "new/ contents"; find "$s/new" -maxdepth 4; }
-grep -q -- "-f $APPS_/Lunar Client.app" "$T/lslog" && ok "lsregister -f after returning an app" || bad "no lsregister -f"
+grep -q -- "-f $APPS_/Prism Launcher.app" "$T/lslog" && ok "lsregister -f after returning an app" || bad "no lsregister -f"
 [ "$(cat "$s/state")" = restored ] && ok "stash marked restored" || bad "stash state after restore"
 
 echo "== paths absent before testing are swept (B1) =="
-populate no-weave; before=$(tree)
-run aside all --yes || bad "aside (no-weave) failed"
-grep -q "absent${TAB}$HOME_/.weave" "$(stash)/inventory.tsv" && ok "absent paths recorded" || bad "absent not recorded"
+populate sparse; before=$(tree)
+run aside all --yes || bad "aside (sparse) failed"
+grep -q "absent${TAB}$HOME_/.bedwarsqol" "$(stash)/inventory.tsv" && ok "absent paths recorded" || bad "absent not recorded"
 simulate_testing
-run restore --yes || { bad "restore (no-weave) failed"; cat "$T/out"; }
+run restore --yes || { bad "restore (sparse) failed"; cat "$T/out"; }
 expect_tree "$before" "absent-before paths do not survive restore"
-[ -d "$(stash)/new/1/home/.weave" ] && [ -d "$(stash)/new/1/home/Library/Application Support/minecraft" ] \
-  && ok "created ~/.weave and minecraft are under new/" || bad "absent-before items not in new/"
+[ -d "$(stash)/new/1/home/.bedwarsqol" ] && [ -d "$(stash)/new/1/home/Library/Caches/PrismLauncher" ] \
+  && ok "created ~/.bedwarsqol and Prism's cache are under new/" || bad "absent-before items not in new/"
 
 echo "== --data-only keeps the apps =="
 populate; before=$(tree)
-run aside lunar --data-only --yes || bad "aside --data-only failed"
-[ -e "$APPS_/Lunar Client.app" ] && [ ! -e "$HOME_/.lunarclient" ] && ok "Lunar app kept, data moved" || bad "data-only layout"
-[ -e "$HOME_/Library/Application Support/PrismLauncher" ] && ok "prism untouched in lunar mode" || bad "prism moved in lunar mode"
+run aside prism --data-only --yes || bad "aside --data-only failed"
+[ -e "$APPS_/Prism Launcher.app" ] && [ ! -e "$HOME_/Library/Application Support/PrismLauncher" ] && ok "Prism app kept, data moved" || bad "data-only layout"
+[ ! -e "$APPS_/Cobblify Launcher.app" ] && ok "Cobblify's own app is set aside even with --data-only" || bad "Cobblify app kept with --data-only"
 run restore --yes || { bad "restore after data-only failed"; cat "$T/out"; }
 expect_tree "$before" "data-only round trip"
 
 echo "== refusals =="
 populate; before=$(tree)
-echo "123 /Applications/Lunar Client.app/Contents/MacOS/Lunar Client" > "$T/running"
-run aside all --yes && bad "aside ran while Lunar runs" || ok "aside refuses while Lunar runs"
+echo "123 /Applications/Prism Launcher.app/Contents/MacOS/prismlauncher" > "$T/running"
+run aside all --yes && bad "aside ran while Prism runs" || ok "aside refuses while Prism runs"
 expect_tree "$before" "refused aside moved nothing"
-echo "456 $HOME_/.lunarclient/jre/zulu/bin/java -cp x" > "$T/running"
+echo "456 $HOME_/Library/Application Support/PrismLauncher/java/java-runtime-epsilon/bin/java -cp x" > "$T/running"
 run aside all --yes && bad "aside ran while the game JVM runs" || ok "aside refuses while the game JVM runs"
 : > "$T/running"
 run restore --yes && bad "restore without a stash" || ok "restore refuses with no active stash"
 run aside all --yes || bad "aside failed"
-run aside lunar --yes && bad "second aside allowed" || ok "a second aside is refused"
+run aside prism --yes && bad "second aside allowed" || ok "a second aside is refused"
 echo "789 /Users/me/Applications/Cobblify Launcher (Next).app/Contents/MacOS/cobblify-launcher" > "$T/running"
 run restore --yes && bad "restore ran while Next runs" || ok "restore refuses while Next runs"
 : > "$T/running"
@@ -201,10 +196,10 @@ run restore --yes || bad "restore failed"
 expect_tree "$before" "round trip after refusals"
 
 echo "== no process command line is ever printed (code review B1) =="
-# A signed-in Lunar game's JVM carries the account's access token in its arguments. PIDs above
+# A signed-in game's JVM carries the account's access token in its arguments. PIDs above
 # macOS's 99999 never exist, so ps describes nothing and the tool prints "process <pid>".
 populate; before=$(tree)
-canary_line="9900001 $HOME_/.lunarclient/jre/zulu/bin/java -Xmx4G --accessToken SYNTHETIC_CANARY --username Player"
+canary_line="9900001 $HOME_/Library/Application Support/PrismLauncher/java/java-runtime-epsilon/bin/java -Xmx4G --accessToken SYNTHETIC_CANARY --username Player"
 echo "$canary_line" > "$T/running"
 run status; rc=$?
 [ $rc = 0 ] && grep -q '^process 9900001$' "$T/out" && ok "status reports the running game JVM by PID" || { bad "status running report (exit $rc)"; cat "$T/out"; }
@@ -238,7 +233,7 @@ fi
 
 echo "== a failed aside puts everything back =="
 populate; before=$(tree)
-FAKE_FAIL_DST='items/home/\.lunarclient$' run aside all --yes && bad "aside should fail" || ok "aside fails on an injected move error"
+FAKE_FAIL_DST='items/home/Library/Application Support/PrismLauncher$' run aside all --yes && bad "aside should fail" || ok "aside fails on an injected move error"
 expect_tree "$before" "failed aside is fully rolled back"
 [ "$(cat "$(stash)/state")" = aborted ] && ok "stash not left active" || bad "stash state after rollback"
 run aside all --yes && ok "a new aside is allowed after a rollback" || bad "aside after rollback refused"
@@ -247,7 +242,7 @@ expect_tree "$before" "round trip after a rolled-back aside"
 
 echo "== a failed rollback leaves the stash active for restore =="
 populate; before=$(tree)
-FAKE_FAIL_DST="items/home/\\.lunarclient\$|^$HOME_/\\.cobblify\$" run aside all --yes && bad "aside should fail"
+FAKE_FAIL_DST="items/home/Library/Application Support/PrismLauncher\$|^$HOME_/\\.cobblify\$" run aside all --yes && bad "aside should fail"
 grep -q 'putting things back failed' "$T/out" && ok "aside reports the failed rollback" || { bad "rollback failure message"; cat "$T/out"; }
 [ "$(cat "$(stash)/state")" = active ] && ok "stash stays active" || bad "stash state"
 run restore --yes || { bad "restore after failed rollback"; cat "$T/out"; }
@@ -257,7 +252,7 @@ echo "== restore that fails partway can be retried (B2) =="
 populate; before=$(tree)
 run aside all --yes || bad "aside failed"
 simulate_testing
-FAKE_FAIL_DST="^$HOME_/\\.lunarclient\$" run restore --yes && bad "restore should fail"
+FAKE_FAIL_DST="^$HOME_/Library/Application Support/PrismLauncher\$" run restore --yes && bad "restore should fail"
 [ -e "$HOME_/.cobblify/launcher-preferences.json" ] && ok "earlier originals were returned before the failure" || bad "nothing returned"
 run restore --yes || { bad "retried restore failed"; cat "$T/out"; }
 expect_tree "$before" "retried restore is exact"
@@ -265,7 +260,7 @@ expect_tree "$before" "retried restore is exact"
   && ok "a returned original is never swept on retry" || bad "returned original was swept"
 
 echo "== crash between intent and done, at every op =="
-for c in "stash:items/home/\\.weave\$" "sweep:new/1/home/\\.cobblify\$" "return:^$HOME_/\\.lunarclient\$"; do
+for c in "stash:items/home/\\.bedwarsqol\$" "sweep:new/1/home/\\.cobblify\$" "return:^$HOME_/Library/Application Support/PrismLauncher\$"; do
   op=${c%%:*} pat=${c#*:}
   populate; before=$(tree)
   if [ "$op" = stash ]; then
@@ -280,14 +275,14 @@ for c in "stash:items/home/\\.weave\$" "sweep:new/1/home/\\.cobblify\$" "return:
   run restore --yes || { bad "$op: restore after crash failed"; cat "$T/out"; }
   expect_tree "$before" "$op: restore after a crash is exact"
 done
-! find "$(stash)/new" -path '*/.lunarclient/settings/launcher.json' -exec grep -q 'javaagent' {} \; -print | grep -q . \
+! find "$(stash)/new" -path '*/PrismLauncher/prismlauncher.cfg' -exec grep -q 'original prism cfg' {} \; -print | grep -q . \
   && ok "the crashed return was reconciled, not swept" || bad "crashed return was swept as test data"
 
 echo "== a journal that stops accepting writes stops the moves (code review B1) =="
 populate; before=$(tree)
 FAKE_JOURNAL_RO_DST='items/home/\.cobblify$' run aside all --yes && bad "aside should fail when its journal cannot be written"
 grep -q 'cannot write the stash journal' "$T/out" && ok "aside names the journal" || { bad "journal failure message"; cat "$T/out"; }
-[ -e "$HOME_/.weave" ] && [ -e "$HOME_/.lunarclient" ] && [ -e "$APPS_/Lunar Client.app" ] \
+[ -e "$HOME_/.bedwarsqol" ] && [ -e "$HOME_/Library/Application Support/PrismLauncher" ] && [ -e "$APPS_/Prism Launcher.app" ] \
   && ok "nothing moves once the journal cannot be written" || bad "items moved without a journal record"
 [ "$(cat "$(stash)/state")" = active ] && ok "the stash stays active for restore" || bad "stash state"
 chmod 600 "$(stash)/journal.tsv"
@@ -327,6 +322,34 @@ printf 'tampered\n' > "$(stash)/items/home/.cobblify/launcher-preferences.json"
 run restore --yes && bad "restore accepted a changed file" || ok "restore fails on a changed file"
 grep -q 'CHANGED.*\.cobblify' "$T/out" && ok "the changed path is named" || { bad "changed path not named"; cat "$T/out"; }
 [ "$(cat "$(stash)/state")" = active ] && ok "stash stays active after a mismatch" || bad "stash state after mismatch"
+
+echo "== a stash from an older version, with a group this one does not know, restores whole =="
+# An older version stashed groups this one no longer has. The group is only a label in the
+# inventory, so relabel a real stash: every item must come back byte-identical, an untouched
+# path must stay untouched, and an absent-at-aside path testing created is moved to new/,
+# never deleted.
+populate
+mkfile "$HOME_/.retired-client/settings.json" 'theirs'
+before=$(tree)
+run aside all --yes || bad "aside failed"
+s=$(stash)
+for f in inventory.tsv confirmed.tsv; do
+  awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "prism" { $1 = "retired" } { print }' "$s/$f" > "$s/$f.new" && command mv "$s/$f.new" "$s/$f"
+  printf 'retired\tuntouched\t%s\t-\n' "$HOME_/.retired-client" >> "$s/$f"
+  printf 'retired\tabsent\t%s\t-\n' "$APPS_/Retired Client.app" >> "$s/$f"
+done
+printf 'retired\n0\n' > "$s/mode"
+grep -q "^retired${TAB}present${TAB}" "$s/inventory.tsv" && ok "the stash now holds items of a group this version does not know" \
+  || bad "relabelling the stash failed"
+simulate_testing
+mkfile "$APPS_/Retired Client.app/Contents/Info.plist" 'installed while testing'
+run restore --yes; rc=$?
+[ $rc = 0 ] && ok "restore of an older stash succeeds" || { bad "older stash restore exit $rc"; cat "$T/out"; }
+[ -d "$s/new/1/apps/Retired Client.app.stashed" ] \
+  && ok "a path of the unknown group created while testing is moved to new/, not deleted" \
+  || { bad "unknown-group path not in new/"; find "$s/new" -maxdepth 3; }
+expect_tree "$before" "every item of the unknown group is returned byte-identical; untouched stays untouched"
+[ "$(cat "$s/state")" = restored ] && ok "the older stash is marked restored" || bad "older stash state"
 
 echo "== the tool never deletes user data =="
 if grep -nE '(^|[^[:alnum:]_])rm ' "$tool" | grep -vE 'command rm -f -- "\$(cover|plan|sweep|swept|tmp_hashes)"' | grep -q .; then

@@ -8,6 +8,10 @@ html, body { height: 100%; margin: 0; background: var(--ground); }
 .app[hidden] { display: none; }
 /* the view under the header fills the window, so home's column centres on the window's middle (prototype #main) */
 #main { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: var(--window-top-inset, 0px); }
+/* the band #main leaves for macOS's overlaid title bar: the webview covers the native bar, so this invisible strip is what
+   moves the window. Above the island and Launch's column, under the settings sheet and modals; zero high on Windows
+   (native bar) and in full screen. */
+.tbar{position:absolute;z-index:10;top:0;left:0;right:0;height:var(--window-top-inset,0px)}
 
 /* ---------- root ---------- */
 .app{position:relative;display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;background:var(--ground);color:var(--hi);
@@ -64,7 +68,7 @@ html, body { height: 100%; margin: 0; background: var(--ground); }
 .key:disabled,.off{opacity:.4;filter:saturate(.15);pointer-events:none}
 .key.wide{display:flex;width:100%}
 /* Keyboard focus uses the control's own face, without a separate white frame. */
-button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choice:focus-visible,.ver:focus-visible,.tog:focus-visible,.trow:focus-visible{outline:0;filter:brightness(1.12)}
+button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:focus-visible,.tog:focus-visible,.trow:focus-visible{outline:0;filter:brightness(1.12)}
 .key .glyph{display:block;margin-top:var(--su)}
 
 /* the hero (Play): Ore's hero proportions; the one accent action on screen */
@@ -100,8 +104,6 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .row.sel{background:var(--face);box-shadow:inset 0 var(--su) 0 var(--sh),inset 0 calc(2*var(--su)) 0 var(--sh2),inset var(--su) 0 0 var(--sh2);padding-top:calc(8*var(--su));padding-bottom:calc(6*var(--su))}
 .row .txt{display:flex;flex-direction:column;gap:calc(4*var(--su));min-width:0;white-space:nowrap}
 .row.busy{pointer-events:none}
-.tile{flex:none;width:calc(14*var(--su));height:calc(14*var(--su));border:var(--su) solid #000;background:var(--pit);padding:var(--su)}
-.tile svg{display:block}
 .mfoot{margin-top:auto;padding:calc(7*var(--su)) calc(9*var(--su)) calc(8*var(--su)) calc(11*var(--su))}
 
 /* tags: Ore's flat label chips, coloured only when they mean a problem */
@@ -127,14 +129,6 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .details{background:var(--pit);border:var(--su) solid #000;box-shadow:inset 0 var(--su) 0 #000,0 0 0 var(--su) var(--rim);padding:calc(5*var(--su)) calc(6*var(--su));margin:calc(7*var(--su)) var(--su) 0}
 .details .read{color:var(--hi);word-break:break-word}
 .chips{display:flex;flex-wrap:wrap;gap:calc(3*var(--su))}
-.choices{border:var(--su) solid #000}
-.choice{display:flex;align-items:flex-start;gap:calc(6*var(--su));width:100%;padding:calc(5*var(--su)) calc(6*var(--su)) calc(5*var(--su));background:var(--face);text-align:left;
-  box-shadow:inset 0 var(--su) 0 var(--edge),inset var(--su) 0 0 var(--edge),inset 0 calc(-1*var(--su)) 0 var(--lower)}
-.choice+.choice{border-top:var(--su) solid #000}
-.choice:hover{background:var(--face-hv)}
-.choice .cx{display:flex;flex-direction:column;gap:calc(3*var(--su));flex:1;min-width:0}
-.choice .ck{flex:none;width:calc(9*var(--su));height:calc(9*var(--su));margin-top:0}
-.choice.on{background:var(--face);box-shadow:inset 0 var(--su) 0 var(--sh),inset 0 calc(2*var(--su)) 0 var(--sh2),inset var(--su) 0 0 var(--sh2);padding-top:calc(6*var(--su));padding-bottom:calc(4*var(--su))}
 
 /* ---------- history (Ore Help guides: version list | one reading column) ---------- */
 .back{width:calc(15*var(--su));height:calc(15*var(--su));padding:calc(2*var(--su)) 0 0;justify-content:center} /* the close key's 15x15 (gear agent) */
@@ -251,11 +245,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .hdr.bare{background:transparent;border-bottom-color:transparent}
 .body.home{background:var(--ground)}
 .col{flex:none;width:calc(180*var(--su));display:flex;flex-direction:column;justify-content:safe center;min-height:0;padding:calc(12*var(--su)) calc(12*var(--su)) calc(12*var(--su)) calc(11*var(--su));position:relative;z-index:1}
-/* what's going on, then Play: one block, centred in the column (the user, 2026-10-04); safe centring keeps an
-   overflowing lead scrollable from its top */
-.lead{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;gap:calc(5*var(--su));overflow-y:auto;overflow-x:hidden;padding-bottom:calc(10*var(--su))}
-.lead>*{flex:none}
-/* Play and what it does, under the lead */
+/* Play and what it does */
 /* Play's row alone is centred (the user, 2026-10-04: Play, which turns into the loading bar, stays perfectly centred);
    Cancel / Stop waiting / Get Prism hang below it out of flow, so they never move it */
 .go{flex:none;display:flex;flex-direction:column;gap:calc(5*var(--su));position:relative}
@@ -264,41 +254,17 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .keys2{display:flex;gap:calc(4*var(--su));height:calc(16*var(--su));position:absolute;left:0;top:calc(100% + 5*var(--su))}
 .split{display:flex;align-items:flex-start;height:calc(24*var(--su))}
 .split .hero{flex:1 1 auto;width:auto;min-width:0}
-/* the arrow is the same accent key, joined on the black edge they share */
-.caret{width:calc(17*var(--su));height:calc(24*var(--su));margin-left:calc(-1*var(--su));padding:calc(10*var(--su)) 0 0;justify-content:center}
-.caret:active:not(:disabled),.caret[aria-expanded=true]{height:calc(22*var(--su));margin-top:calc(2*var(--su));padding-top:calc(11*var(--su))}
-.caret[aria-expanded=true]{box-shadow:inset 0 var(--su) 0 var(--acc-sh),inset 0 calc(2*var(--su)) 0 var(--acc-sh2),inset var(--su) 0 0 var(--acc-sh2)}
 .lnk{color:var(--hi);font:inherit;letter-spacing:0;text-decoration:underline;text-underline-offset:calc(2*var(--su));text-decoration-thickness:var(--su)}
 .lnk:hover{color:var(--acc)}
 /* the island: no box, the window's own ground. Its slot is the whole window (top set by placeHome to reach behind the bare
    header row), under the column and the header; z-index 0 keeps even the intro's fixed canvas in that layer */
 .home .art{position:absolute;left:0;right:0;bottom:0;top:0;z-index:0;min-width:0;min-height:0;background:none;border:0}
-/* the column's group (status + Play), centred; when the island passes behind the column and there are words to read, the
-   group sits on a panel in the sheet's toast construction (band, black edge, groove), the way Ore lays panels over the
-   world. Ready Play alone has no panel: the key floats over the island. Margins cancel the panel's padding and border,
-   so nothing moves when it appears. */
+/* the column's group (status + Play), centred */
 .grp{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
-.home.under .grp.lit{background:var(--band);border:var(--su) solid #000;box-shadow:inset 0 var(--su) 0 var(--groove);
-  margin:calc(-9*var(--su)) calc(-9*var(--su)) calc(-9*var(--su)) calc(-7*var(--su));padding:calc(8*var(--su)) calc(8*var(--su)) calc(8*var(--su)) calc(6*var(--su))}
-/* the client menu (Play's arrow): a raised sheet panel, rows like the settings rows */
-.menu{position:absolute;z-index:35;display:flex;flex-direction:column;background:var(--band);border:var(--su) solid #000;box-shadow:inset 0 var(--su) 0 var(--groove);padding:calc(2*var(--su)) 0}
-.mrow{display:flex;align-items:center;gap:calc(6*var(--su));padding:calc(5*var(--su)) calc(8*var(--su)) calc(5*var(--su)) calc(7*var(--su));white-space:nowrap;text-align:left}
-.mrow:hover,.mrow:focus-visible{background:var(--face);outline:0}
-.mrow .grow{flex:1}
-.mrow .tile{width:calc(12*var(--su));height:calc(12*var(--su));padding:0;border:0;background:none;display:flex;align-items:center;justify-content:center}
-.mrow .ck{flex:none;width:calc(9*var(--su));display:flex;justify-content:flex-end}
-.madd{color:var(--mid)}
-.madd:hover{color:var(--hi)}
-.mdiv{height:calc(2*var(--su));margin:calc(2*var(--su)) 0;border-top:var(--su) solid #000;border-bottom:var(--su) solid var(--groove)}
-.tile.add{background:none;border-color:transparent;display:flex;align-items:center;justify-content:center}
-.lead::-webkit-scrollbar{width:calc(4*var(--su))}
-.lead::-webkit-scrollbar-track{background:var(--band)}
-.lead::-webkit-scrollbar-thumb{background:var(--thumb);border:var(--su) solid #000;min-height:calc(10*var(--su))}
-/* Play carries its client: the client's icon in the accent's ink, then "Play <client>" (the user, 2026-10-04) */
+/* Play carries Prism's icon in the accent's ink, then "Launch Cobblify" (the user, 2026-10-04) */
 .hero.play{gap:calc(6*var(--su))}
 .hero.play .pi{flex:none;display:flex;margin-top:var(--su)}
 .hero.play .pi svg{display:block}
-.lead:not(:has(*)){display:none}
 
 /* ---------- Gear polish (gear agent) ---------- */
 /* The settings key (servers.js gearKey). 17x18 su: Ore UI's icon-key proportion (the 26.60 main menu's settings key is
@@ -316,14 +282,13 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .hdr .key.gear.dn,.hdr .key.gear:active:not(:disabled),.hdr .key.gear[aria-expanded=true]{height:calc(14*var(--su));margin-top:calc(7*var(--su));padding-top:var(--su);padding-bottom:0;
   box-shadow:inset 0 var(--su) 0 var(--sh),inset 0 calc(2*var(--su)) 0 var(--sh2),inset var(--su) 0 0 var(--sh2)}
 
-/* ---------- Play + client menu polish (play agent) ---------- */
+/* ---------- Play polish (play agent) ---------- */
 /* One block, appended so the merge stays clean; it supersedes these earlier rules (fold them in when merging):
    .hero.dn/.hero:active padding-top, .hero.prog .lab top, :root[data-font=modern] .hero.prog weight, .hero.play gap and
-   .pi, .caret padding-top (raised, :active, [aria-expanded]), .mrow:hover/.mrow:focus-visible, .madd colours.
-   Sources: the in-game painter (SheetPainter.hero/raisedBox/pressedBox, McCanvas text and shadow rules, the Edit HUD
-   menu), Ore UI (white focus ring, dropdown rows), the Minecraft Launcher's split "PLAY ▾". */
+   .pi. Sources: the in-game painter (SheetPainter.hero/raisedBox/pressedBox, McCanvas text and shadow rules), Ore UI
+   (white focus ring). */
 
-/* ink: heroHTML sets --ink, --ink2 and their shadows on every accent hero (and on the split, for both its keys) */
+/* ink: heroHTML sets --ink, --ink2 and their shadows on every accent hero (and on the split around Launch) */
 .key.acc.hero:not(.prog){color:var(--ink,var(--acc-on))}
 .hero.prog .lab.on{color:var(--ink,var(--acc-on))}
 :root[data-font=minecraft] .key.acc.hero:not(.prog) .t,:root[data-font=minecraft] .hero.prog .lab.on .t{text-shadow:var(--fpx) var(--fpx) 0 var(--ink-sh,transparent)}
@@ -341,38 +306,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .hero.play .pi{margin-top:0}
 .hero.play .pls{position:relative;display:block;flex:none}
 .hero.play .pl:not(.cur){position:absolute;left:0;top:0;visibility:hidden}
-
-/* the ▾: Play's twin key, joined on the black edge they share (the option row's join). The glyph's mass (a third down a
-   triangle) sits on the face's centre line, and it sinks 2 su with its face when pressed or open */
-.caret{padding-top:calc(9*var(--su))}
-/* (.key.caret:active... beats the generic .key:active:not(:disabled):not(.static), which would fold a held ▾ to 14 su) */
-.caret.dn,.key.caret:active:not(:disabled):not(.static),.caret[aria-expanded=true]{height:calc(22*var(--su));margin-top:calc(2*var(--su));padding-top:calc(9*var(--su))}
-
-/* the menu: the toast's panel (band, black border, groove top line); rows on the su grid: 5 + 12 + 5. If it ever has
-   to scroll (placeMenu), it scrolls with the sheet's 4 su scrollbar; if it is ever capped at the window's width, the
-   names clip rather than push it out of the window */
-.menu{outline:0;overflow-y:auto;overflow-x:hidden}
-.menu::-webkit-scrollbar{width:calc(4*var(--su))}
-.menu::-webkit-scrollbar-track{background:var(--band)}
-.menu::-webkit-scrollbar-thumb{background:var(--thumb);border:var(--su) solid #000;min-height:calc(10*var(--su))}
-.menu.capped .mrow .grow{min-width:0;overflow:hidden}
-.mrow{flex:none}
-.mrow svg,.split svg{overflow:visible}
-/* One current row: pointer and keyboard focus light the row's face. */
-.mrow:hover,.mrow:focus-visible{background:var(--face)}
-.menu.kb .mrow:hover:not(:focus-visible){background:transparent}
-.mrow:focus-visible{outline:0}
-.madd:hover,.madd:focus-visible{color:var(--hi)}
-.menu.kb .madd:hover:not(:focus-visible){color:var(--mid)}
-/* Minecraft's font: the art, the tick and "Add" take vanilla's quarter-colour shadow like the text beside them */
-:root[data-font=minecraft] .mrow .tile{--ish1:var(--hi-sh);--ish2:var(--mid-sh)}
-:root[data-font=minecraft] .mrow .ck{--ish-ck:var(--acc-q)}
-:root[data-font=minecraft] .madd .tile{--ish1:var(--mid-sh)}
-:root[data-font=minecraft] .madd .t{text-shadow:var(--fpx) var(--fpx) 0 var(--mid-sh)}
-:root[data-font=minecraft] :is(.madd:hover,.madd:focus-visible) .tile{--ish1:var(--hi-sh)}
-:root[data-font=minecraft] :is(.madd:hover,.madd:focus-visible) .t{text-shadow:var(--fpx) var(--fpx) 0 var(--hi-sh)}
-:root[data-font=minecraft] .menu.kb .madd:hover:not(:focus-visible) .tile{--ish1:var(--mid-sh)}
-:root[data-font=minecraft] .menu.kb .madd:hover:not(:focus-visible) .t{text-shadow:var(--fpx) var(--fpx) 0 var(--mid-sh)}
+.split svg{overflow:visible}
 
 /* ---------- home is the button only (the user, 2026-10-04) ---------- */
 /* what the status line used to say, for screen readers only */
@@ -393,18 +327,6 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .hdr.bare .key{z-index:4}
 .col{z-index:5}
 
-/* ---------- the client menu in the Prism instance list's style (the user, 2026-10-04) ---------- */
-/* raised face rows with the lit top-left edge and lower bottom edge, black rules between them, one black border round
-   the list; the ticked client is the pressed row (.choice.on), hover lightens the face; the divider before "+ Add" is
-   just the rule between rows */
-.menu{background:#000;border:var(--su) solid #000;box-shadow:none;padding:0}
-.mrow{background:var(--face);box-shadow:inset 0 var(--su) 0 var(--edge),inset var(--su) 0 0 var(--edge),inset 0 calc(-1*var(--su)) 0 var(--lower)}
-.mrow:not(:first-child){border-top:var(--su) solid #000}
-.mdiv{display:none}
-.mrow:hover,.mrow:focus-visible{background:var(--face-hv)}
-.menu.kb .mrow:hover:not(:focus-visible){background:var(--face)}
-.mrow[aria-checked=true]{box-shadow:inset 0 var(--su) 0 var(--sh),inset 0 calc(2*var(--su)) 0 var(--sh2),inset var(--su) 0 0 var(--sh2);padding-top:calc(6*var(--su));padding-bottom:calc(4*var(--su))}
-
 /* ---------- Settings, minimal and compact (the user, 2026-10-04) ---------- */
 /* one line per setting: the label (and at most a status word) left, its control right; groups split by the sheet's rule */
 .sh-body{padding-bottom:calc(6*var(--su))}
@@ -419,7 +341,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .reason{padding:calc(2*var(--su)) 0 calc(2*var(--su))}
 .disclaim{padding:calc(8*var(--su)) calc(9*var(--su)) 0 calc(13*var(--su));font-size:calc(6.5*var(--su));line-height:calc(9*var(--su));color:var(--lo)}
 
-/* ---------- launch key and client menu: icon at the far left, the words centred across the whole key / row ---------- */
+/* ---------- launch key: icon at the far left, the words centred across the whole key ---------- */
 /* (the user, 2026-10-04) the icon sits in a 10 su box at the key's left padding; an empty box the same width closes
    the right side, so the label is centred on the key itself, not beside the icon */
 .hero.play{justify-content:flex-start}
@@ -427,26 +349,20 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.choi
 .hero.play .pls{flex:1 1 auto;min-width:0;text-align:center}
 .hero.play .pl.cur{display:inline-block}
 .hero.play .psp{flex:none;width:calc(10*var(--su))} /* the right-hand twin of the icon box (::after is the focus ring's) */
-/* menu rows line up with the key: the same left inset for the icon (1 su border + 6 su), its twin box on the right
-   holds the tick, and the name is centred across the row */
-.mrow{padding-left:calc(6*var(--su));padding-right:calc(6*var(--su));gap:calc(6*var(--su))}
-.mrow .tile{width:calc(10*var(--su));justify-content:flex-start;flex:none}
-.mrow .grow{flex:1 1 auto;min-width:0;text-align:center;overflow:hidden}
-.mrow .ck{width:calc(10*var(--su));flex:none;justify-content:flex-end}
 /* setup's slim bar (the user, 2026-10-05): centred in Launch's slot, its words under it left, the key it needs right */
 .hero.prog.slim{position:relative;height:calc(10*var(--su));margin-top:calc(7*var(--su));border:var(--su) solid #000;box-shadow:none}
 .hero.prog.slim .fill{top:0}
 .heros>.under{position:absolute;left:0;right:0;top:calc(19*var(--su));display:flex;align-items:flex-start;justify-content:space-between;gap:calc(4*var(--su));height:calc(16*var(--su))}
 .heros>.under>.t{padding-top:calc(4*var(--su));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .heros{position:relative}
-/* under a full-height key (the install wait, Set Lunar to 1.8.9, Cobblify didn't load): the same row, lower */
+/* under a full-height key (the install wait, Cobblify didn't load): the same row, lower */
 .heros>.under.wait{top:calc(29*var(--su))}
 
 /* ---------- the Launch key is always White (TEST-NOTES 3, the user 2026-10-11) ---------- */
-/* Every hero key in every face (Launch and its arrow, Choose Your Setup, Try again, Repair, Update, the setup and update
-   bars), the client menu's tick and the gear's update dot wear the game's White (kit.js KEY_WHITE, --key*), whatever
-   accent is set. The island's wool and the settings sheet keep the accent. */
-.hero,.caret,.mrow .ck,.key.gear .gdot{--acc:var(--key);--acc-hl:var(--key-hl);--acc-ln:var(--key-ln);--acc-dp:var(--key-dp);
+/* Every hero key in every face (Launch, Set up Prism, Try again, Repair, Update, the setup and update bars) and the
+   gear's update dot wear the game's White (kit.js KEY_WHITE, --key*), whatever accent is set. The island's wool and
+   the settings sheet keep the accent. */
+.hero,.key.gear .gdot{--acc:var(--key);--acc-hl:var(--key-hl);--acc-ln:var(--key-ln);--acc-dp:var(--key-dp);
   --acc-rim:var(--key-rim);--acc-sh:var(--key-sh);--acc-sh2:var(--key-sh2);--acc-on:var(--key-on);--acc-tsh:transparent}
 
 /* ---------- home in two halves (the user, 2026-10-13) ---------- */

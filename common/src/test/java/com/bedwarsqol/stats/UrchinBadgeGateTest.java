@@ -17,8 +17,8 @@ import static org.junit.Assert.assertTrue;
  *
  * <p>The clear-path semantics (B2) - a successful key clear leaving every entry resolved-empty via
  * {@code StatsCache.stripUrchinTags()} without re-invalidating resolution - cannot be exercised in a
- * pure JUnit test because {@code StatsCache} imports Forge/Minecraft ({@code BedwarsQol},
- * {@code net.minecraftforge.fml.common.Loader}) and cannot be instantiated headless. That behavior is
+ * pure JUnit test because {@code StatsCache} reaches {@code BedwarsQol}, which loads Minecraft, and cannot
+ * be instantiated headless. That behavior is
  * covered by the manual/route verification matrix instead.
  */
 public class UrchinBadgeGateTest {

@@ -147,6 +147,8 @@ public final class OutgoingChatCore {
     /** The held typed line currently at the head of the FIFO, and when it got there (hold timeout base). */
     private OutgoingChatRequest manualHead;
     private long manualHeadSinceMs;
+    /** Hypixel's chat channel is PARTY (from its own reply line); false = any other or unknown. */
+    private boolean partyChannel;
 
     public OutgoingChatQueue queue() { return queue; }
     public long lastSendMs() { return lastSendMs; }
@@ -154,6 +156,63 @@ public final class OutgoingChatCore {
     public SweatFlight sweatFlight() { return sweatFlight; }
     public boolean isIncInFlight() { return incInFlight; }
     public long lastIncDeliveredMs() { return lastIncDeliveredMs; }
+
+    // ---- party chat without pacing ------------------------------------------
+
+    /*
+     * Hypixel does not rate-limit party chat, so the INC key and lines typed in the PARTY channel skip
+     * Cobblify's pacing. They also leave the gap clock (lastSendMs) alone, so typed all-chat lines and
+     * automation keep the timing they had without them (code review C2-I1). A typed party line still
+     * opens the quiet window after player chat.
+     */
+
+    /** Whether Hypixel last said "You are now in the PARTY channel" on this connection. */
+    public boolean inPartyChannel() { return partyChannel; }
+
+    /**
+     * Inspect a colour-stripped chat line for Hypixel's channel switch reply. Only a line that
+     * starts with it (after leading {@code [...]} groups) counts, so a player quoting it behind a
+     * {@code Name:} head never does. PARTY sets the party channel; any other channel name clears it.
+     */
+    public void observeChat(String plain) {
+        if (plain == null) return;
+        String msg = stripLeadingBrackets(plain.trim());
+        java.util.regex.Matcher m = CHANNEL_LINE.matcher(msg);
+        if (!m.matches()) return;
+        partyChannel = "PARTY".equalsIgnoreCase(m.group(1));
+    }
+
+    /** A new connection: Hypixel's channel is unknown until it names one, so pace as normal chat. */
+    public void resetChannel() { partyChannel = false; }
+
+    /**
+     * A fresh Mod API roster. Not in a party means Hypixel cannot be in the PARTY channel, so pace
+     * as normal chat; in a party changes nothing. Idempotent, called on every reply.
+     */
+    public void observeRoster(boolean inParty) {
+        if (!inParty) partyChannel = false;
+    }
+
+    /** Hypixel's {@code /chat <channel>} reply, anchored at both ends. */
+    private static final java.util.regex.Pattern CHANNEL_LINE = java.util.regex.Pattern.compile(
+            "you are now in the (\\S.*?) channel[.!]?", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Drop leading {@code [...]} groups, as {@code PartyEpoch} does (our FKDR tag can land first). */
+    private static String stripLeadingBrackets(String s) {
+        int i = 0;
+        while (i < s.length() && s.charAt(i) == '[') {
+            int close = s.indexOf(']', i);
+            if (close < 0) break;
+            i = close + 1;
+            while (i < s.length() && s.charAt(i) == ' ') i++;
+        }
+        return i == 0 ? s : s.substring(i);
+    }
+
+    /** A plain typed line now would land in party chat, and party chat goes unpaced. */
+    private boolean unpacedTyping() {
+        return partyChannel;
+    }
 
     public void reset() {
         queue.clear();
@@ -166,6 +225,7 @@ public final class OutgoingChatCore {
         manualHead = null;
         manualHeadSinceMs = 0L;
         deferredAutoGg = null;
+        partyChannel = false;
     }
 
     public static boolean isSlashCommand(String text) {
@@ -237,7 +297,8 @@ public final class OutgoingChatCore {
      * line goes out now when the gap is open and nothing older is held, otherwise it joins the back
      * of the held FIFO (and, if the gap is open, the oldest held line goes out in its place, so
      * wire order is always typing order). A typed line is never dropped: the only refusal is the
-     * FIFO cap, and that comes back as a notice.
+     * FIFO cap, and that comes back as a notice. With Hypixel in the PARTY channel, the gap counts
+     * as open and the line (or the oldest held one) bypasses.
      */
     public InterceptResult interceptPlayerSend(String message, LiveContext ctx, long nowMs) {
         if (message == null || message.isEmpty()) return new InterceptResult(false, Decision.none());
@@ -249,10 +310,14 @@ public final class OutgoingChatCore {
             return new InterceptResult(true, Decision.send(req, true));
         }
 
-        boolean gapOpen = OutgoingChatPolicy.canSend(OutgoingChatKind.MANUAL, nowMs, lastSendMs, lastManualMs, false);
+        // In the PARTY channel the line is party chat, sent like a slash command. Held older lines
+        // still go first (below, through tick, which drains them unpaced in this channel too).
+        boolean unpaced = unpacedTyping();
+        boolean gapOpen = unpaced
+                || OutgoingChatPolicy.canSend(OutgoingChatKind.MANUAL, nowMs, lastSendMs, lastManualMs, false);
         if (queue.heldManualCount() == 0 && gapOpen) {
             return new InterceptResult(true,
-                    Decision.send(newRequest(OutgoingChatKind.MANUAL, message, ctx, nowMs), false));
+                    Decision.send(newRequest(OutgoingChatKind.MANUAL, message, ctx, nowMs), unpaced));
         }
 
         Decision held = holdManual(message, ctx, nowMs);
@@ -282,9 +347,13 @@ public final class OutgoingChatCore {
 
     // ---- feature submit -----------------------------------------------------
 
-    public boolean canSubmitInc(long nowMs, long cooldownMs) {
+    /**
+     * One queued INC at a time, and no cooldown: party chat is unpaced, so the next press may go as soon as
+     * the last one was delivered (a clock that went back past that delivery waits for it).
+     */
+    public boolean canSubmitInc(long nowMs) {
         if (incInFlight) return false;
-        return nowMs - lastIncDeliveredMs >= cooldownMs;
+        return nowMs - lastIncDeliveredMs >= 0L;
     }
 
     public void submit(OutgoingChatKind kind, String text, LiveContext ctx, long nowMs) {
@@ -319,8 +388,8 @@ public final class OutgoingChatCore {
         }
     }
 
-    public boolean submitInc(String text, LiveContext ctx, long nowMs, long cooldownMs) {
-        if (!canSubmitInc(nowMs, cooldownMs)) return false;
+    public boolean submitInc(String text, LiveContext ctx, long nowMs) {
+        if (!canSubmitInc(nowMs)) return false;
         submit(OutgoingChatKind.INC, text, ctx, nowMs);
         return true;
     }
@@ -500,6 +569,17 @@ public final class OutgoingChatCore {
             }
         }
 
+        // Party chat (the INC key, a typed line in the PARTY channel) goes out now, like a slash
+        // command, and acknowledgeDelivered leaves the gap clock alone for it. A queued INC goes
+        // ahead of typed lines held for pacing (purgeStale has already checked it): it goes to /pc,
+        // so only it jumps, and the held lines keep their order and their pacing.
+        if (queue.peekInc() != null) {
+            return Decision.send(queue.cancelKind(OutgoingChatKind.INC), true);
+        }
+        if (next.kind == OutgoingChatKind.MANUAL && partyChannel) {
+            return Decision.send(queue.pollNext(), true);
+        }
+
         // A report already underway keeps its lines at the old ~0.5s cadence; everything else
         // (including the report's own first line) pays the full gap.
         long gap = next.kind == OutgoingChatKind.SWEAT && sweatPartlySent
@@ -558,10 +638,14 @@ public final class OutgoingChatCore {
         return null;
     }
 
-    /** Record that {@code request} was actually sent on the wire. */
+    /**
+     * Record that {@code request} was actually sent on the wire. An unpaced party send does not move
+     * the gap clock; a typed one still moves {@link #lastManualMs}, the player-typed clock that keeps
+     * optional automation from talking over the player.
+     */
     public void acknowledgeDelivered(OutgoingChatRequest request, long nowMs) {
         if (request == null) return;
-        lastSendMs = nowMs;
+        if (!isUnpacedPartySend(request)) lastSendMs = nowMs;
         if (request.kind == OutgoingChatKind.MANUAL) {
             lastManualMs = nowMs;
         }
@@ -577,6 +661,16 @@ public final class OutgoingChatCore {
             incInFlight = false;
             lastIncDeliveredMs = nowMs;
         }
+    }
+
+    /**
+     * A send that went out unpaced as party chat: an INC, or a plain typed line while the channel is
+     * PARTY (as {@link #tick} and {@link #interceptPlayerSend} decided it, on the same client-thread
+     * call). Slash commands and SweatReport lines are not.
+     */
+    private boolean isUnpacedPartySend(OutgoingChatRequest request) {
+        if (request.kind == OutgoingChatKind.INC) return true;
+        return request.kind == OutgoingChatKind.MANUAL && partyChannel && !isSlashCommand(request.text);
     }
 
     private void applyCancel(OutgoingChatRequest dropped, SweatCancelReason reason) {

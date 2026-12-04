@@ -3,7 +3,8 @@ package com.bedwarsqol.gui.sheet;
 /**
  * Tells a fresh key press from a key still held down: its auto-repeat, or a key that was already down when the
  * screen opened. Vanilla's {@code GuiScreen.handleKeyboardInput} passes a screen key-downs only, so releases are
- * polled; LWJGL's own {@code isRepeatEvent} is not relied on, because Lunar's input layer may not have it. Only
+ * polled; LWJGL's own {@code isRepeatEvent} is not relied on, because an input layer between LWJGL and the screen
+ * may not keep it. Only
  * keys that were pressed, or that {@link #open} names, are ever polled. Pure: the screen supplies
  * {@code Keyboard.isKeyDown}.
  */

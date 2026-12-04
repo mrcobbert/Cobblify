@@ -6,22 +6,17 @@
 // macOS. (Verified against the shipped 0.9.0 exe: PE Subsystem = 3, CONSOLE.)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod forge;
-mod guard;
 mod launch;
 mod launch_watch;
+#[cfg(test)]
+mod leftover_files_test;
 mod lifecycle;
 mod lobby;
 mod preferences;
 mod process_liveness;
 mod install;
-mod nojoin;
-mod lunar_config;
-mod lunar_detect;
-mod lunar_profile;
-#[cfg(target_os = "macos")]
-mod lunar_quit;
 mod open_info;
+mod ornithe;
 mod prism;
 mod prism_java;
 mod proc;
@@ -30,14 +25,10 @@ mod resources;
 mod setup;
 mod theme;
 mod updater;
-mod vanilla;
 mod window_chrome;
 #[cfg(windows)]
 mod win_reg;
-#[cfg(windows)]
-mod win_sqlite;
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -45,14 +36,13 @@ use std::time::SystemTime;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 
-use forge::{Candidate, CandidateView, Compat, InstanceView};
 use launch::{LaunchKind, LaunchReply};
 use lifecycle::{Coordinator, LifecycleError};
 use lobby::{LobbyPoll, LobbySession};
 use preferences::{
     LaunchPreferencesView, PreferenceSaveReply, UpdatePreferenceSaveReply, UpdatePreferencesView,
 };
-use resources::ForgeJar;
+use resources::OrnitheJar;
 
 #[tauri::command]
 fn window_top_inset(chrome: tauri::State<window_chrome::WindowChrome>) -> window_chrome::Snapshot {
@@ -62,27 +52,16 @@ fn window_top_inset(chrome: tauri::State<window_chrome::WindowChrome>) -> window
 /// Stable issue codes the frontend maps to setup UI. Never infer state from message text.
 mod issue {
     pub const MISSING_LAUNCHER: &str = "missing_launcher";
-    pub const RUNNING_LUNAR: &str = "running_lunar";
-    pub const CONFLICTS: &str = "conflicts";
-    pub const NO_COMPATIBLE_PRISM: &str = "no_compatible_prism_instance";
-    pub const MISSING_BUNDLED_FORGE: &str = "missing_bundled_forge_jar";
     pub const SETUP_ERROR: &str = "setup_error";
-    /// Installed, but the player has not set this client up (startup never does it).
-    pub const NOT_SET_UP: &str = "not_set_up";
-    /// Set up, but a refresh may not write now (a game runs) and the files are not current.
-    pub const GAME_OPEN: &str = "game_open";
-    /// Set up and not current, and Cobblify could not prove no game runs.
-    pub const GAME_UNKNOWN: &str = "game_unknown";
-    /// Set up and not current, during a setup run (refresh is read-only then).
-    pub const NOT_CURRENT: &str = "not_current";
+    /// Prism was set up (with other pins) and needs Cobblify's new instance: a visible
+    /// setup, never a silent download.
+    pub const PRISM_NEW_SETUP: &str = "prism_new_setup";
 }
 
-/// One install target's own outcome. The two targets are reported independently and on
-/// purpose: a friend with Forge but no Lunar, or the reverse, must not be shown the other
-/// one's failure as the state of the whole app.
+/// Prism's outcome: the one install target (`kind` "prism" on the wire).
 #[derive(Clone, Serialize)]
 struct TargetStatus {
-    /// "lunar" | "forge"
+    /// "prism"
     kind: &'static str,
     /// "ready" | "blocked" | "absent" | "error"
     state: &'static str,
@@ -90,29 +69,15 @@ struct TargetStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     issue: Option<&'static str>,
     message: String,
-    /// Optional semantic detail (exact error text, renamed jar filenames).
+    /// Optional semantic detail (exact error text).
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<String>,
-    /// "none" | "choose" - whether the UI should offer instance selection.
-    action: &'static str,
-    candidates: Vec<CandidateView>,
-    /// Whether `open_setup_location` can reveal a folder for this target.
-    has_setup_folder: bool,
-    /// The client app is installed (Lunar: the app bundle, opened or not; Prism: the app).
+    /// Prism Launcher is installed.
     installed: bool,
-    /// Cobblify is set up in this client (Lunar: our agent is registered; Prism: a valid
-    /// saved instance). Only a set-up client is ever written to outside a setup run.
+    /// Cobblify is set up in Prism (a valid saved Ornithe instance). Only a set-up client is
+    /// ever written to outside a setup run.
     set_up: bool,
-    /// Lunar only: Lunar has run at least once (its `launcher.json` exists).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    opened_once: Option<bool>,
-    /// Prism only: the compatible instances for the pick, most recently played first
-    /// (ties by name). `begin_setup {kind:"forge", instanceId}` takes one of these ids.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    instances: Option<Vec<InstanceView>>,
-    /// Backend-owned paths; never sent to the frontend.
-    #[serde(skip)]
-    conflict_dir: Option<PathBuf>,
+    /// Backend-owned path; never sent to the frontend.
     #[serde(skip)]
     install_path: Option<PathBuf>,
 }
@@ -125,14 +90,8 @@ impl TargetStatus {
             issue: None,
             message: message.into(),
             detail: None,
-            action: "none",
-            candidates: Vec::new(),
-            has_setup_folder: false,
             installed: false,
             set_up: false,
-            opened_once: None,
-            instances: None,
-            conflict_dir: None,
             install_path: None,
         }
     }
@@ -149,8 +108,7 @@ impl TargetStatus {
 }
 
 /// Readiness is computed at startup and on explicit refresh. It DOES change in response to
-/// an explicit user action (choosing a Prism instance), which is why it lives behind a
-/// `Mutex`.
+/// an explicit user action (a setup run finishing), which is why it lives behind a `Mutex`.
 #[derive(Clone, Serialize)]
 struct Status {
     /// "ready" | "blocked" | "error"
@@ -159,7 +117,7 @@ struct Status {
     mod_version: Option<String>,
     targets: Vec<TargetStatus>,
     /// The cache's revision: every publish into the managed `Status` bumps it (`commit_status`,
-    /// `republish`). A refresh that read the clients before a newer publish (a setup finishing)
+    /// `republish`). A refresh that read Prism before a newer publish (a setup finishing)
     /// is dropped at commit, and the frontend ignores a reply older than the last it applied.
     rev: u64,
 }
@@ -174,14 +132,6 @@ impl Status {
             rev: 0,
         }
     }
-}
-
-/// Everything the choice command needs after startup. `candidates` is backend-owned and
-/// keyed by an opaque id: the frontend never sends us a filesystem path.
-#[derive(Default)]
-struct ForgeState {
-    jar: Option<ForgeJar>,
-    candidates: HashMap<String, Candidate>,
 }
 
 #[cfg(not(windows))]
@@ -199,24 +149,7 @@ fn home() -> Result<PathBuf, String> {
         .map_err(|_| "USERPROFILE is not set.".to_string())
 }
 
-/// Shown under the "Quit Lunar" heading. Closing Lunar's WINDOW is not
-/// quitting it on Windows: `computerStartup: "DOCKED"` in Lunar's own
-/// launcher.json starts it with Windows and leaves it in the notification
-/// area, windows created but hidden - measured 2026-08-14, seven live
-/// processes and not one visible window. A user in that state reads "quit
-/// Lunar", sees no Lunar, and is stuck, so the tray is named explicitly.
-#[cfg(windows)]
-const LUNAR_RUNNING_HINT: &str =
-    "Lunar may be docked in the system tray - click the ^ arrow next to the clock, \
-     right-click Lunar Client, then Quit. Then return to Cobblify.";
-#[cfg(target_os = "macos")]
-const LUNAR_RUNNING_HINT: &str =
-    "Quit Lunar completely with ⌘Q, then return to Cobblify.";
-#[cfg(not(any(windows, target_os = "macos")))]
-const LUNAR_RUNNING_HINT: &str =
-    "Quit Lunar completely, then return to Cobblify.";
-
-// ── Lunar ───────────────────────────────────────────────────────────────────────
+// ── Prism (the Ornithe instance) ────────────────────────────────────────────────
 
 /// Whether a status rebuild may write. Startup and an ordinary refresh may (into a client
 /// that is already set up, and only when nothing is running); a refresh while a setup run
@@ -227,369 +160,114 @@ enum Refresh {
     ReadOnly,
 }
 
-/// The process facts Lunar's status needs, injected so tests never see the real machine.
-struct LunarProbe<'a> {
-    app: Option<PathBuf>,
-    running: &'a dyn Fn() -> Result<bool, String>,
-    game: &'a dyn Fn() -> setup::GameScan,
+/// The machine facts Prism's status needs, injected so tests never see the real machine.
+struct PrismProbe<'a> {
+    installed: bool,
+    os: ornithe::Os,
+    pins: &'a [ornithe::Pin],
+    /// A scan for a game working in an instance folder.
+    game: &'a dyn Fn(&Path) -> setup::GameScan,
 }
 
-fn production_lunar_status(res: &resources::Resources, home: &Path, mode: Refresh) -> TargetStatus {
-    let game = || {
-        let scan = proc::game_jvm_scan(home);
-        setup::GameScan {
-            running: !scan.pids.is_empty(),
-            complete: scan.complete,
-        }
-    };
-    lunar_target(
-        res,
-        home,
-        mode,
-        &LunarProbe {
-            app: lunar_detect::find_app(home),
-            running: &proc::lunar_running_checked,
-            game: &game,
-        },
-    )
+/// Prism set up before with other pins: shown as set up, with its new setup to run. Nothing
+/// is written for it.
+fn prism_new_setup() -> TargetStatus {
+    let mut t = TargetStatus::new("prism", "absent", "Prism needs a new setup.")
+        .with_issue(issue::PRISM_NEW_SETUP);
+    t.set_up = true;
+    t
 }
 
-/// Lunar's status at startup and on refresh (PLAN B). Never sets a client up:
-///
-/// * Not set up (no agent of ours in `launcher.json`): detection facts only, nothing is
-///   written - not even `~/.weave`. The player sets Lunar up by picking it.
-/// * Set up: today's silent refresh (install the current jars, re-register), so a 0.17 ->
-///   0.18 update keeps working - but only when Lunar's launcher is not running AND a
-///   complete scan finds no Lunar game. Otherwise nothing is written, and a registration
-///   that is already current reports ready (Lunar being open no longer blocks).
-/// * `ReadOnly` (a setup run is in progress): never writes; current = ready.
-fn lunar_target(
-    res: &resources::Resources,
+/// Prism's target status. A valid Ornithe target with this launcher's pins all in place is
+/// set up; on a writing refresh with its game closed, the bundled Cobblify jar replaces the
+/// old one (startup refresh: Cobblify's own files only, nothing downloaded). Other pins, or a
+/// pin gone missing: "Prism needs a new setup".
+fn prism_status(
+    jar: &Result<OrnitheJar, String>,
     home: &Path,
     mode: Refresh,
-    probe: &LunarProbe,
+    probe: &PrismProbe,
 ) -> TargetStatus {
-    let installed = probe.app.is_some();
-    let opened_once = lunar_detect::opened_once(home);
-    let set_up = lunar_config::is_set_up(home);
-    let facts = |mut t: TargetStatus| {
-        t.installed = installed;
-        t.set_up = set_up;
-        t.opened_once = Some(opened_once);
-        t
-    };
-    if !set_up {
-        return facts(if installed {
-            TargetStatus::new("lunar", "absent", "Lunar Client is not set up.")
-                .with_issue(issue::NOT_SET_UP)
-        } else {
-            TargetStatus::new("lunar", "absent", "Lunar Client is not installed.")
-                .with_issue(issue::MISSING_LAUNCHER)
-        });
-    }
-    let jars = match &res.lunar {
-        Ok(j) => j,
-        Err(e) => {
-            return facts(
-                TargetStatus::new("lunar", "error", e.clone())
-                    .with_issue(issue::SETUP_ERROR)
-                    .with_detail(e.clone()),
-            );
-        }
-    };
-    let weave = home.join(".weave");
-    let launcher_json = lunar_detect::launcher_json(home);
-    let guard = weave.join(guard::FILE_NAME);
-    // Current, or - until Lunar is next closed and the refresh moves it onto the guard - the
-    // plain Weave registration of a launcher from before the guard, which works on 1.8.9.
-    let current = || {
-        (lunar_config::guard_registration_is(&launcher_json, &guard, &jars.agent_name)
-            && install::lunar_install_current(jars, &weave))
-            || (lunar_config::registration_is(&launcher_json, &weave.join(&jars.agent_name))
-                && install::lunar_jars_current(jars, &weave))
-    };
-    let ready = || {
-        let mut t = TargetStatus::new("lunar", "ready", "Lunar Client");
-        t.install_path = Some(guard.clone());
-        t
-    };
-    if mode == Refresh::ReadOnly {
-        return facts(if current() {
-            ready()
-        } else {
-            TargetStatus::new("lunar", "blocked", "Cobblify's files in Lunar need updating.")
-                .with_issue(issue::NOT_CURRENT)
-        });
-    }
-
-    let running = match (probe.running)() {
-        Ok(r) => r,
-        Err(e) => {
-            return facts(
-                TargetStatus::new("lunar", "error", e.clone())
-                    .with_issue(issue::SETUP_ERROR)
-                    .with_detail(e),
-            );
-        }
-    };
-    let game = (probe.game)();
-    if running || game.running || !game.complete {
-        if current() {
-            return facts(ready());
-        }
-        return facts(if running {
-            TargetStatus::new("lunar", "blocked", LUNAR_RUNNING_HINT)
-                .with_issue(issue::RUNNING_LUNAR)
-        } else if game.running {
-            TargetStatus::new("lunar", "blocked", "Close Minecraft, then return to Cobblify.")
-                .with_issue(issue::GAME_OPEN)
-        } else {
-            TargetStatus::new(
-                "lunar",
-                "blocked",
-                "Cobblify couldn't check whether Minecraft is running.",
-            )
-            .with_issue(issue::GAME_UNKNOWN)
-        });
-    }
-
-    let installed_jars = match install::install_lunar(jars, &weave) {
-        Ok(i) => i,
-        Err(e) => {
-            return facts(
-                TargetStatus::new("lunar", "error", e.clone())
-                    .with_issue(issue::SETUP_ERROR)
-                    .with_detail(e),
-            );
-        }
-    };
-    if !installed_jars.conflicts.is_empty() {
-        let mut t =
-            TargetStatus::new("lunar", "blocked", "Conflicting jars.").with_issue(issue::CONFLICTS);
-        t.has_setup_folder = true;
-        t.conflict_dir = Some(weave.join("mods"));
-        return facts(t);
-    }
-
-    facts(
-        match lunar_config::register_guard_with(
-            || (probe.running)(),
-            &launcher_json,
-            &installed_jars.guard_path,
-            &jars.agent_name,
-        ) {
-            Ok(()) => {
-                let mut t = TargetStatus::new("lunar", "ready", "Lunar Client");
-                t.install_path = Some(installed_jars.guard_path);
-                t
+    let saved = ornithe::load_target(home);
+    let Some((target, root)) = saved
+        .as_ref()
+        .and_then(|t| ornithe::revalidate(t).map(|r| (t, r)))
+    else {
+        return match jar {
+            _ if !probe.installed => {
+                TargetStatus::new("prism", "absent", "Prism Launcher is not installed.")
+                    .with_issue(issue::MISSING_LAUNCHER)
             }
-            Err(lunar_config::RegisterError::LunarRunning) => {
-                TargetStatus::new("lunar", "blocked", LUNAR_RUNNING_HINT)
-                    .with_issue(issue::RUNNING_LUNAR)
-            }
-            Err(lunar_config::RegisterError::Failed(e)) => {
-                TargetStatus::new("lunar", "error", e.clone())
-                    .with_issue(issue::SETUP_ERROR)
-                    .with_detail(e)
-            }
-        },
-    )
-}
-
-/// `--uninstall-lunar-integration`: undo what Lunar setup did, for the NSIS
-/// uninstaller (R3). Uninstalling the launcher otherwise leaves Lunar
-/// pointed at a `-javaagent:` whose jar is about to be deleted, which is a
-/// Lunar that will not start.
-///
-/// The return value is an EXIT CODE, and it is the hook's whole contract:
-///
-///   * 0 - the agent is unregistered and our jars are gone.
-///   * 3 - Lunar is running, or it cannot be determined whether it is. Lunar
-///     rewrites `launcher.json` on exit and would put the javaagent back,
-///     pointing at a jar that no longer exists.
-///   * 4 - another copy of this launcher is alive and can re-register the
-///     agent behind us.
-///   * 1 - an I/O error; the message is on stderr.
-///
-/// The two REFUSALS (3, 4) are taken before the first write, so they alone
-/// guarantee nothing was changed. A 1 can follow a rewritten `launcher.json`
-/// whose jar deletion then failed, which is "partially undone, look at
-/// `~/.weave`". The hook aborts the uninstall on any non-zero exit either way.
-/// Never shows a dialog: the installer owns the UI, and this runs headless.
-pub(crate) fn uninstall_lunar_integration_with(
-    lunar_running: impl Fn() -> Result<bool, String>,
-    other_launcher_running: impl Fn() -> bool,
-    home: &Path,
-) -> i32 {
-    match lunar_running() {
+            Err(e) => TargetStatus::new("prism", "error", "Setup failed.")
+                .with_issue(issue::SETUP_ERROR)
+                .with_detail(e.clone()),
+            Ok(_) => TargetStatus::new("prism", "absent", "Set up Prism."),
+        };
+    };
+    let jar = match jar {
+        Ok(jar) => jar,
         Err(e) => {
-            eprintln!("Cannot tell whether Lunar Client is running: {e}");
-            return 3;
+            let mut t = TargetStatus::new("prism", "error", "Setup failed.")
+                .with_issue(issue::SETUP_ERROR)
+                .with_detail(e.clone());
+            t.set_up = true;
+            return t;
         }
-        Ok(true) => {
-            eprintln!("Lunar Client is running.");
-            return 3;
+    };
+    let game = ornithe::game_dir(&root);
+    let pins = ornithe::pins_for(probe.pins, probe.os);
+    if target.pins != ornithe::pins_id(probe.pins, probe.os) || !ornithe::pins_in_place(&game, &pins) {
+        return prism_new_setup();
+    }
+    let mut t = TargetStatus::new("prism", "ready", "Prism 1.8.9");
+    t.install_path = Some(game.join("mods").join(&jar.name));
+    t.set_up = true;
+    let scan = (probe.game)(&root);
+    if mode == Refresh::Write && !scan.running && scan.complete {
+        if let Err(e) = ornithe::place(&root, &game, &pins, jar) {
+            let mut failed = TargetStatus::new("prism", "error", "Setup failed.")
+                .with_issue(issue::SETUP_ERROR)
+                .with_detail(e);
+            failed.set_up = true;
+            return failed;
         }
-        Ok(false) => {}
-    }
-    if other_launcher_running() {
-        eprintln!("Another Cobblify launcher process is running.");
-        return 4;
-    }
-
-    if let Err(e) = lunar_config::unregister(&home.join(".lunarclient/settings/launcher.json")) {
-        eprintln!("{e}");
-        return 1;
-    }
-    if let Err(e) = install::uninstall_lunar(&home.join(".weave")) {
-        eprintln!("{e}");
-        return 1;
-    }
-    0
-}
-
-// ── Forge ───────────────────────────────────────────────────────────────────────
-
-/// Turns a completed Forge install into a target status.
-fn forge_ready(out: forge::Outcome, game_dir: &Path) -> TargetStatus {
-    let mut t = if out.blocked {
-        TargetStatus::new("forge", "blocked", "Conflicting jars.").with_issue(issue::CONFLICTS)
-    } else {
-        TargetStatus::new("forge", "ready", "Prism Forge 1.8.9")
-    };
-    if out.blocked {
-        t.has_setup_folder = true;
-        t.conflict_dir = Some(game_dir.join("mods"));
-    } else if let Some(path) = out.path {
-        t.install_path = Some(PathBuf::from(path));
-    }
-    t
-}
-
-fn forge_failed(e: String) -> TargetStatus {
-    TargetStatus::new("forge", "error", "Setup failed.")
-        .with_issue(issue::SETUP_ERROR)
-        .with_detail(e)
-}
-
-fn forge_choose_with_prism(candidates: &[Candidate], prism_installed: bool) -> TargetStatus {
-    let confirmed: Vec<&Candidate> = candidates
-        .iter()
-        .filter(|c| c.compat == Compat::Confirmed)
-        .collect();
-
-    if !prism_installed {
-        return TargetStatus::new("forge", "absent", "Prism Launcher is not installed.")
-            .with_issue(issue::MISSING_LAUNCHER);
-    }
-
-    if confirmed.is_empty() {
-        return TargetStatus::new("forge", "absent", "No compatible Prism instance was found.")
-            .with_issue(issue::NO_COMPATIBLE_PRISM);
-    }
-
-    let mut t = TargetStatus::new("forge", "absent", "Choose a Prism instance.");
-    t.action = "choose";
-    t.candidates = confirmed.iter().map(|c| c.view()).collect();
-    t
-}
-
-fn forge_choose(candidates: &[Candidate]) -> TargetStatus {
-    forge_choose_with_prism(candidates, forge::prism_installed())
-}
-
-/// Installs into a candidate and remembers it, but only once the install succeeded.
-fn adopt(jar: &ForgeJar, c: &Candidate, home: &Path) -> TargetStatus {
-    let out = match forge::install(jar, &c.game_dir) {
-        Ok(o) => o,
-        Err(e) => return forge_failed(e),
-    };
-    if out.blocked {
-        return forge_ready(out, &c.game_dir);
-    }
-    let mut t = forge_ready(out, &c.game_dir);
-    // Keeps a made instance's flags (the silent refresh re-adopts it at every startup).
-    if let Err(e) = forge::save_adopted(home, c) {
-        t.message = format!(
-            "{} (could not remember this Prism instance: {e})",
-            t.message
-        );
     }
     t
 }
 
 // ── aggregation ─────────────────────────────────────────────────────────────────
 
-/// The overall state, total over every combination (PLAN 2.7).
-///
-/// `absent` never surfaces at the top level, so the frontend's coercion of an unknown
-/// state to `error` is unreachable. Any ready target makes the app ready: that is the
-/// whole point of running the two independently.
-fn aggregate(version: Option<String>, targets: Vec<TargetStatus>) -> Status {
-    let ready: Vec<&TargetStatus> = targets.iter().filter(|t| t.state == "ready").collect();
-
-    if !ready.is_empty() {
-        let names: Vec<&str> = ready.iter().map(|t| t.message.as_str()).collect();
-        let v = version.clone().unwrap_or_default();
-        return Status {
-            state: "ready",
-            message: format!(
-                "Cobblify v{v} ready for {} - Right Shift for settings in game",
-                names.join(" and ")
-            ),
-            mod_version: version,
-            targets,
-            rev: 0,
-        };
-    }
-
-    if let Some(blocked) = targets.iter().find(|t| t.state == "blocked") {
-        return Status {
-            state: "blocked",
-            message: blocked.message.clone(),
-            mod_version: version,
-            targets,
-            rev: 0,
-        };
-    }
-
-    if let Some(err) = targets.iter().find(|t| t.state == "error") {
-        return Status {
-            state: "error",
-            message: err.message.clone(),
-            mod_version: version,
-            targets,
-            rev: 0,
-        };
-    }
-
-    let forge = targets.iter().find(|t| t.kind == "forge");
-    let message = if forge
-        .and_then(|t| t.issue)
-        .is_some_and(|i| i == issue::MISSING_LAUNCHER)
-    {
-        "Install Prism Launcher to set up Forge.".to_string()
-    } else if forge
-        .and_then(|t| t.issue)
-        .is_some_and(|i| i == issue::NO_COMPATIBLE_PRISM)
-    {
-        "No compatible Prism instance was found.".to_string()
-    } else if forge.map(|t| t.action == "choose").unwrap_or(false) {
-        "Choose a Prism instance.".to_string()
-    } else if forge
-        .and_then(|t| t.issue)
-        .is_some_and(|i| i == issue::MISSING_BUNDLED_FORGE)
-    {
-        "This copy does not include Forge.".to_string()
-    } else {
-        "Setup needed.".to_string()
+/// The overall state of the one target (PLAN 2.7). `absent` never surfaces at the top level,
+/// so the frontend's coercion of an unknown state to `error` is unreachable.
+fn aggregate(version: Option<String>, target: TargetStatus) -> Status {
+    let (state, message) = match target.state {
+        "ready" => {
+            let v = version.clone().unwrap_or_default();
+            (
+                "ready",
+                format!(
+                    "Cobblify v{v} ready for {} - Right Shift for settings in game",
+                    target.message
+                ),
+            )
+        }
+        "blocked" => ("blocked", target.message.clone()),
+        "error" => ("error", target.message.clone()),
+        _ => (
+            "blocked",
+            match target.issue {
+                Some(issue::MISSING_LAUNCHER) => "Install Prism Launcher to set up Prism.",
+                Some(issue::PRISM_NEW_SETUP) => "Prism needs a new setup.",
+                _ => "Setup needed.",
+            }
+            .to_string(),
+        ),
     };
-
     Status {
-        state: "blocked",
+        state,
         message,
         mod_version: version,
-        targets,
+        targets: vec![target],
         rev: 0,
     }
 }
@@ -601,77 +279,39 @@ struct SetupContext {
     mod_version: Option<String>,
 }
 
-fn rebuild_setup(home: &Path, ctx: &SetupContext, mode: Refresh) -> (Status, ForgeState) {
-    let none = ForgeState::default();
+fn rebuild_setup(home: &Path, ctx: &SetupContext, mode: Refresh) -> Status {
     let verified = match resources::verify(&ctx.resource_dir) {
         Ok(v) => v,
-        Err(e) => return (Status::error(e), none),
+        Err(e) => return Status::error(e),
     };
 
-    let lunar = production_lunar_status(&verified, home, mode);
-
-    let mut state = ForgeState::default();
-    let prism_installed = forge::prism_installed();
-    // Detection is read-only and always runs: the pick (first run, or Change in
-    // settings) needs the compatible instances whether or not Prism is set up.
-    let candidates = forge::Env::from_process()
-        .map(|env| forge::detect(&env))
-        .unwrap_or_default();
-    let instances = forge::instance_views(&candidates);
-    let mut forge_target = match &verified.forge {
-        None => TargetStatus::new("forge", "absent", "This copy does not include Forge.")
-            .with_issue(issue::MISSING_BUNDLED_FORGE),
-        Some(Err(e)) => TargetStatus::new("forge", "error", "Setup failed.")
-            .with_issue(issue::SETUP_ERROR)
-            .with_detail(e.clone()),
-        Some(Ok(jar)) => {
-            state.jar = Some(jar.clone());
-            match forge::load_target(home)
-                .as_ref()
-                .and_then(forge::revalidate)
-            {
-                // A valid saved target = set up: keep its existing adopt/refresh, except
-                // while a setup run owns the coordinator.
-                Some(c) => {
-                    let mut t = match mode {
-                        Refresh::Write => adopt(jar, &c, home),
-                        Refresh::ReadOnly => {
-                            let mut t = TargetStatus::new("forge", "ready", "Prism Forge 1.8.9");
-                            t.install_path = Some(c.game_dir.join("mods").join(&jar.name));
-                            t
-                        }
-                    };
-                    t.set_up = true;
-                    t
-                }
-                // Not set up: detection only.
-                None => forge_choose(&candidates),
-            }
+    let prism_installed = prism::prism_installed();
+    let game = |root: &Path| {
+        let scan = crate::proc::java_in_dir_scan(root);
+        setup::GameScan {
+            running: !scan.pids.is_empty(),
+            complete: scan.complete,
         }
     };
-    for c in candidates
-        .into_iter()
-        .filter(|c| c.compat == Compat::Confirmed)
-    {
-        state.candidates.insert(c.id.clone(), c);
-    }
-    forge_target.installed = prism_installed;
-    forge_target.instances = Some(instances);
+    let pins = ornithe::PINS;
+    let probe = PrismProbe {
+        installed: prism_installed,
+        os: ornithe::Os::host(),
+        pins: &pins,
+        game: &game,
+    };
+    let mut target = prism_status(&verified.ornithe, home, mode, &probe);
+    target.installed = prism_installed;
 
-    (
-        aggregate(ctx.mod_version.clone(), vec![lunar, forge_target]),
-        state,
-    )
+    aggregate(ctx.mod_version.clone(), target)
 }
 
-fn start_up(app: &tauri::AppHandle) -> (Status, ForgeState, SetupContext) {
-    let none = ForgeState::default();
+fn start_up(app: &tauri::AppHandle) -> (Status, SetupContext) {
     let resource_dir = match app.path().resource_dir() {
         Ok(dir) => dir.join("resources"),
         Err(e) => {
             return (
                 Status::error(format!("Cannot locate the bundled resources: {e}")),
-                none,
                 SetupContext {
                     resource_dir: PathBuf::new(),
                     mod_version: None,
@@ -684,7 +324,6 @@ fn start_up(app: &tauri::AppHandle) -> (Status, ForgeState, SetupContext) {
         Err(e) => {
             return (
                 Status::error(e),
-                none,
                 SetupContext {
                     resource_dir,
                     mod_version: None,
@@ -699,7 +338,6 @@ fn start_up(app: &tauri::AppHandle) -> (Status, ForgeState, SetupContext) {
         Err(e) => {
             return (
                 Status::error(e),
-                none,
                 SetupContext {
                     resource_dir,
                     mod_version: Some(version),
@@ -712,8 +350,8 @@ fn start_up(app: &tauri::AppHandle) -> (Status, ForgeState, SetupContext) {
         resource_dir: resource_dir.clone(),
         mod_version: Some(version.clone()),
     };
-    let (status, forge_state) = rebuild_setup(&home, &ctx, Refresh::Write);
-    (status, forge_state, ctx)
+    let status = rebuild_setup(&home, &ctx, Refresh::Write);
+    (status, ctx)
 }
 
 // ── commands ────────────────────────────────────────────────────────────────────
@@ -724,16 +362,16 @@ fn open_info(state: tauri::State<'_, open_info::OpenInfo>) -> open_info::OpenInf
     state.inner().clone()
 }
 
-/// The accent and font of the client `kind` plays with ("lunar" | "forge"). Read-only.
+/// The accent and font of the client `kind` ("prism") plays with. Read-only.
 #[tauri::command]
 fn game_theme(kind: String) -> Result<theme::GameTheme, String> {
     let home = home()?;
-    let forge_dir = if kind == "forge" {
-        forge::saved_game_dir(&home).map(|d| d.display().to_string())
+    let game_dir = if kind == "prism" {
+        ornithe::saved_game_dir(&home).map(|d| d.display().to_string())
     } else {
         None
     };
-    Ok(theme::config_path(&home, &kind, forge_dir.as_deref())
+    Ok(theme::config_path(&kind, game_dir.as_deref())
         .map(|path| theme::read(&path))
         .unwrap_or_default())
 }
@@ -748,27 +386,20 @@ fn status_rev(status: &Mutex<Status>) -> u64 {
     status.lock().unwrap_or_else(|e| e.into_inner()).rev
 }
 
-/// Publishes a rebuilt status and its `ForgeState` into the cache, bumping the revision.
+/// Publishes a rebuilt status into the cache, bumping the revision.
 ///
 /// `since` is the revision a refresh recorded when it started. If the cache moved since
 /// (a setup finished and published its own rebuild while this refresh was reading), the
 /// refresh's read is older than what is cached: nothing is written and the current cached
 /// status is returned instead (code review round 1, I2). `None` publishes unconditionally
-/// (a finished setup). The status lock is held across the check and both writes, so no
-/// publish can land between them; nothing locks `ForgeState` and then `Status`.
-fn commit_status(
-    status: &Mutex<Status>,
-    forge: &Mutex<ForgeState>,
-    mut next: Status,
-    forge_state: ForgeState,
-    since: Option<u64>,
-) -> Status {
+/// (a finished setup). The status lock is held across the check and the write, so no
+/// publish can land between them.
+fn commit_status(status: &Mutex<Status>, mut next: Status, since: Option<u64>) -> Status {
     let mut cached = status.lock().unwrap_or_else(|e| e.into_inner());
     if since.is_some_and(|rev| rev != cached.rev) {
         return cached.clone();
     }
     next.rev = cached.rev + 1;
-    *forge.lock().unwrap_or_else(|e| e.into_inner()) = forge_state;
     *cached = next.clone();
     next
 }
@@ -791,7 +422,6 @@ fn refresh_admission(coordinator: &Mutex<Coordinator>) -> Result<Refresh, Lifecy
 #[tauri::command]
 async fn refresh_setup(
     status: tauri::State<'_, Mutex<Status>>,
-    forge: tauri::State<'_, Mutex<ForgeState>>,
     ctx: tauri::State<'_, SetupContext>,
     session: tauri::State<'_, SessionParts>,
 ) -> Result<Status, String> {
@@ -815,16 +445,15 @@ async fn refresh_setup(
     let built =
         tauri::async_runtime::spawn_blocking(move || rebuild_setup(&home, &ctx, mode)).await;
     release();
-    let (next, forge_state) = built.map_err(|e| e.to_string())?;
-    Ok(commit_status(&status, &forge, next, forge_state, Some(since)))
+    let next = built.map_err(|e| e.to_string())?;
+    Ok(commit_status(&status, next, Some(since)))
 }
 
 // ── setup runs (setup.rs) ─────────────────────────────────────────────────────────
 
 fn parse_setup_kind(kind: &str) -> Result<setup::Kind, String> {
     match kind {
-        "lunar" => Ok(setup::Kind::Lunar),
-        "forge" => Ok(setup::Kind::Forge),
+        "prism" => Ok(setup::Kind::Prism),
         _ => Err("Unknown launcher kind.".to_string()),
     }
 }
@@ -850,75 +479,44 @@ fn spawn_setup_run(
 ) {
     tauri::async_runtime::spawn_blocking(move || {
         let forward = app.clone();
-        let world = setup::ProdWorld::new(
-            paths.home.clone(),
-            Box::new(move || bring_forward(&forward)),
-        );
+        let world = setup::ProdWorld::new(Box::new(move || bring_forward(&forward)));
         if setup::run_guarded(&svc, &world, &paths, run) == setup::Outcome::Done {
             let ctx = app.state::<SetupContext>().inner().clone();
-            let (next, forge_state) = rebuild_setup(&paths.home, &ctx, Refresh::ReadOnly);
-            commit_status(
-                &app.state::<Mutex<Status>>(),
-                &app.state::<Mutex<ForgeState>>(),
-                next,
-                forge_state,
-                None,
-            );
+            let next = rebuild_setup(&paths.home, &ctx, Refresh::ReadOnly);
+            commit_status(&app.state::<Mutex<Status>>(), next, None);
         }
     });
 }
 
 /// Prism's data directory on this machine (empty when it cannot be located).
 fn prism_data() -> PathBuf {
-    forge::Env::from_process()
+    prism::Env::from_process()
         .and_then(|env| env.prism_data())
         .unwrap_or_default()
 }
 
-/// Starts setting up `kind` ("lunar" | "forge") from check 1. `instanceId` (Prism only)
-/// names an instance from the status's `instances`. Without one, Prism's instance is
-/// decided now: the saved one, else the only compatible one, else none (Cobblify makes
-/// "Cobblify 1.8.9"); several compatible and no pick is refused with `choose_instance`
-/// (the UI shows the pick first). Replies with the first snapshot; progress follows on
+/// Starts setting up `kind` ("prism") from check 1. Prism always gets Cobblify's
+/// own Ornithe instance (the saved one, else the one Cobblify made, else a new one -
+/// `setup::choose_instance`). Replies with the first snapshot; progress follows on
 /// `setup://progress`. Refused with "busy" (etc.) while anything else holds the lifecycle -
 /// another setup included, even a stopped one.
-#[tauri::command(rename_all = "camelCase")]
+#[tauri::command]
 async fn begin_setup(
     app: tauri::AppHandle,
     kind: String,
-    instance_id: Option<String>,
-    forge: tauri::State<'_, Mutex<ForgeState>>,
     ctx: tauri::State<'_, SetupContext>,
     svc: tauri::State<'_, Arc<setup::Service>>,
 ) -> Result<setup::Snapshot, String> {
     let kind = parse_setup_kind(&kind)?;
     let home = home()?;
     let prism = prism_data();
-    let instance = match (kind, instance_id) {
-        (setup::Kind::Forge, Some(id)) => {
-            let picked = forge
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .candidates
-                .get(&id)
-                .cloned()
-                .ok_or("That Prism instance is no longer available.")?;
-            Some(setup::choose_instance(&home, &prism, Some(picked))?)
-        }
-        (setup::Kind::Forge, None) => {
-            let (home, prism) = (home.clone(), prism.clone());
-            Some(
-                tauri::async_runtime::spawn_blocking(move || {
-                    setup::choose_instance(&home, &prism, None)
-                })
+    let instance = {
+        let (home, prism) = (home.clone(), prism.clone());
+        Some(
+            tauri::async_runtime::spawn_blocking(move || setup::choose_instance(&home, &prism))
                 .await
-                .map_err(|e| e.to_string())??,
-            )
-        }
-        (setup::Kind::Lunar, Some(_)) => {
-            return Err("instanceId is only for Prism.".to_string());
-        }
-        (setup::Kind::Lunar, None) => None,
+                .map_err(|e| e.to_string())?,
+        )
     };
     let run = svc.begin(kind, instance)?;
     let first = svc.latest().ok_or("Setup did not start.")?;
@@ -968,19 +566,12 @@ struct LauncherInfo {
 
 fn parse_launcher_kind(kind: &str) -> Result<&'static str, String> {
     match kind {
-        "lunar" => Ok("lunar"),
-        "forge" => Ok("forge"),
+        "prism" => Ok("prism"),
         _ => Err("Unknown launcher kind.".to_string()),
     }
 }
 
-fn launcher_download_url(kind: &str) -> &'static str {
-    match kind {
-        "lunar" => "https://www.lunarclient.com/download",
-        "forge" => "https://prismlauncher.org/download/",
-        _ => unreachable!(),
-    }
-}
+const PRISM_DOWNLOAD_URL: &str = "https://prismlauncher.org/download/";
 
 fn open_download_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
@@ -1009,40 +600,14 @@ fn get_launcher(
     session: tauri::State<'_, SessionParts>,
 ) -> Result<LauncherInfo, String> {
     with_claim(&session.coordinator, Coordinator::try_setup, || {
-        let kind = parse_launcher_kind(&kind)?;
-        let home = home()?;
-        let installed = match kind {
-            "lunar" => lunar_detect::find_app(&home).is_some(),
-            "forge" => forge::prism_installed(),
-            _ => unreachable!(),
-        };
-        let download_url = launcher_download_url(kind);
+        parse_launcher_kind(&kind)?;
+        let installed = prism::prism_installed();
+        let download_url = PRISM_DOWNLOAD_URL;
         open_download_url(download_url).map(|()| LauncherInfo {
             installed,
             download_url,
         })
     })
-}
-
-fn open_path(path: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        tauri_plugin_opener::open_path(path, None::<&str>)
-            .map_err(|e| format!("Cannot open folder: {e}"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("/usr/bin/open")
-            .arg(path)
-            .status()
-            .map_err(|e| format!("Cannot open folder: {e}"))?;
-        Ok(())
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let _ = path;
-        Err("Opening folders is not supported on this platform.".to_string())
-    }
 }
 
 /// Opening a client is also the sign-in stop's "Open", so it is admitted while a setup
@@ -1063,47 +628,14 @@ fn open_launcher(
     };
     let result = (|| -> Result<(), String> {
         parse_launcher_kind(&kind)?;
-        match kind.as_str() {
-            "lunar" => {
-                #[cfg(target_os = "macos")]
-                {
-                    std::process::Command::new("/usr/bin/open")
-                        .args(["-a", "Lunar Client"])
-                        .status()
-                        .map_err(|e| format!("Cannot open Lunar Client: {e}"))?;
-                }
-                #[cfg(windows)]
-                {
-                    let local =
-                        std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set.")?;
-                    let programs = PathBuf::from(local).join("Programs");
-                    // L6: both install layouts, exactly as `open_lunar_app_only` sees them.
-                    let exe = launch::lunar_exe_in(&programs)
-                        .ok_or("Lunar Client is not installed.")?;
-                    std::process::Command::new(&exe)
-                        .spawn()
-                        .map_err(|e| format!("Cannot open Lunar Client: {e}"))?;
-                }
-                #[cfg(not(any(windows, target_os = "macos")))]
-                {
-                    return Err(
-                        "Opening Lunar Client is not supported on this platform.".to_string(),
-                    );
-                }
-                Ok(())
-            }
-            "forge" => {
-                let exe = forge::prism_exe();
-                if !exe.is_file() {
-                    return Err("Prism Launcher is not installed.".to_string());
-                }
-                std::process::Command::new(&exe)
-                    .spawn()
-                    .map_err(|e| format!("Cannot open Prism Launcher: {e}"))?;
-                Ok(())
-            }
-            _ => unreachable!(),
+        let exe = prism::prism_exe();
+        if !exe.is_file() {
+            return Err("Prism Launcher is not installed.".to_string());
         }
+        std::process::Command::new(&exe)
+            .spawn()
+            .map_err(|e| format!("Cannot open Prism Launcher: {e}"))?;
+        Ok(())
     })();
     if claimed {
         session
@@ -1115,146 +647,14 @@ fn open_launcher(
     result
 }
 
-#[tauri::command]
-fn open_setup_location(
-    kind: String,
-    status: tauri::State<'_, Mutex<Status>>,
-    session: tauri::State<'_, SessionParts>,
-) -> Result<(), String> {
-    session
-        .coordinator
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .try_setup()
-        .map_err(lifecycle_err)?;
-    let result = (|| -> Result<(), String> {
-        parse_launcher_kind(&kind)?;
-        let guard = status.lock().unwrap_or_else(|e| e.into_inner());
-        let target = guard
-            .targets
-            .iter()
-            .find(|t| t.kind == kind)
-            .ok_or("That setup location is not available.")?;
-        if !target.has_setup_folder {
-            return Err("That setup location is not available.".to_string());
-        }
-        let dir = target
-            .conflict_dir
-            .as_ref()
-            .ok_or("That setup location is not available.")?;
-        open_path(dir)
-    })();
-    session
-        .coordinator
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .release();
-    result
-}
-
-/// Rebuilds the whole status after a Forge choice, so the UI re-renders from one shape.
-fn republish(status: &tauri::State<'_, Mutex<Status>>, forge_target: TargetStatus) -> Status {
-    let mut guard = status.lock().unwrap_or_else(|e| e.into_inner());
-    let lunar = guard
-        .targets
-        .iter()
-        .find(|t| t.kind == "lunar")
-        .cloned()
-        .unwrap_or_else(|| TargetStatus::new("lunar", "absent", "Lunar Client is not installed."));
-    let mut next = aggregate(guard.mod_version.clone(), vec![lunar, forge_target]);
-    next.rev = guard.rev + 1;
-    *guard = next.clone();
-    next
-}
-
-/// Installs into a Prism candidate the backend already detected.
-fn install_into(
-    id: &str,
-    status: tauri::State<'_, Mutex<Status>>,
-    forge: tauri::State<'_, Mutex<ForgeState>>,
-) -> Result<Status, String> {
-    let (jar, candidate) = {
-        let guard = forge.lock().unwrap_or_else(|e| e.into_inner());
-        let jar = guard
-            .jar
-            .clone()
-            .ok_or("This copy of Cobblify does not include Forge.")?;
-        let c =
-            guard.candidates.get(id).cloned().ok_or(
-                "That Prism instance is no longer available - reopen Cobblify and try again.",
-            )?;
-        (jar, c)
-    };
-
-    match &candidate.compat {
-        Compat::Incompatible(why) => return Err(why.clone()),
-        Compat::Unknown => {
-            return Err(
-                "That Prism instance could not be verified - fix or recreate it in Prism Launcher first."
-                    .to_string(),
-            )
-        }
-        Compat::Confirmed => {}
-    }
-
-    // Re-validate NOW: the instance may have changed between being listed and being clicked.
-    let fresh = forge::classify_picked(&candidate.game_dir)?;
-    if fresh.compat != Compat::Confirmed || fresh.marker != candidate.marker {
-        return Err(
-            "That Prism instance changed since it was listed - reopen Cobblify and try again."
-                .to_string(),
-        );
-    }
-
-    let home = home()?;
-    let mut target = adopt(&jar, &fresh, &home);
-    target.installed = forge::prism_installed();
-    target.set_up = target.state == "ready";
-
-    // The id is spent either way; a second click must re-detect rather than re-run.
-    forge
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .candidates
-        .remove(id);
-
-    Ok(republish(&status, target))
-}
-
-#[tauri::command]
-fn choose_forge_target(
-    id: String,
-    status: tauri::State<'_, Mutex<Status>>,
-    forge: tauri::State<'_, Mutex<ForgeState>>,
-    session: tauri::State<'_, SessionParts>,
-) -> Result<Status, String> {
-    session
-        .coordinator
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .try_setup()
-        .map_err(lifecycle_err)?;
-    let result = install_into(&id, status, forge);
-    session
-        .coordinator
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .release();
-    result
-}
-
 /// Launch-progress session state for cosmetic milestone polling.
 #[derive(Default)]
 struct ProgressState {
     baseline: Option<SystemTime>,
-    forge_session: bool,
     last_mtime: Option<SystemTime>,
     steady_polls: u32,
     /// Whether Cobblify loaded in this launch's game, or the launch ended without it.
     watch: launch_watch::Watch,
-    /// "Quit Lunar after launch" may still fire for this session (`arms_lunar_quit`); taken
-    /// once by `lunar_quit_due`, cleared by the session reset.
-    quit_lunar: bool,
 }
 
 /// Split mutexes so stalled lobby polling cannot block lifecycle admission.
@@ -1409,21 +809,6 @@ async fn set_update_channel(channel: String) -> Result<UpdatePreferenceSaveReply
         .map_err(|e| format!("{e:?}"))
 }
 
-/// "Quit Lunar after launch". Not lifecycle-gated, like the update settings: nothing at a
-/// launch reads it (it is read when Cobblify has loaded), so a save cannot make a launch stale
-/// or uncertain, and the settings sheet locks it during a launch or a game. Replies with what
-/// the file says after the save.
-#[tauri::command]
-async fn set_quit_lunar_after_launch(enabled: bool) -> Result<LaunchPreferencesView, String> {
-    let home = home()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        preferences::set_quit_lunar_after_launch(&home, enabled)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("{e:?}"))
-}
-
 async fn set_preference(
     key: lifecycle::PrefKey,
     enabled: bool,
@@ -1533,19 +918,12 @@ async fn acknowledge_lobby_snapshot(
     session: tauri::State<'_, SessionParts>,
 ) -> Result<(), String> {
     let lobby = Arc::clone(&session.lobby);
-    let progress = Arc::clone(&session.progress);
     tauri::async_runtime::spawn_blocking(move || {
         lobby
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .acknowledge(token, generation, &snapshot)
-            .map_err(|e| e.to_string())?;
-        // An acknowledged snapshot is a lobby.json from a proven game writer: Cobblify loaded
-        // (it can beat the progress poll's `loaded`, which then never comes).
-        if lunar_quit_due(&mut progress.lock().unwrap_or_else(|e| e.into_inner()), true) {
-            spawn_lunar_quit();
-        }
-        Ok(())
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1569,7 +947,6 @@ fn prefs_view_or_fallback(home: &Path) -> LaunchPreferencesView {
         Ok(view) => view,
         Err(e) => LaunchPreferencesView {
             use_external_overlay: true,
-            quit_lunar_after_launch: false,
             health: preferences::PreferenceHealth::Invalid,
             diagnostic: Some(format!("{e:?}")),
         },
@@ -1589,9 +966,8 @@ enum ResetMode {
 
 /// The reset transaction. Locks are taken one at a time; the exclusive
 /// `Resetting` lifecycle state is the mutual exclusion for the whole
-/// sequence, and Idle is published last. Lunar is never quit here: it
-/// stays open after a game, as it normally does, unless "Quit Lunar after
-/// launch" already quit it once Cobblify loaded (`lunar_quit_due`).
+/// sequence, and Idle is published last. Prism is never quit here: it
+/// stays open after a game, as it normally does.
 fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -> ResetReply {
     let prefs_view = || prefs_view_or_fallback(home);
     match parts
@@ -1608,13 +984,6 @@ fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -
         lifecycle::ResetBegin::Busy => return ResetReply::Busy,
         lifecycle::ResetBegin::Begun => {}
     }
-    let forge_session = {
-        parts
-            .progress
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .forge_session
-    };
     {
         let mut lobby = parts.lobby.lock().unwrap_or_else(|e| e.into_inner());
         if mode == ResetMode::Terminal && lobby.terminal_reason().is_none() {
@@ -1628,17 +997,15 @@ fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -
         }
         match mode {
             ResetMode::Terminal => lobby.clear_for_reset(),
-            ResetMode::Abort => lobby.clear_for_abort(forge_session, home),
+            ResetMode::Abort => lobby.clear_for_abort(),
         }
     }
     {
         let mut progress = parts.progress.lock().unwrap_or_else(|e| e.into_inner());
         progress.baseline = None;
-        progress.forge_session = false;
         progress.last_mtime = None;
         progress.steady_polls = 0;
         progress.watch = launch_watch::Watch::default();
-        progress.quit_lunar = false;
     }
     parts
         .coordinator
@@ -1650,17 +1017,9 @@ fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -
     }
 }
 
-/// Overlay-off exit. The game, Lunar, and Prism are separate processes and
-/// survive. It follows the same `loaded` that sends "Quit Lunar after
-/// launch", so a request in flight is waited for first (bounded): exiting
-/// never cuts it off.
+/// Overlay-off exit. The game and Prism are separate processes and survive.
 #[tauri::command]
 async fn quit_app(app_handle: tauri::AppHandle) {
-    let pending = LUNAR_QUIT.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        wait_for_lunar_quit(pending, LUNAR_QUIT_WAIT)
-    })
-    .await;
     app_handle.exit(0);
 }
 
@@ -1711,9 +1070,9 @@ fn prune_guards(
     (remaining, blocked)
 }
 
-/// A Forge log touched at or after the aborted launch's baseline and this
+/// A game log touched at or after the aborted launch's baseline and this
 /// recently means a game from that launch is actively booting.
-const FML_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_secs(15);
+const LOADER_LOG_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Post-abort admission decision, pure over one probe result so the whole
 /// matrix is testable. There is deliberately NO time-based cooldown layer:
@@ -1724,35 +1083,21 @@ const FML_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_secs(15
 enum AbortAdmission {
     /// Fail-closed: the route probe could not prove safety.
     Unproven,
-    /// Conversion: concrete live identities become launch guards.
-    /// The record survives when the same probe ALSO carried uncertainty
-    /// about an identity it could not attribute (review finding).
-    Guard {
-        identities: Vec<lobby::WriterProof>,
-        keep_record: bool,
-    },
     /// Admitted - and the record is deliberately KEPT (see CB-2).
     Admit,
 }
 
 fn abort_admission(probe: lobby::AdmissionProbe) -> AbortAdmission {
     match probe {
-        lobby::AdmissionProbe::Live {
-            identities,
-            uncertain,
-        } => AbortAdmission::Guard {
-            identities,
-            keep_record: uncertain,
-        },
         lobby::AdmissionProbe::Indeterminate => AbortAdmission::Unproven,
         lobby::AdmissionProbe::Clean => AbortAdmission::Admit,
     }
 }
 
-/// Forge activity probe: MTIME ONLY, no contents are read. A log touched at
+/// Activity probe: MTIME ONLY, no contents are read. A game log touched at
 /// or after the aborted launch's baseline and still recent means that
 /// launch's game is booting right now.
-fn fml_log_active(
+fn loader_log_active(
     mtime: Option<SystemTime>,
     baseline: SystemTime,
     now: SystemTime,
@@ -1764,14 +1109,14 @@ fn fml_log_active(
         return false;
     }
     match now.duration_since(mtime) {
-        Ok(age) => age < FML_ACTIVE_WINDOW,
+        Ok(age) => age < LOADER_LOG_ACTIVE_WINDOW,
         // A log stamped in the future is fresher than now, not stale.
         Err(_) => true,
     }
 }
 
-fn fml_log_mtime(home: &Path) -> Option<SystemTime> {
-    let path = forge::saved_game_dir(home)?.join("logs/fml-client-latest.log");
+fn loader_log_mtime(home: &Path) -> Option<SystemTime> {
+    let path = ornithe::saved_game_dir(home)?.join("logs/latest.log");
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
@@ -1795,50 +1140,16 @@ fn apply_abort_admission(
             "Cobblify cannot confirm the cancelled launch has finished - try again in a moment."
                 .to_string(),
         ),
-        AbortAdmission::Guard {
-            identities,
-            keep_record,
-        } => {
-            let mut lobby = parts.lobby.lock().unwrap_or_else(|e| e.into_inner());
-            lobby.add_session_guards(identities);
-            if keep_record {
-                // Coexisting uncertainty existed AT this probe, so THIS
-                // click must refuse too - the guards alone cannot carry
-                // that refusal (the guarded identity could die before the
-                // guard check and admit a launch over the unproven one).
-                return Some(
-                    "Cobblify cannot confirm the cancelled launch has finished - try again in a moment."
-                        .to_string(),
-                );
-            }
-            // Fully converted to concrete guards: the record has done its
-            // job.
-            lobby.clear_unproven_abort();
-            None
-        }
         AbortAdmission::Admit => None,
     }
 }
 
-/// Production route probe for a recorded abort: the Lunar structured scan or
-/// the Forge fml-activity probe, chosen by the ABORTED launch's route.
-fn route_probe(
-    parts: &SessionParts,
-    home: &Path,
-    record: &lobby::UnprovenAbort,
-) -> lobby::AdmissionProbe {
-    if record.forge {
-        if fml_log_active(fml_log_mtime(home), record.baseline, SystemTime::now()) {
-            lobby::AdmissionProbe::Indeterminate
-        } else {
-            lobby::AdmissionProbe::Clean
-        }
+/// Production route probe for a recorded abort: the game log's activity (mtime only).
+fn route_probe(home: &Path, record: &lobby::UnprovenAbort) -> lobby::AdmissionProbe {
+    if loader_log_active(loader_log_mtime(home), record.baseline, SystemTime::now()) {
+        lobby::AdmissionProbe::Indeterminate
     } else {
-        parts
-            .lobby
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .probe_post_baseline_games(home, record.baseline)
+        lobby::AdmissionProbe::Clean
     }
 }
 
@@ -1876,8 +1187,7 @@ async fn launch_target(
     };
 
     // D2b: while an unproven abort is on record EVERY preflight re-probes
-    // the aborted launch's route. A conversion pushes concrete guards, which
-    // the existing guard mechanism below turns into `preexisting_game`.
+    // the aborted launch's route.
     {
         let parts = SessionParts {
             coordinator: Arc::clone(&session.coordinator),
@@ -1886,7 +1196,7 @@ async fn launch_target(
         };
         let probe_home = home.clone();
         if let Some(message) =
-            apply_abort_admission(&parts, |record| route_probe(&parts, &probe_home, record))
+            apply_abort_admission(&parts, |record| route_probe(&probe_home, record))
         {
             coordinator
                 .lock()
@@ -1934,19 +1244,14 @@ async fn launch_target(
             if let Some(baseline) = attempt.baseline {
                 let mut progress = session.progress.lock().unwrap_or_else(|e| e.into_inner());
                 progress.baseline = Some(baseline);
-                progress.forge_session = matches!(kind, LaunchKind::Forge);
                 progress.last_mtime = None;
                 progress.steady_polls = 0;
-                progress.watch = match kind {
-                    LaunchKind::Lunar => launch_watch::Watch::lunar(&watch_home),
-                    LaunchKind::Forge => launch_watch::Watch::prism(&watch_home),
-                };
-                progress.quit_lunar = arms_lunar_quit(kind, &attempt.reply);
+                progress.watch = launch_watch::Watch::prism(&watch_home);
                 session
                     .lobby
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .reset_for_launch(generation, baseline, matches!(kind, LaunchKind::Lunar));
+                    .reset_for_launch(generation, baseline);
             }
             coordinator
                 .lock()
@@ -1976,7 +1281,7 @@ async fn launch_target(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-async fn launch_lunar(
+async fn launch_prism(
     expected_use_external_overlay: bool,
     session: tauri::State<'_, SessionParts>,
     updater_service: tauri::State<'_, updater::UpdaterService>,
@@ -1987,60 +1292,31 @@ async fn launch_lunar(
             "Install the required Cobblify update before starting another game.".into(),
         ));
     }
-    launch_target(LaunchKind::Lunar, expected_use_external_overlay, session).await
+    launch_target(LaunchKind::Prism, expected_use_external_overlay, session).await
 }
 
-#[tauri::command(rename_all = "camelCase")]
-async fn launch_forge(
-    expected_use_external_overlay: bool,
-    session: tauri::State<'_, SessionParts>,
-    updater_service: tauri::State<'_, updater::UpdaterService>,
-) -> Result<LaunchReply, String> {
-    if updater_service.blocks_launch() {
-        return Ok(launch_rejection_msg(
-            "critical_update_required",
-            "Install the required Cobblify update before starting another game.".into(),
-        ));
-    }
-    launch_target(LaunchKind::Forge, expected_use_external_overlay, session).await
-}
-
-/// "Set Lunar to 1.8.9" is showing: whether Lunar is now on 1.8.9 with no game running, so the
-/// launch can go on by itself (`launch::lunar_version_ready`). Read-only; false when unknown.
-#[tauri::command]
-async fn lunar_version_ready() -> launch::VersionWait {
-    let Ok(home) = home() else {
-        return launch::VersionWait::Unknown;
-    };
-    tauri::async_runtime::spawn_blocking(move || launch::lunar_version_ready(&home))
-        .await
-        .unwrap_or(launch::VersionWait::Unknown)
-}
-
-/// Stepped progress for the launch key, and the launch's outcome. Stats the loader log
-/// (Weave's for Lunar, the game's FML log for Prism), ignores it unless its mtime is at or
-/// after this session's baseline (defeating the stale hard-linked latest.log), reads it, and
-/// maps the highest milestone line to a bar stage. Any missing/unreadable log or unset
-/// baseline reports the "fired" baseline - never an error. Only milestone and verdict
-/// substrings are inspected; full log contents are never returned or logged.
+/// Stepped progress for the launch key, and the launch's outcome. Stats the game's log (Fabric's
+/// `logs/latest.log` in the Ornithe instance), ignores it unless its mtime is at or after this
+/// session's baseline (defeating the stale hard-linked latest.log), reads it, and maps the
+/// highest milestone line to a bar stage. Any missing/unreadable log or unset baseline reports
+/// the `prism_fired` baseline - never an error. Only milestone and verdict substrings are inspected;
+/// full log contents are never returned or logged.
 ///
-/// The outcome (`wrong_version` / `not_loaded`, see `progress::LoadWatch`) and `loaded` (a
-/// fresh lobby.json from this launch's game JVM) ride on the same reply. The stages are the
-/// bar only: `settled` is a quiet log, not proof, and the overlay-off quit waits for `loaded`.
+/// The outcome (`not_loaded` / `not_started`, see `progress::LoadWatch`) and `loaded` (a fresh
+/// lobby.json from this launch's game JVM) ride on the same reply. The stages are the bar
+/// only: `settled` is a quiet log, not proof, and the overlay-off quit waits for `loaded`.
 fn compute_launch_progress(progress: &mut ProgressState) -> progress::Progress {
     let Ok(home) = home() else {
-        return fired_progress(progress.forge_session, false);
+        return fired_progress(false);
     };
     compute_launch_progress_in(progress, &home, &mut launch_watch::SystemEnv)
 }
 
-fn fired_progress(forge_session: bool, downloading: bool) -> progress::Progress {
-    if forge_session && downloading {
-        progress::progress_forge_downloading()
-    } else if forge_session {
-        progress::progress_for_forge(progress::Milestone::Fired, false)
+fn fired_progress(downloading: bool) -> progress::Progress {
+    if downloading {
+        progress::progress_prism_downloading()
     } else {
-        progress::progress_for(progress::Milestone::Fired, false)
+        progress::progress_for_prism(progress::Milestone::Fired, false)
     }
 }
 
@@ -2049,20 +1325,15 @@ fn compute_launch_progress_in(
     home: &Path,
     env: &mut dyn launch_watch::Env,
 ) -> progress::Progress {
-    let forge_session = progress.forge_session;
     let Some(baseline) = progress.baseline else {
-        return fired_progress(forge_session, false);
+        return fired_progress(false);
     };
     let now = env.now();
     // The game JVM first, then the log: lines the game wrote before an exit are on disk
     // when they are read below.
     let jvm = progress.watch.observe_game(env, baseline, now);
-    let path = if forge_session {
-        // The game folder by Prism's rule, which is where the game writes its logs.
-        forge::saved_game_dir(home).map(|game_dir| game_dir.join("logs/fml-client-latest.log"))
-    } else {
-        Some(home.join(".weave/logs/latest.log"))
-    };
+    // The Ornithe instance's game folder, where Fabric writes `logs/latest.log`.
+    let path = ornithe::saved_game_dir(home).map(|game_dir| game_dir.join("logs/latest.log"));
     // Re-stat by path every poll: recreation/truncation mid-session is fine.
     let mtime = path
         .as_ref()
@@ -2072,64 +1343,41 @@ fn compute_launch_progress_in(
         (Some(p), Some(_)) => Some(std::fs::read_to_string(p).unwrap_or_default()),
         _ => None,
     };
-    // Lunar: the version guard's line, when this launch wrote it (fresh, like the log above).
-    let other_version = !forge_session && {
-        let guard_log = home.join(".weave").join(guard::LOG);
-        std::fs::metadata(&guard_log)
-            .and_then(|m| m.modified())
-            .is_ok_and(|m| m >= baseline)
-            && std::fs::read_to_string(&guard_log).is_ok_and(|text| guard::says_other_version(&text))
-    };
     let loaded = progress.watch.loaded(env, home, baseline, now);
-    // Lunar/Prism before any game: wait while it runs; it closing first ends the launch.
+    // Prism before any game: wait while it runs; it closing first ends the launch.
     let client = progress.watch.observe_client(env, log.is_some(), baseline, now);
     let outcome = progress.watch.verdict(
-        forge_session,
         log.as_deref()
             .zip(fresh_mtime)
             .map(|(text, modified)| progress::LoaderLog { text, modified }),
-        other_version,
         jvm,
         loaded,
         now,
     );
     // The made instance's game has started loading: its first launch is under way, and
     // "Downloading Minecraft" is over for good.
-    if forge_session && log.is_some() && progress.watch.first_launch_pending {
+    if log.is_some() && progress.watch.first_launch_pending {
         progress.watch.first_launch_pending = false;
-        let _ = forge::clear_first_launch_pending(home);
+        let _ = ornithe::clear_first_launch_pending(home);
     }
     let mut bar = match log {
         None => {
             progress.last_mtime = None;
             progress.steady_polls = 0;
-            fired_progress(forge_session, progress.watch.first_launch_pending)
+            fired_progress(progress.watch.first_launch_pending)
         }
         Some(log) => {
-            let milestone = if forge_session {
-                progress::milestone_from_forge_log(&log)
-            } else {
-                progress::milestone_from_log(&log)
-            };
-            // "Settled" = mixins began AND the log mtime held steady two polls running,
-            // i.e. Cobblify's log activity stopped. Honest, not a timer.
+            let milestone = progress::milestone_from_fabric_log(&log);
+            // "Settled" = Cobblify's ready line AND the log mtime held steady two polls
+            // running, i.e. the log went quiet. Honest, not a timer.
             let steady = match (progress.last_mtime, mtime) {
                 (Some(prev), Some(now)) if prev == now => progress.steady_polls + 1,
                 _ => 0,
             };
             progress.steady_polls = steady;
             progress.last_mtime = mtime;
-            let settled = milestone == progress::Milestone::Mixing
-                && if forge_session {
-                    progress::forge_loaded(&log)
-                } else {
-                    steady >= 2
-                };
-            if forge_session {
-                progress::progress_for_forge(milestone, settled)
-            } else {
-                progress::progress_for(milestone, settled)
-            }
+            let settled = milestone == progress::Milestone::Mixing && steady >= 2;
+            progress::progress_for_prism(milestone, settled)
         }
     };
     bar.outcome = match outcome {
@@ -2148,238 +1396,18 @@ async fn launch_progress(
     let progress = Arc::clone(&session.progress);
     match tauri::async_runtime::spawn_blocking(move || {
         let mut st = progress.lock().unwrap_or_else(|e| e.into_inner());
-        let bar = compute_launch_progress(&mut st);
-        if lunar_quit_due(&mut st, bar.loaded) {
-            spawn_lunar_quit();
-        }
-        bar
+        compute_launch_progress(&mut st)
     })
     .await
     {
         Ok(progress) => Ok(progress),
-        Err(_) => Ok(progress::progress_for(progress::Milestone::Fired, false)),
-    }
-}
-
-// ── Quit Lunar after launch ─────────────────────────────────────────────────
-//
-// Opt-in (the setting is off by default). The trigger is the backend's own proof that Cobblify
-// loaded, wherever the frontend first learns it: the progress poll's `loaded` and an
-// acknowledged lobby snapshot. Both are answered only after the request is under way, so the
-// overlay-off quit that follows them (`quit_app`) can wait for it.
-
-/// Whether this launch may quit Lunar's launcher once Cobblify loads in its game (the setting
-/// itself is read when it fires). Only a Lunar launch whose play request Lunar confirmed: never
-/// Prism, and never `launch_unconfirmed` or `launcher_opened`, where Lunar has to stay so the
-/// player can press Play. A game started from Lunar itself is no launch of Cobblify's.
-fn arms_lunar_quit(kind: LaunchKind, reply: &LaunchReply) -> bool {
-    kind == LaunchKind::Lunar
-        && matches!(
-            reply,
-            LaunchReply::Launched { outcome, .. }
-                if matches!(outcome.action, launch::LaunchAction::GameLaunchRequested)
-        )
-}
-
-/// Whether the armed quit is due: Cobblify is known to have loaded in this session's game, the
-/// launch did not end with an outcome and the game was not seen exiting (a poll after a quick
-/// crash can still report loaded). True at most once per session.
-fn lunar_quit_due(progress: &mut ProgressState, loaded: bool) -> bool {
-    loaded
-        && !progress.watch.ended()
-        && !progress.watch.game_exited()
-        && std::mem::take(&mut progress.quit_lunar)
-}
-
-/// The quit request in flight. Its sender drops when the request is over.
-static LUNAR_QUIT: Mutex<Option<std::sync::mpsc::Receiver<()>>> = Mutex::new(None);
-/// The longest `quit_app` waits for that request before Cobblify exits anyway.
-const LUNAR_QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// Reads the setting and asks Lunar's launcher to quit, off-thread. Best effort and silent: a
-/// failure is logged, nothing is shown, nothing is killed, and the session goes on either way.
-fn spawn_lunar_quit() {
-    let (done, pending) = std::sync::mpsc::channel::<()>();
-    *LUNAR_QUIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(pending);
-    std::thread::spawn(move || {
-        let _done = done;
-        let Ok(home) = home() else {
-            return;
-        };
-        if !preferences::quit_lunar_after_launch(&home) {
-            return;
-        }
-        if let Err(e) = request_lunar_quit() {
-            eprintln!("Quit Lunar after launch: {e}");
-        }
-    });
-}
-
-/// Lunar's own polite quit, the request setup's "Closing Lunar" sends. macOS: a quit to the
-/// exe-verified launcher pid (`lunar_quit.rs`). Windows: Lunar's close-launcher link, only
-/// while Lunar runs (the link would otherwise start it). The game JVM is never the target.
-fn request_lunar_quit() -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        lunar_quit::request_lunar_quit()
-    }
-    #[cfg(windows)]
-    {
-        if !crate::proc::lunar_running_checked()? {
-            return Ok(());
-        }
-        tauri_plugin_opener::open_url(crate::launch::CLOSE_LAUNCHER, None::<&str>)
-            .map_err(|_| "Cobblify couldn't ask Lunar to quit.".to_string())
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        Ok(())
-    }
-}
-
-/// Waits until the request's sender drops (it is over), at most `limit`.
-fn wait_for_lunar_quit(pending: Option<std::sync::mpsc::Receiver<()>>, limit: std::time::Duration) {
-    if let Some(pending) = pending {
-        let _ = pending.recv_timeout(limit);
+        Err(_) => Ok(fired_progress(false)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // R3: `--uninstall-lunar-integration`. The exit code IS the contract -
-    // the NSIS pre-uninstall hook aborts the whole uninstall on anything
-    // non-zero - and every refusal has to happen before the first write.
-
-    /// A home that looks exactly like a completed Lunar setup.
-    fn installed_lunar_home() -> tempfile::TempDir {
-        let home = tempfile::tempdir().unwrap();
-        let settings = home.path().join(".lunarclient/settings");
-        std::fs::create_dir_all(&settings).unwrap();
-        let agent = home.path().join(".weave/Weave-Loader-Agent-1.3.3.jar");
-        let args = format!("-Xmx4G -javaagent:{}", agent.display());
-        let config = serde_json::json!({"settings": {"jvm-args": args, "jvmArgs": args}});
-        std::fs::write(
-            settings.join("launcher.json"),
-            serde_json::to_string_pretty(&config).unwrap(),
-        )
-        .unwrap();
-        std::fs::create_dir_all(home.path().join(".weave/mods")).unwrap();
-        std::fs::write(&agent, b"agent").unwrap();
-        std::fs::write(
-            home.path().join(".weave/mods/Cobblify-Lunar-0.8.1.jar"),
-            b"mod",
-        )
-        .unwrap();
-        home
-    }
-
-    fn launcher_json_text(home: &Path) -> String {
-        std::fs::read_to_string(home.join(".lunarclient/settings/launcher.json")).unwrap()
-    }
-
-    /// Nothing at all was written: the agent is still registered and both
-    /// jars are still on disk.
-    fn assert_integration_intact(home: &Path) {
-        assert!(launcher_json_text(home).contains("-javaagent:"));
-        assert!(home.join(".weave/Weave-Loader-Agent-1.3.3.jar").exists());
-        assert!(home.join(".weave/mods/Cobblify-Lunar-0.8.1.jar").exists());
-    }
-
-    /// Lunar rewrites `launcher.json` when it exits, so stripping the agent
-    /// under a running Lunar would be reverted - resurrecting a javaagent
-    /// whose jar this uninstall is about to delete, which is a Lunar that
-    /// will not start.
-    #[test]
-    fn uninstall_integration_refuses_while_lunar_runs() {
-        let home = installed_lunar_home();
-        let code = uninstall_lunar_integration_with(|| Ok(true), || false, home.path());
-        assert_eq!(code, 3);
-        assert_integration_intact(home.path());
-    }
-
-    #[test]
-    fn uninstall_integration_refuses_when_undeterminable() {
-        let home = installed_lunar_home();
-        let code = uninstall_lunar_integration_with(
-            || Err("Cannot tell whether Lunar is running.".to_string()),
-            || false,
-            home.path(),
-        );
-        assert_eq!(code, 3);
-        assert_integration_intact(home.path());
-    }
-
-    /// The NSIS template's own running-app check happens AFTER the
-    /// pre-uninstall hook, so a launcher still running could re-register the
-    /// agent between our write and the uninstaller removing the files.
-    #[test]
-    fn uninstall_integration_refuses_with_another_launcher() {
-        let home = installed_lunar_home();
-        let code = uninstall_lunar_integration_with(|| Ok(false), || true, home.path());
-        assert_eq!(code, 4);
-        assert_integration_intact(home.path());
-    }
-
-    #[test]
-    fn uninstall_integration_strips_the_agent_and_removes_our_jars() {
-        let home = installed_lunar_home();
-        std::fs::write(home.path().join(".weave/mods/Other.jar"), b"theirs").unwrap();
-
-        let code = uninstall_lunar_integration_with(|| Ok(false), || false, home.path());
-        assert_eq!(code, 0);
-
-        let config = launcher_json_text(home.path());
-        assert!(!config.contains("-javaagent:"), "{config}");
-        assert!(config.contains("-Xmx4G"), "the user's own flags survive");
-        assert!(!home.path().join(".weave/Weave-Loader-Agent-1.3.3.jar").exists());
-        assert!(!home.path().join(".weave/mods/Cobblify-Lunar-0.8.1.jar").exists());
-        assert!(
-            home.path().join(".weave/mods/Other.jar").exists(),
-            "another Weave mod is never removed"
-        );
-    }
-
-    // ── PLAN B: startup / refresh never set a client up ─────────────────────
-
-    fn verified_bundle() -> (tempfile::TempDir, resources::Resources) {
-        let bundle = tempfile::tempdir().unwrap();
-        resources::tests::write_bundle(bundle.path(), b"mod", b"agent", b"forge");
-        let res = resources::verify(bundle.path()).unwrap();
-        (bundle, res)
-    }
-
-    /// A home whose launcher.json holds `args` as Lunar's jvmArgs.
-    fn lunar_home_with_args(args: &str) -> tempfile::TempDir {
-        let home = tempfile::tempdir().unwrap();
-        let settings = home.path().join(".lunarclient/settings");
-        std::fs::create_dir_all(&settings).unwrap();
-        std::fs::write(
-            settings.join("launcher.json"),
-            serde_json::json!({"settings": {"jvmArgs": args}}).to_string(),
-        )
-        .unwrap();
-        home
-    }
-
-    /// Set up by an older Cobblify: its agent registered, its jar in mods, nothing current.
-    fn stale_set_up_home() -> tempfile::TempDir {
-        let home = tempfile::tempdir().unwrap();
-        let old_agent = home.path().join(".weave/Weave-Loader-Agent-1.3.2.jar");
-        let settings = home.path().join(".lunarclient/settings");
-        std::fs::create_dir_all(&settings).unwrap();
-        std::fs::write(
-            settings.join("launcher.json"),
-            serde_json::json!({"settings": {"jvmArgs": format!("-Xmx4G -javaagent:{}", old_agent.display())}})
-                .to_string(),
-        )
-        .unwrap();
-        std::fs::create_dir_all(home.path().join(".weave/mods")).unwrap();
-        std::fs::write(&old_agent, b"old agent").unwrap();
-        std::fs::write(home.path().join(".weave/mods/Cobblify-Lunar-0.8.0.jar"), b"old mod").unwrap();
-        home
-    }
 
     fn tree(home: &Path) -> Vec<(String, Vec<u8>)> {
         fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, Vec<u8>)>) {
@@ -2404,222 +1432,30 @@ mod tests {
         setup::GameScan { running: false, complete: true }
     }
 
-    fn status_with(
-        res: &resources::Resources,
-        home: &Path,
-        mode: Refresh,
-        app: bool,
-        running: Result<bool, String>,
-        game: setup::GameScan,
-    ) -> TargetStatus {
-        let running_fn = move || running.clone();
-        let game_fn = move || game;
-        lunar_target(
-            res,
-            home,
-            mode,
-            &LunarProbe {
-                app: app.then(|| PathBuf::from("/Applications/Lunar Client.app")),
-                running: &running_fn,
-                game: &game_fn,
-            },
-        )
-    }
-
-    /// A Lunar that was never set up is reported, never written to: no `~/.weave`, the
-    /// same `launcher.json` bytes, no backup - with everything else in its favour.
-    #[test]
-    fn startup_is_read_only_for_a_lunar_that_is_not_set_up() {
-        let (_bundle, res) = verified_bundle();
-        let home = lunar_home_with_args("-Xmx4G");
-        let before = tree(home.path());
-
-        let t = status_with(&res, home.path(), Refresh::Write, true, Ok(false), clear());
-        assert_eq!((t.state, t.issue), ("absent", Some(issue::NOT_SET_UP)));
-        assert!(t.installed && !t.set_up);
-        assert_eq!(t.opened_once, Some(true));
-        assert!(!home.path().join(".weave").exists(), "no ~/.weave created");
-        assert_eq!(tree(home.path()), before, "launcher.json untouched, no backup");
-
-        // Not installed at all.
-        let t = status_with(&res, home.path(), Refresh::Write, false, Ok(false), clear());
-        assert_eq!((t.state, t.issue), ("absent", Some(issue::MISSING_LAUNCHER)));
-        assert!(!t.installed);
-
-        // Installed but never opened: installed, not opened, not set up.
-        let fresh = tempfile::tempdir().unwrap();
-        let t = status_with(&res, fresh.path(), Refresh::Write, true, Ok(false), clear());
-        assert_eq!((t.state, t.issue), ("absent", Some(issue::NOT_SET_UP)));
-        assert!(t.installed);
-        assert_eq!(t.opened_once, Some(false));
-        assert!(tree(fresh.path()).is_empty(), "nothing created in a fresh home");
-        let wire = serde_json::to_value(&t).unwrap();
-        assert_eq!(wire["installed"], true);
-        assert_eq!(wire["set_up"], false);
-        assert_eq!(wire["opened_once"], false);
-    }
-
-    /// Code review round 1, I3. Weave's agent registered from this home's ~/.weave by ANOTHER
-    /// Weave mod, with no Cobblify jar in ~/.weave/mods, is not Cobblify set up: with Lunar
-    /// closed and a complete empty game scan, startup still reports it not set up and writes
-    /// nothing (no Cobblify jar, no new agent, the same launcher.json, no backup).
-    #[test]
-    fn another_weave_mods_registration_is_not_set_up_and_startup_writes_nothing() {
-        let (_bundle, res) = verified_bundle();
-        let home = tempfile::tempdir().unwrap();
-        let agent = home.path().join(".weave/Weave-Loader-Agent-1.3.3.jar");
-        let settings = home.path().join(".lunarclient/settings");
-        std::fs::create_dir_all(&settings).unwrap();
-        std::fs::write(
-            settings.join("launcher.json"),
-            serde_json::json!({"settings": {"jvmArgs": format!("-Xmx4G -javaagent:{}", agent.display())}})
-                .to_string(),
-        )
-        .unwrap();
-        std::fs::create_dir_all(home.path().join(".weave/mods")).unwrap();
-        std::fs::write(&agent, b"their weave agent").unwrap();
-        std::fs::write(home.path().join(".weave/mods/OtherMod-1.0.jar"), b"theirs").unwrap();
-        let before = tree(home.path());
-
-        let t = status_with(&res, home.path(), Refresh::Write, true, Ok(false), clear());
-        assert_eq!((t.state, t.issue), ("absent", Some(issue::NOT_SET_UP)), "{}", t.message);
-        assert!(t.installed && !t.set_up);
-        assert_eq!(tree(home.path()), before, "startup wrote nothing");
-    }
-
-    /// A set-up Lunar keeps 0.17's silent refresh: an update's jars go in, the old release
-    /// goes, and the plain Weave registration becomes the version guard starting that Weave -
-    /// when Lunar and its game are both closed.
-    #[test]
-    fn startup_silently_refreshes_a_set_up_lunar_onto_the_guard() {
-        let (_bundle, res) = verified_bundle();
-        let home = stale_set_up_home();
-        let json = lunar_detect::launcher_json(home.path());
-        let agent = home.path().join(".weave/Weave-Loader-Agent-1.3.3.jar");
-        assert!(lunar_config::is_set_up(home.path()), "a plain Weave registration is set up");
-        let t = status_with(&res, home.path(), Refresh::Write, true, Ok(false), clear());
-        assert_eq!(t.state, "ready", "{:?} {}", t.issue, t.message);
-        assert!(t.set_up && t.installed);
-        let guard = home.path().join(".weave").join(guard::FILE_NAME);
-        assert!(lunar_config::guard_registration_is(&json, &guard, "Weave-Loader-Agent-1.3.3.jar"));
-        assert!(!lunar_config::registration_is(&json, &agent), "plain Weave is no longer registered");
-        assert!(guard::is_current(&home.path().join(".weave")));
-        assert!(lunar_config::is_set_up(home.path()));
-        assert_eq!(std::fs::read(&agent).unwrap(), b"agent");
-        assert_eq!(
-            std::fs::read(home.path().join(".weave/mods/Cobblify-Lunar-0.8.1.jar")).unwrap(),
-            b"mod"
-        );
-        assert!(!home.path().join(".weave/mods/Cobblify-Lunar-0.8.0.jar").exists());
-    }
-
-    /// A launcher from before the guard left plain Weave with current jars: still ready while
-    /// Lunar is open (it works on 1.8.9), nothing written; the next closed refresh migrates it.
-    #[test]
-    fn a_current_plain_weave_registration_is_ready_while_lunar_runs() {
-        let (_bundle, res) = verified_bundle();
-        let home = tempfile::tempdir().unwrap();
-        let agent = home.path().join(".weave/Weave-Loader-Agent-1.3.3.jar");
-        let settings = home.path().join(".lunarclient/settings");
-        std::fs::create_dir_all(&settings).unwrap();
-        std::fs::write(
-            settings.join("launcher.json"),
-            serde_json::json!({"settings": {"jvmArgs": format!("-javaagent:{}", agent.display())}}).to_string(),
-        )
-        .unwrap();
-        std::fs::create_dir_all(home.path().join(".weave/mods")).unwrap();
-        std::fs::write(&agent, b"agent").unwrap();
-        std::fs::write(home.path().join(".weave/mods/Cobblify-Lunar-0.8.1.jar"), b"mod").unwrap();
-        let before = tree(home.path());
-        let t = status_with(&res, home.path(), Refresh::Write, true, Ok(true), clear());
-        assert_eq!(t.state, "ready", "{:?} {}", t.issue, t.message);
-        assert_eq!(tree(home.path()), before, "nothing written while Lunar runs");
-        let t = status_with(&res, home.path(), Refresh::Write, true, Ok(false), clear());
-        assert_eq!(t.state, "ready");
-        assert!(lunar_config::guard_registration_is(
-            &lunar_detect::launcher_json(home.path()),
-            &home.path().join(".weave").join(guard::FILE_NAME),
-            "Weave-Loader-Agent-1.3.3.jar"
-        ), "migrated once Lunar is closed");
-    }
-
-    /// Set up and current: Lunar being open no longer blocks - and nothing is written.
-    #[test]
-    fn a_current_registration_is_ready_while_lunar_runs() {
-        let (_bundle, res) = verified_bundle();
-        let home = stale_set_up_home();
-        assert_eq!(
-            status_with(&res, home.path(), Refresh::Write, true, Ok(false), clear()).state,
-            "ready"
-        );
-        let before = tree(home.path());
-        let t = status_with(&res, home.path(), Refresh::Write, true, Ok(true), clear());
-        assert_eq!(t.state, "ready");
-        let game = setup::GameScan { running: true, complete: true };
-        assert_eq!(status_with(&res, home.path(), Refresh::Write, true, Ok(false), game).state, "ready");
-        assert_eq!(tree(home.path()), before, "nothing written while Lunar or a game runs");
-    }
-
-    /// Set up but NOT current: with Lunar open, a game open, or no proof either way,
-    /// nothing is written and the reason is reported (L7: before any jar).
-    #[test]
-    fn a_stale_set_up_lunar_is_never_written_while_anything_runs() {
-        let (_bundle, res) = verified_bundle();
-        let cases: [(Result<bool, String>, setup::GameScan, &str, &str); 4] = [
-            (Ok(true), clear(), "blocked", issue::RUNNING_LUNAR),
-            (
-                Ok(false),
-                setup::GameScan { running: true, complete: true },
-                "blocked",
-                issue::GAME_OPEN,
-            ),
-            (
-                Ok(false),
-                setup::GameScan { running: false, complete: false },
-                "blocked",
-                issue::GAME_UNKNOWN,
-            ),
-            (
-                Err("Cannot tell whether Lunar is running.".to_string()),
-                clear(),
-                "error",
-                issue::SETUP_ERROR,
-            ),
-        ];
-        for (running, game, state, code) in cases {
-            let home = stale_set_up_home();
-            let before = tree(home.path());
-            let t = status_with(&res, home.path(), Refresh::Write, true, running, game);
-            assert_eq!((t.state, t.issue), (state, Some(code)));
-            assert!(t.set_up);
-            assert_eq!(tree(home.path()), before, "{code}: nothing written");
-        }
-    }
-
     /// Round 1 I1: a refresh while a setup run is STOPPED is admitted read-only and
-    /// writes nothing - even into a set-up client whose files are stale.
+    /// writes nothing - even into a set-up Prism instance whose Cobblify jar is stale (a
+    /// writing refresh would replace it).
     #[test]
-    fn a_refresh_during_a_setup_stop_writes_nothing() {
+    fn a_refresh_during_a_prism_setup_stop_writes_nothing() {
         let rig = setup::tests::rig();
-        // The rig's Lunar is set up by an older Cobblify (its agent registered, its jar in
-        // mods), and not signed in.
-        let old_agent = rig.home.path().join(".weave/Weave-Loader-Agent-1.3.2.jar");
-        std::fs::create_dir_all(rig.home.path().join(".weave/mods")).unwrap();
-        std::fs::write(&old_agent, b"old agent").unwrap();
-        std::fs::write(rig.home.path().join(".weave/mods/Cobblify-Lunar-0.8.0.jar"), b"old mod")
-            .unwrap();
-        std::fs::write(
-            rig.launcher_json(),
-            serde_json::json!({"settings": {"jvmArgs": format!("-javaagent:{}", old_agent.display())}})
-                .to_string(),
-        )
-        .unwrap();
-        std::fs::remove_file(rig.home.path().join(".lunarclient/settings/game/accounts.json"))
-            .unwrap();
+        // Prism set up by an older Cobblify (its jar placed and recorded), not signed in.
+        let root = ornithe::make_instance(&rig.prism().join("instances")).unwrap();
+        let java = rig.prism().join("java/java-runtime-epsilon").join(prism_java::JAVA_BIN);
+        std::fs::create_dir_all(java.parent().unwrap()).unwrap();
+        std::fs::write(&java, b"").unwrap();
+        let old = ornithe::tests::fake_jar(rig.bundle.path().parent().unwrap(), "Cobblify-1.8.9-ornithe-0.8.0.jar", b"old");
+        ornithe::place(&root, &ornithe::game_dir(&root), &[], &old).unwrap();
+        let target = ornithe::Target {
+            instance: root.display().to_string(),
+            pins: ornithe::pins_id(&[], ornithe::Os::Mac),
+            first_launch_pending: false,
+        };
+        ornithe::save_target(rig.home.path(), &target).unwrap();
 
         let coordinator = Arc::clone(&rig.coordinator);
         let home = rig.home.path().to_path_buf();
         let bundle = rig.bundle.path().to_path_buf();
+        let data = rig.prism();
         let seen = Arc::new(Mutex::new(None));
         let log = Arc::clone(&seen);
         let world = setup::tests::Fake::new().on_sleep(move |st| {
@@ -2627,15 +1463,17 @@ mod tests {
                 let before = tree(&home);
                 let mode = refresh_admission(&coordinator);
                 let res = resources::verify(&bundle).unwrap();
-                let t = status_with(&res, &home, Refresh::ReadOnly, true, Ok(false), clear());
+                let game = |_: &Path| clear();
+                let probe = PrismProbe { installed: true, os: ornithe::Os::Mac, pins: &[], game: &game };
+                let t = prism_status(&res.ornithe, &home, Refresh::ReadOnly, &probe);
                 *log.lock().unwrap() = Some((mode, t.state, t.issue, before == tree(&home)));
-                lunar_detect::tests::write_accounts(&home, lunar_detect::tests::SIGNED_IN);
+                prism::tests::write_accounts(&data, prism::tests::SIGNED_IN);
             }
         });
-        assert_eq!(rig.run(&world, setup::Kind::Lunar), setup::Outcome::Done);
+        assert_eq!(rig.run(&world, setup::Kind::Prism), setup::Outcome::Done);
         assert_eq!(
             seen.lock().unwrap().clone(),
-            Some((Ok(Refresh::ReadOnly), "blocked", Some(issue::NOT_CURRENT), true)),
+            Some((Ok(Refresh::ReadOnly), "ready", None, true)),
             "admitted read-only, reported, nothing written"
         );
         // Outside a setup, the refresh claims (and may write) as before.
@@ -2655,7 +1493,7 @@ mod tests {
             .coordinator
             .lock()
             .unwrap()
-            .try_begin_setup(setup::Kind::Lunar)
+            .try_begin_setup(setup::Kind::Prism)
             .unwrap();
         let refused = parts.coordinator.lock().unwrap().try_launch().unwrap_err();
         assert!(matches!(
@@ -2665,95 +1503,51 @@ mod tests {
         assert!(parts.coordinator.lock().unwrap().holds_setup(gen), "the setup keeps it");
     }
 
-    /// Regression lock: `forceRecommendedVersion` shipped once (Aug 5) and could silently
-    /// move a friend off 1.8.9; and 0.18 never joins a server, so the only Lunar route is the
-    /// bare play link with no parameters at all.
-    #[test]
-    fn play_deep_link_is_bare_and_bans_force_recommended() {
-        assert_eq!(launch::PLAY_BARE, "lunarclient://play");
-        assert!(!launch::PLAY_BARE.contains("forceRecommendedVersion"));
+    fn t(state: &'static str) -> TargetStatus {
+        TargetStatus::new("prism", state, format!("prism-{state}"))
     }
 
-    fn t(kind: &'static str, state: &'static str) -> TargetStatus {
-        TargetStatus::new(kind, state, format!("{kind}-{state}"))
+    fn agg(target: TargetStatus) -> Status {
+        aggregate(Some("0.9.0".into()), target)
     }
 
-    fn choosable() -> TargetStatus {
-        let mut t = TargetStatus::new("forge", "absent", "Choose a Prism instance.");
-        t.action = "choose";
-        t.candidates.push(CandidateView {
-            id: "d0".to_string(),
-            name: "Hypixel".to_string(),
-        });
-        t
-    }
-
-    fn agg(lunar: TargetStatus, forge: TargetStatus) -> Status {
-        aggregate(Some("0.9.0".into()), vec![lunar, forge])
-    }
-
-    fn lunar_view(set_up: bool) -> TargetStatus {
+    fn prism_view(set_up: bool) -> TargetStatus {
         let mut t = TargetStatus::new(
-            "lunar",
+            "prism",
             if set_up { "ready" } else { "absent" },
-            "Lunar Client",
+            "Prism 1.8.9",
         );
         t.installed = true;
         t.set_up = set_up;
         t
     }
 
-    fn forge_state_with(id: &str) -> ForgeState {
-        let mut f = ForgeState::default();
-        f.candidates.insert(
-            id.to_string(),
-            Candidate {
-                id: id.into(),
-                launcher: "Prism Launcher".into(),
-                name: id.into(),
-                game_dir: PathBuf::from("/tmp").join(id),
-                compat: Compat::Confirmed,
-                marker: Some("mmc-pack.json".into()),
-                detail: String::new(),
-                last_launch_ms: 0,
-            },
-        );
-        f
-    }
-
-    /// Code review round 1, I2. A refresh admitted (read-only) while a first Lunar setup is
-    /// running reads Lunar before check 6 registers it; the setup then finishes and publishes
-    /// its ready rebuild; the refresh commits last. The cache must keep the setup's status
-    /// (and its ForgeState), and the refresh must answer with that newer status.
+    /// Code review round 1, I2. A refresh admitted (read-only) while a first setup is running
+    /// reads Prism before check 6 saves the target; the setup then finishes and publishes its
+    /// ready rebuild; the refresh commits last. The cache must keep the setup's status, and
+    /// the refresh must answer with that newer status.
     #[test]
     fn a_refresh_that_started_before_setup_finished_cannot_overwrite_it() {
         let status = Mutex::new(Status::error("loading".into()));
-        let forge = Mutex::new(ForgeState::default());
 
-        // (1) refresh R starts and records the revision, then reads Lunar: not set up yet.
+        // (1) refresh R starts and records the revision, then reads Prism: not set up yet.
         let since = status_rev(&status);
-        let stale = agg(lunar_view(false), t("forge", "absent"));
-        let stale_forge = forge_state_with("refresh");
+        let stale = agg(prism_view(false));
 
         // (3) setup finishes and publishes its rebuild.
-        let done = agg(lunar_view(true), t("forge", "absent"));
-        let published = commit_status(&status, &forge, done, forge_state_with("setup"), None);
+        let done = agg(prism_view(true));
+        let published = commit_status(&status, done, None);
         assert!(published.rev > since);
 
         // (4) R resumes and commits its older read.
-        let reply = commit_status(&status, &forge, stale, stale_forge, Some(since));
+        let reply = commit_status(&status, stale, Some(since));
 
         let cached = status.lock().unwrap().clone();
         assert_eq!(cached.state, "ready", "the cache keeps the completed setup");
-        assert!(cached.targets.iter().any(|t| t.kind == "lunar" && t.set_up));
+        assert!(cached.targets.iter().any(|t| t.kind == "prism" && t.set_up));
         assert_eq!(cached.rev, published.rev, "the stale refresh wrote nothing");
-        assert!(
-            forge.lock().unwrap().candidates.contains_key("setup")
-                && !forge.lock().unwrap().candidates.contains_key("refresh"),
-            "the setup's ForgeState is kept"
-        );
         assert_eq!(reply.state, "ready", "the refresh answers with the current status");
-        assert!(reply.targets.iter().any(|t| t.kind == "lunar" && t.set_up));
+        assert!(reply.targets.iter().any(|t| t.kind == "prism" && t.set_up));
         assert_eq!(reply.rev, published.rev);
     }
 
@@ -2762,91 +1556,51 @@ mod tests {
     #[test]
     fn an_uncontested_refresh_commits_and_bumps_the_revision() {
         let status = Mutex::new(Status::error("loading".into()));
-        let forge = Mutex::new(ForgeState::default());
         let since = status_rev(&status);
-        let next = agg(lunar_view(true), t("forge", "absent"));
-        let reply = commit_status(&status, &forge, next, forge_state_with("r"), Some(since));
+        let next = agg(prism_view(true));
+        let reply = commit_status(&status, next, Some(since));
         assert_eq!(reply.rev, since + 1);
         assert_eq!(status.lock().unwrap().rev, since + 1);
         assert_eq!(status.lock().unwrap().state, "ready");
-        assert!(forge.lock().unwrap().candidates.contains_key("r"));
         let json = serde_json::to_value(&reply).unwrap();
         assert_eq!(json["rev"], serde_json::json!(since + 1), "the reply carries rev");
     }
 
-    /// PLAN 2.7. The property that matters most: a ready target is never hidden behind a
-    /// failed peer, in either direction.
+    /// PLAN 2.7, for the one target: a ready target makes the app ready, with its name in
+    /// the message.
     #[test]
-    fn any_ready_target_makes_the_app_ready() {
-        for other in ["ready", "blocked", "absent", "error"] {
-            assert_eq!(agg(t("lunar", "ready"), t("forge", other)).state, "ready");
-            assert_eq!(agg(t("lunar", other), t("forge", "ready")).state, "ready");
-        }
-    }
-
-    #[test]
-    fn a_blocked_target_wins_over_absent_and_error() {
-        assert_eq!(
-            agg(t("lunar", "blocked"), t("forge", "absent")).state,
-            "blocked"
-        );
-        assert_eq!(
-            agg(t("lunar", "error"), t("forge", "blocked")).state,
-            "blocked"
-        );
-        assert_eq!(
-            agg(t("lunar", "blocked"), t("forge", "error")).message,
-            "lunar-blocked"
-        );
-    }
-
-    #[test]
-    fn an_error_surfaces_only_when_nothing_is_ready_or_blocked() {
-        assert_eq!(
-            agg(t("lunar", "error"), t("forge", "absent")).state,
-            "error"
-        );
-        assert_eq!(
-            agg(t("lunar", "absent"), t("forge", "error")).state,
-            "error"
-        );
-        assert_eq!(
-            agg(t("lunar", "absent"), t("forge", "error")).message,
-            "forge-error"
-        );
-    }
-
-    /// A Forge-only friend: no Lunar at all must NOT be an app-wide error, which is
-    /// exactly what happens today (acceptance criterion 2).
-    #[test]
-    fn a_forge_only_machine_is_ready_not_errored() {
-        let s = agg(t("lunar", "absent"), t("forge", "ready"));
+    fn a_ready_target_makes_the_app_ready() {
+        let s = agg(t("ready"));
         assert_eq!(s.state, "ready");
-        assert!(s.message.contains("forge-ready"), "{}", s.message);
+        assert!(s.message.contains("prism-ready"), "{}", s.message);
+        assert_eq!(s.targets.len(), 1);
     }
 
-    /// Both absent, but a Forge jar shipped: offer the picker.
     #[test]
-    fn all_absent_with_a_forge_jar_offers_a_choice() {
-        let s = agg(t("lunar", "absent"), choosable());
-        assert_eq!(s.state, "blocked");
-        assert!(s.message.contains("Choose a Prism"), "{}", s.message);
+    fn a_blocked_target_is_the_apps_state_and_message() {
+        let s = agg(t("blocked"));
+        assert_eq!((s.state, s.message.as_str()), ("blocked", "prism-blocked"));
     }
 
-    /// Round-2 I2: an old five-key bundle on a Lunar-less machine must not show a picker
-    /// that cannot succeed.
     #[test]
-    fn all_absent_without_a_forge_jar_offers_nothing() {
-        let mut forge = t("forge", "absent");
-        forge.issue = Some(issue::MISSING_BUNDLED_FORGE);
-        let s = agg(t("lunar", "absent"), forge);
+    fn an_error_target_is_the_apps_state_and_message() {
+        let s = agg(t("error"));
+        assert_eq!((s.state, s.message.as_str()), ("error", "prism-error"));
+    }
+
+    /// A Prism user after the update: the app says Prism needs a new setup; without Prism,
+    /// to install it; otherwise that setup is needed.
+    #[test]
+    fn an_absent_target_is_blocked_with_its_issues_message() {
+        let mut prism = t("absent");
+        prism.issue = Some(issue::PRISM_NEW_SETUP);
+        let s = agg(prism);
         assert_eq!(s.state, "blocked");
-        assert!(
-            s.message.contains("does not include Forge"),
-            "{}",
-            s.message
-        );
-        assert!(s.targets.iter().all(|t| t.action == "none"));
+        assert_eq!(s.message, "Prism needs a new setup.");
+        let mut missing = t("absent");
+        missing.issue = Some(issue::MISSING_LAUNCHER);
+        assert_eq!(agg(missing).message, "Install Prism Launcher to set up Prism.");
+        assert_eq!(agg(t("absent")).message, "Setup needed.");
     }
 
     /// `absent` is a target-level state only. The frontend coerces any unknown top-level
@@ -2854,92 +1608,134 @@ mod tests {
     #[test]
     fn absent_never_reaches_the_top_level() {
         for a in ["ready", "blocked", "absent", "error"] {
-            for b in ["ready", "blocked", "absent", "error"] {
-                let s = agg(t("lunar", a), t("forge", b));
-                assert!(
-                    matches!(s.state, "ready" | "blocked" | "error"),
-                    "{a}/{b} produced {}",
-                    s.state
-                );
-            }
+            let s = agg(t(a));
+            assert!(
+                matches!(s.state, "ready" | "blocked" | "error"),
+                "{a} produced {}",
+                s.state
+            );
         }
     }
 
     #[test]
-    fn conflicts_are_tracked_per_target() {
-        let mut lunar = t("lunar", "blocked");
-        lunar.issue = Some(issue::CONFLICTS);
-        lunar.has_setup_folder = true;
-        let mut forge = t("forge", "blocked");
-        forge.issue = Some(issue::CONFLICTS);
-        forge.has_setup_folder = true;
-        let s = agg(lunar, forge);
-        assert_eq!(s.state, "blocked");
-        assert!(s.targets.iter().all(|t| t.issue == Some(issue::CONFLICTS)));
-    }
-
-    #[test]
     fn parse_launcher_kind_rejects_unknown_values() {
-        assert!(parse_launcher_kind("lunar").is_ok());
-        assert!(parse_launcher_kind("forge").is_ok());
-        assert!(parse_launcher_kind("curseforge").is_err());
+        assert!(parse_launcher_kind("prism").is_ok());
+        assert!(parse_launcher_kind("other").is_err());
         assert!(parse_launcher_kind("../etc").is_err());
     }
 
-    #[test]
-    fn forge_choose_reports_missing_prism() {
-        let missing = forge_choose_with_prism(&[], false);
-        assert_eq!(missing.issue, Some(issue::MISSING_LAUNCHER));
-        assert!(missing.candidates.is_empty());
+    // ── Prism's status: the Ornithe instance, the migration, the startup refresh ──
+
+    struct PrismRig {
+        home: tempfile::TempDir,
+        bundle: tempfile::TempDir,
+        pins: Vec<ornithe::Pin>,
     }
 
-    #[test]
-    fn forge_choose_reports_no_compatible_instance() {
-        let incompatible = forge_choose_with_prism(
-            &[Candidate {
-                id: "d0".into(),
-                launcher: "Prism Launcher".into(),
-                name: "Wrong".into(),
-                game_dir: PathBuf::from("/tmp/wrong"),
-                compat: Compat::Incompatible("nope".into()),
-                marker: Some("mmc-pack.json".into()),
-                detail: String::new(),
-                last_launch_ms: 0,
-            }],
-            true,
-        );
-        assert_eq!(incompatible.issue, Some(issue::NO_COMPATIBLE_PRISM));
-        assert!(incompatible.candidates.is_empty());
+    impl PrismRig {
+        fn new() -> Self {
+            let bundle = tempfile::tempdir().unwrap();
+            resources::tests::write_bundle(bundle.path(), b"ornithe");
+            PrismRig {
+                home: tempfile::tempdir().unwrap(),
+                bundle,
+                pins: vec![ornithe::tests::fake_pin("perf-1.0.jar", b"perf", ornithe::Only::All)],
+            }
+        }
+        fn jar(&self) -> Result<OrnitheJar, String> {
+            resources::verify(self.bundle.path()).unwrap().ornithe
+        }
+        fn status_with(&self, mode: Refresh, installed: bool, running: bool) -> TargetStatus {
+            let game = move |_: &Path| setup::GameScan { running, complete: true };
+            let probe = PrismProbe { installed, os: ornithe::Os::Mac, pins: &self.pins, game: &game };
+            prism_status(&self.jar(), self.home.path(), mode, &probe)
+        }
+        fn status(&self, mode: Refresh) -> TargetStatus {
+            self.status_with(mode, true, false)
+        }
+        /// A set-up Ornithe instance: its pin in place, an older Cobblify jar recorded.
+        fn set_up(&self, pins_id: Option<String>) -> PathBuf {
+            let root = ornithe::make_instance(&self.home.path().join("prism/instances")).unwrap();
+            let game = ornithe::game_dir(&root);
+            let log = std::sync::Mutex::new(Vec::new());
+            let fetch = |url: &str| {
+                log.lock().unwrap().push(url.to_string());
+                Ok(b"perf".to_vec())
+            };
+            let pins: Vec<&ornithe::Pin> = self.pins.iter().collect();
+            ornithe::download(&root, &pins, &fetch).unwrap();
+            let old = ornithe::tests::fake_jar(self.bundle.path().parent().unwrap(), "Cobblify-1.8.9-ornithe-0.8.0.jar", b"old");
+            ornithe::place(&root, &game, &pins, &old).unwrap();
+            let t = ornithe::Target {
+                instance: root.display().to_string(),
+                pins: pins_id.unwrap_or_else(|| ornithe::pins_id(&self.pins, ornithe::Os::Mac)),
+                first_launch_pending: false,
+            };
+            ornithe::save_target(self.home.path(), &t).unwrap();
+            root
+        }
     }
 
+    fn tree_of(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        ornithe::tests::tree(dir)
+    }
+
+    /// Nothing set up: Prism is offered for setup as is - no pick, no "no compatible instance".
     #[test]
-    fn forge_choose_publishes_confirmed_candidates_only() {
-        let candidates = vec![
-            Candidate {
-                id: "d0".into(),
-                launcher: "Prism Launcher".into(),
-                name: "Right".into(),
-                game_dir: PathBuf::from("/tmp/right"),
-                compat: Compat::Confirmed,
-                marker: Some("mmc-pack.json".into()),
-                detail: String::new(),
-                last_launch_ms: 0,
-            },
-            Candidate {
-                id: "d1".into(),
-                launcher: "Prism Launcher".into(),
-                name: "Unreadable".into(),
-                game_dir: PathBuf::from("/tmp/unreadable"),
-                compat: Compat::Unknown,
-                marker: Some("mmc-pack.json".into()),
-                detail: String::new(),
-                last_launch_ms: 0,
-            },
-        ];
-        let t = forge_choose_with_prism(&candidates, true);
-        assert_eq!(t.action, "choose");
-        assert_eq!(t.candidates.len(), 1);
-        assert_eq!(t.candidates[0].name, "Right");
+    fn nothing_set_up_offers_prism_without_a_pick() {
+        let rig = PrismRig::new();
+        let t = rig.status(Refresh::Write);
+        assert_eq!(t.state, "absent");
+        assert!(!t.set_up);
+        assert_eq!(t.issue, None);
+        let t = rig.status_with(Refresh::Write, false, false);
+        assert_eq!(t.issue, Some(issue::MISSING_LAUNCHER));
+    }
+
+    /// A valid Ornithe target with its pins in place: at startup the bundled Cobblify jar
+    /// replaces the old one (only Cobblify's files change); read-only, or with its game
+    /// open, nothing is written and it is still ready.
+    #[test]
+    fn a_valid_ornithe_target_gets_the_current_jar_at_startup() {
+        let rig = PrismRig::new();
+        let root = rig.set_up(None);
+        let mods = ornithe::game_dir(&root).join("mods");
+        std::fs::write(mods.join("my-mod.jar"), b"mine").unwrap();
+
+        let before = tree_of(&root);
+        let t = rig.status(Refresh::ReadOnly);
+        assert_eq!((t.state, t.message.as_str()), ("ready", "Prism 1.8.9"));
+        assert!(t.set_up);
+        let t = rig.status_with(Refresh::Write, true, true);
+        assert_eq!(t.state, "ready", "a running game is not written to");
+        assert_eq!(tree_of(&root), before);
+
+        let t = rig.status(Refresh::Write);
+        assert_eq!(t.state, "ready");
+        assert_eq!(t.install_path, Some(mods.join("Cobblify-1.8.9-ornithe-0.8.1.jar")));
+        assert_eq!(std::fs::read(mods.join("Cobblify-1.8.9-ornithe-0.8.1.jar")).unwrap(), b"ornithe");
+        assert!(!mods.join("Cobblify-1.8.9-ornithe-0.8.0.jar").exists());
+        assert_eq!(std::fs::read(mods.join("my-mod.jar")).unwrap(), b"mine");
+        assert_eq!(std::fs::read(mods.join("perf-1.0.jar")).unwrap(), b"perf");
+    }
+
+    /// A pin change (a launcher with other pins) is never downloaded at startup: the visible
+    /// new setup instead, nothing written. A pinned mod gone missing is the same.
+    #[test]
+    fn a_pin_change_or_a_missing_pin_needs_a_new_setup_and_downloads_nothing() {
+        let rig = PrismRig::new();
+        let root = rig.set_up(Some("other-pins".into()));
+        let before = tree_of(&root);
+        let t = rig.status(Refresh::Write);
+        assert_eq!(t.issue, Some(issue::PRISM_NEW_SETUP));
+        assert!(t.set_up);
+        assert_eq!(tree_of(&root), before);
+
+        let rig = PrismRig::new();
+        let root = rig.set_up(None);
+        std::fs::remove_file(ornithe::game_dir(&root).join("mods/perf-1.0.jar")).unwrap();
+        let t = rig.status(Refresh::Write);
+        assert_eq!(t.issue, Some(issue::PRISM_NEW_SETUP));
     }
 
     fn temp_home() -> PathBuf {
@@ -2953,141 +1749,97 @@ mod tests {
         use crate::launch_watch::tests::{write_lobby, FakeEnv};
         use std::time::Duration;
 
-        fn weave_log(home: &Path, text: &str) {
-            let dir = home.join(".weave/logs");
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("latest.log"), text).unwrap();
-        }
-
-        fn lunar_state(home: &Path, baseline: SystemTime) -> ProgressState {
-            ProgressState {
-                baseline: Some(baseline),
-                watch: launch_watch::Watch::lunar(home),
-                ..ProgressState::default()
-            }
-        }
-
-        /// A saved, made Prism instance whose first launch is pending; returns its game dir.
+        /// The saved Ornithe instance, its first launch pending; returns its game dir.
         fn made_prism(home: &Path) -> PathBuf {
-            let inst = home.join("prism/instances/Cobblify 1.8.9");
-            std::fs::create_dir_all(&inst).unwrap();
-            std::fs::write(inst.join(prism::INSTANCE_CFG), "[General]\nConfigVersion=1.3\n").unwrap();
-            std::fs::write(inst.join(prism::PACK_FILE), "{}").unwrap();
-            let game = inst.join("minecraft");
-            let target = forge::SavedTarget {
-                made: true,
+            let inst = ornithe::make_instance(&home.join("prism/instances")).unwrap();
+            let target = ornithe::Target {
+                instance: inst.display().to_string(),
+                pins: "p".into(),
                 first_launch_pending: true,
-                ..forge::SavedTarget::prism(&game)
             };
-            forge::save_target(home, &target).unwrap();
-            game
+            ornithe::save_target(home, &target).unwrap();
+            ornithe::game_dir(&inst)
         }
 
         #[test]
-        fn a_made_instances_first_launch_reports_downloading_until_its_fml_log_appears() {
+        fn a_made_instances_first_launch_reports_downloading_until_its_fabric_log_appears() {
             let home = tempfile::tempdir().unwrap();
             let game = made_prism(home.path());
             let baseline = SystemTime::now() - Duration::from_secs(5);
             let mut st = ProgressState {
                 baseline: Some(baseline),
-                forge_session: true,
                 watch: launch_watch::Watch::prism(home.path()),
                 ..ProgressState::default()
             };
             let mut env = FakeEnv::new(SystemTime::now());
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!((p.stage, p.percent), ("forge_downloading", 22));
+            assert_eq!((p.stage, p.percent), ("prism_downloading", 22));
             assert!(p.outcome.is_none());
             env.advance(600);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_downloading", "downloads take as long as they take");
+            assert_eq!(p.stage, "prism_downloading", "downloads take as long as they take");
             assert!(p.outcome.is_none(), "no verdict while nothing has started");
-            assert!(forge::load_target(home.path()).unwrap().first_launch_pending);
+            assert!(ornithe::load_target(home.path()).unwrap().first_launch_pending);
 
             std::fs::create_dir_all(game.join("logs")).unwrap();
             std::fs::write(
-                game.join("logs/fml-client-latest.log"),
-                "Forge Mod Loader version 11.15.1.2318 for Minecraft 1.8.9 loading\n",
+                game.join("logs/latest.log"),
+                "[12:00:00] [main/INFO]: Loading Minecraft 1.8.9 with Fabric Loader 0.20.1\n",
             )
             .unwrap();
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_attached");
+            assert_eq!(p.stage, "prism_attached");
             assert!(
-                !forge::load_target(home.path()).unwrap().first_launch_pending,
+                !ornithe::load_target(home.path()).unwrap().first_launch_pending,
                 "cleared once the game started loading"
             );
             // A later launch of the same instance is an ordinary one.
             let mut next = ProgressState {
                 baseline: Some(SystemTime::now() + Duration::from_secs(3600)),
-                forge_session: true,
                 watch: launch_watch::Watch::prism(home.path()),
                 ..ProgressState::default()
             };
             let p = compute_launch_progress_in(&mut next, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_fired");
+            assert_eq!(p.stage, "prism_fired");
         }
 
+        /// A saved Ornithe instance (its first launch done) watched from `baseline`; returns
+        /// the state and the instance's game folder.
+        fn prism_state(home: &Path, baseline: SystemTime) -> (ProgressState, PathBuf) {
+            let inst = ornithe::make_instance(&home.join("prism/instances")).unwrap();
+            let target = ornithe::Target {
+                instance: inst.display().to_string(),
+                pins: "p".into(),
+                first_launch_pending: false,
+            };
+            ornithe::save_target(home, &target).unwrap();
+            let st = ProgressState {
+                baseline: Some(baseline),
+                watch: launch_watch::Watch::prism(home),
+                ..ProgressState::default()
+            };
+            (st, ornithe::game_dir(&inst))
+        }
+
+        fn fabric_log(game: &Path, text: &str) {
+            std::fs::create_dir_all(game.join("logs")).unwrap();
+            std::fs::write(game.join("logs/latest.log"), text).unwrap();
+        }
+
+        const FABRIC_READY: &str = "\
+[12:00:00] [main/INFO]: Loading Minecraft 1.8.9 with Fabric Loader 0.20.1
+[12:00:20] [Render thread/INFO]: Cobblify ready (ornithe)
+";
+
         #[test]
-        fn a_lunar_game_on_another_version_ends_with_wrong_version() {
+        fn a_prism_game_that_wrote_lobby_json_is_loaded_and_never_reported_otherwise() {
             let home = tempfile::tempdir().unwrap();
             let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = lunar_state(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            env.spawn(77, baseline + Duration::from_secs(1));
-            let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert!(p.outcome.is_none());
-            weave_log(
-                home.path(),
-                "[12:00:00] [main/INFO]: Attached Weave\n\
-java.lang.IllegalStateException: Could not find game version\n",
-            );
-            env.kill(77);
-            env.advance(1);
-            let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.outcome, Some(progress::Outcome::WrongVersion));
-            let wire = serde_json::to_value(&p).unwrap();
-            assert_eq!(wire["outcome"], "wrong_version");
-            // Sticky across polls.
-            env.advance(1);
-            let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.outcome, Some(progress::Outcome::WrongVersion));
-        }
-
-        /// With the version guard the game on another version runs on and Weave writes nothing:
-        /// the guard's fresh line is the wrong version. A stale line from an earlier launch is not.
-        #[test]
-        fn the_guards_line_ends_a_lunar_launch_on_another_version_with_the_game_alive() {
-            let home = tempfile::tempdir().unwrap();
-            let guard_log = home.path().join(".weave").join(guard::LOG);
-            std::fs::create_dir_all(guard_log.parent().unwrap()).unwrap();
-            std::fs::write(&guard_log, "Cobblify guard: Minecraft 26.3, Weave not started\n").unwrap();
-            std::thread::sleep(Duration::from_millis(20));
-            let baseline = SystemTime::now();
-            let mut st = lunar_state(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            env.spawn(77, baseline + Duration::from_secs(1));
-            let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert!(p.outcome.is_none(), "a line older than the launch is not this launch's");
-
-            std::thread::sleep(Duration::from_millis(20));
-            std::fs::write(&guard_log, "Cobblify guard: Minecraft 26.3, Weave not started\n").unwrap();
-            env.advance(1);
-            let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.outcome, Some(progress::Outcome::WrongVersion));
-        }
-
-        #[test]
-        fn a_game_that_wrote_lobby_json_is_loaded_and_never_reported_otherwise() {
-            let home = tempfile::tempdir().unwrap();
-            let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = lunar_state(home.path(), baseline);
+            let (mut st, game) = prism_state(home.path(), baseline);
             let mut env = FakeEnv::new(SystemTime::now());
             let birth = baseline + Duration::from_secs(1);
             env.spawn(77, birth);
-            weave_log(
-                home.path(),
-                "Attached Weave\nDiscovered 1 mod files\nMixing GuiIngameMixin from mixins.bedwarsqol.json\n",
-            );
+            fabric_log(&game, FABRIC_READY);
             compute_launch_progress_in(&mut st, home.path(), &mut env);
             write_lobby(home.path(), 77, birth + Duration::from_millis(400));
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
@@ -3099,29 +1851,27 @@ java.lang.IllegalStateException: Could not find game version\n",
             assert!(p.outcome.is_none());
         }
 
-        /// Code review round 2 I1: `settled` (mixins, then a quiet log) is cosmetic. It is not
-        /// Cobblify loading, and the reply says so: the overlay-off quit waits for `loaded`.
+        /// Code review round 2 I1: `settled` (Cobblify's ready line, then a quiet log) is
+        /// cosmetic. It is not Cobblify loading, and the reply says so: the overlay-off quit
+        /// waits for `loaded`.
         #[test]
-        fn settled_alone_is_not_loaded_and_the_reply_says_so() {
+        fn a_settled_prism_bar_alone_is_not_loaded_and_the_reply_says_so() {
             let home = tempfile::tempdir().unwrap();
             let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = lunar_state(home.path(), baseline);
+            let (mut st, game) = prism_state(home.path(), baseline);
             let mut env = FakeEnv::new(SystemTime::now());
             env.spawn(77, baseline + Duration::from_secs(1));
-            weave_log(
-                home.path(),
-                "Attached Weave\nDiscovered 1 mod files\nMixing Example from mixins.bedwarsqol.json\n",
-            );
+            fabric_log(&game, FABRIC_READY);
             let mut p = compute_launch_progress_in(&mut st, home.path(), &mut env);
             for _ in 0..3 {
                 env.advance(1);
                 p = compute_launch_progress_in(&mut st, home.path(), &mut env);
             }
-            assert_eq!(p.stage, "settled", "the log went quiet after Cobblify's mixins");
+            assert_eq!(p.stage, "prism_settled", "the log went quiet after Cobblify's ready line");
             assert!(p.outcome.is_none());
             let wire = serde_json::to_value(&p).unwrap();
             assert_eq!(wire["loaded"], false, "settled alone is not loaded");
-            assert_eq!(wire["stage"], "settled");
+            assert_eq!(wire["stage"], "prism_settled");
             // The ceiling still runs after settled: the mod never ticked.
             env.advance(121);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
@@ -3132,17 +1882,14 @@ java.lang.IllegalStateException: Could not find game version\n",
         /// The reply carries `loaded` once this launch's game wrote a fresh lobby.json, and keeps
         /// it on every later poll (it latches), whatever the stage says.
         #[test]
-        fn the_reply_carries_loaded_once_the_game_wrote_lobby_json() {
+        fn the_prism_reply_carries_loaded_once_the_game_wrote_lobby_json() {
             let home = tempfile::tempdir().unwrap();
             let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = lunar_state(home.path(), baseline);
+            let (mut st, game) = prism_state(home.path(), baseline);
             let mut env = FakeEnv::new(SystemTime::now());
             let birth = baseline + Duration::from_secs(1);
             env.spawn(77, birth);
-            weave_log(
-                home.path(),
-                "Attached Weave\nDiscovered 1 mod files\nMixing Example from mixins.bedwarsqol.json\n",
-            );
+            fabric_log(&game, FABRIC_READY);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
             assert_eq!(serde_json::to_value(&p).unwrap()["loaded"], false);
             write_lobby(home.path(), 77, birth + Duration::from_millis(400));
@@ -3156,19 +1903,27 @@ java.lang.IllegalStateException: Could not find game version\n",
             assert_eq!(serde_json::to_value(&p).unwrap()["loaded"], true, "loaded latches");
         }
 
+        /// Fabric listing zero mods is not shown as loading mods, and once the list is
+        /// finished without Cobblify the launch ends as not loaded.
         #[test]
-        fn discovered_zero_is_not_shown_as_loading_mods_and_ends_as_not_loaded() {
+        fn a_fabric_list_of_zero_mods_is_not_shown_as_loading_mods_and_ends_as_not_loaded() {
             let home = tempfile::tempdir().unwrap();
             let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = lunar_state(home.path(), baseline);
+            let (mut st, game) = prism_state(home.path(), baseline);
             let mut env = FakeEnv::new(SystemTime::now());
             env.spawn(77, baseline + Duration::from_secs(1));
-            weave_log(home.path(), "Attached Weave\nDiscovered 0 mod files\n");
+            let header = "\
+[12:00:00] [main/INFO]: Loading Minecraft 1.8.9 with Fabric Loader 0.20.1
+[12:00:01] [main/INFO]: Loading 0 mods:
+";
+            fabric_log(&game, header);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "attached");
-            assert!(p.outcome.is_none());
-            env.advance(61);
+            assert_eq!(p.stage, "prism_attached");
+            assert!(p.outcome.is_none(), "a list still being written decides nothing");
+            fabric_log(&game, &format!("{header}[12:00:02] [main/INFO]: next\n"));
+            env.advance(1);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
+            assert_eq!(p.stage, "prism_attached");
             assert_eq!(p.outcome, Some(progress::Outcome::NotLoaded));
             assert_eq!(serde_json::to_value(&p).unwrap()["outcome"], "not_loaded");
         }
@@ -3179,190 +1934,9 @@ java.lang.IllegalStateException: Could not find game version\n",
             let mut st = ProgressState::default();
             let mut env = FakeEnv::new(SystemTime::now());
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "fired");
+            assert_eq!(p.stage, "prism_fired");
             assert!(p.outcome.is_none());
         }
-
-        // ── Quit Lunar after launch: due once, and only once Cobblify loaded ──────
-
-        /// One poll as `launch_progress` runs it: the reply, and whether it sent the quit.
-        fn poll(st: &mut ProgressState, home: &Path, env: &mut FakeEnv) -> (progress::Progress, bool) {
-            let p = compute_launch_progress_in(st, home, env);
-            let quit = lunar_quit_due(st, p.loaded);
-            (p, quit)
-        }
-
-        fn armed(home: &Path, baseline: SystemTime) -> ProgressState {
-            ProgressState {
-                quit_lunar: true,
-                ..lunar_state(home, baseline)
-            }
-        }
-
-        #[test]
-        fn the_lunar_quit_is_due_on_the_poll_that_proves_cobblify_loaded_and_never_again() {
-            let home = tempfile::tempdir().unwrap();
-            let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = armed(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            let birth = baseline + Duration::from_secs(1);
-            env.spawn(77, birth);
-            weave_log(
-                home.path(),
-                "Attached Weave\nDiscovered 1 mod files\nMixing Example from mixins.bedwarsqol.json\n",
-            );
-            for _ in 0..4 {
-                let (p, quit) = poll(&mut st, home.path(), &mut env);
-                assert!(!quit, "a game and a quiet log are not Cobblify loading (stage {})", p.stage);
-                env.advance(1);
-            }
-            write_lobby(home.path(), 77, birth + Duration::from_millis(400));
-            let (p, quit) = poll(&mut st, home.path(), &mut env);
-            assert!(p.loaded && quit, "due with the reply that says loaded");
-            let (p, quit) = poll(&mut st, home.path(), &mut env);
-            assert!(p.loaded && !quit, "once per session");
-            assert!(!lunar_quit_due(&mut st, true), "an acknowledged snapshot after it does not send it again");
-        }
-
-        /// A game that loaded Cobblify and crashed before any poll saw it loaded: the poll that
-        /// finds both still reports loaded, but Lunar is left alone for the next try.
-        #[test]
-        fn a_game_seen_exiting_never_quits_lunar() {
-            let home = tempfile::tempdir().unwrap();
-            let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = armed(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            let birth = baseline + Duration::from_secs(1);
-            env.spawn(77, birth);
-            let (_, quit) = poll(&mut st, home.path(), &mut env);
-            assert!(!quit);
-            write_lobby(home.path(), 77, birth + Duration::from_millis(400));
-            env.kill(77);
-            env.advance(1);
-            let (p, quit) = poll(&mut st, home.path(), &mut env);
-            assert!(p.loaded, "the stale lobby still proves the load");
-            assert!(!quit, "the game is gone");
-            assert!(!lunar_quit_due(&mut st, true), "nor on a late acknowledged snapshot");
-        }
-
-        /// An acknowledged snapshot can beat the progress poll's `loaded`: it sends the quit, and
-        /// the poll's `loaded` that follows does not send it again.
-        #[test]
-        fn an_acknowledged_snapshot_first_sends_it_and_the_later_loaded_does_not() {
-            let home = tempfile::tempdir().unwrap();
-            let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = armed(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            let birth = baseline + Duration::from_secs(1);
-            env.spawn(77, birth);
-            assert!(!lunar_quit_due(&mut st, false), "no proof, no quit");
-            assert!(lunar_quit_due(&mut st, true), "the acknowledged snapshot");
-            write_lobby(home.path(), 77, birth + Duration::from_millis(400));
-            let (p, quit) = poll(&mut st, home.path(), &mut env);
-            assert!(p.loaded && !quit);
-        }
-
-        /// A launch that ended with an outcome never quits Lunar, not even on a late
-        /// acknowledged snapshot: Lunar stays for the next try.
-        #[test]
-        fn a_launch_that_ended_with_an_outcome_never_quits_lunar() {
-            let home = tempfile::tempdir().unwrap();
-            let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = armed(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            env.spawn(77, baseline + Duration::from_secs(1));
-            weave_log(home.path(), "Attached Weave\nDiscovered 0 mod files\n");
-            poll(&mut st, home.path(), &mut env);
-            env.advance(61);
-            let (p, quit) = poll(&mut st, home.path(), &mut env);
-            assert_eq!(p.outcome, Some(progress::Outcome::NotLoaded));
-            assert!(!quit);
-            assert!(!lunar_quit_due(&mut st, true));
-
-            // Lunar closed before any game appeared: the same.
-            let mut st = armed(home.path(), baseline);
-            assert_eq!(st.watch.end_not_started(), Some(progress::Outcome::NotStarted));
-            assert!(!lunar_quit_due(&mut st, true));
-        }
-
-        /// Nothing armed it (Prism, an unconfirmed launch, no launch at all): loaded never quits.
-        #[test]
-        fn an_unarmed_session_never_quits_lunar() {
-            let home = tempfile::tempdir().unwrap();
-            let baseline = SystemTime::now() - Duration::from_secs(5);
-            let mut st = lunar_state(home.path(), baseline);
-            let mut env = FakeEnv::new(SystemTime::now());
-            let birth = baseline + Duration::from_secs(1);
-            env.spawn(77, birth);
-            write_lobby(home.path(), 77, birth + Duration::from_millis(400));
-            let (p, quit) = poll(&mut st, home.path(), &mut env);
-            assert!(p.loaded && !quit);
-            assert!(!lunar_quit_due(&mut ProgressState::default(), true));
-        }
-    }
-
-    fn launched(action: launch::LaunchAction) -> LaunchReply {
-        LaunchReply::Launched {
-            outcome: launch::LaunchOutcome {
-                use_external_overlay: true,
-                action,
-            },
-            generation: 1,
-        }
-    }
-
-    /// Only Cobblify's own Lunar launch, confirmed, arms "Quit Lunar after launch". An
-    /// unconfirmed one may still need the player to press Play in Lunar.
-    #[test]
-    fn only_a_confirmed_lunar_launch_arms_the_lunar_quit() {
-        use launch::LaunchAction::{GameLaunchRequested, LaunchUnconfirmed, LauncherOpened};
-        assert!(arms_lunar_quit(LaunchKind::Lunar, &launched(GameLaunchRequested)));
-        assert!(!arms_lunar_quit(LaunchKind::Lunar, &launched(LaunchUnconfirmed)));
-        assert!(!arms_lunar_quit(LaunchKind::Lunar, &launched(LauncherOpened)));
-        assert!(!arms_lunar_quit(LaunchKind::Forge, &launched(GameLaunchRequested)), "never Prism");
-        assert!(!arms_lunar_quit(LaunchKind::Lunar, &launch_rejection("busy")));
-        let preferences = prefs_view_or_fallback(&temp_home());
-        assert!(!arms_lunar_quit(LaunchKind::Lunar, &LaunchReply::PreexistingGame { preferences }));
-    }
-
-    /// The session reset (a game's end) and the forcing abort both disarm it.
-    #[test]
-    fn the_reset_and_the_abort_disarm_the_lunar_quit() {
-        for mode in [ResetMode::Terminal, ResetMode::Abort] {
-            let parts = SessionParts::new();
-            let home = temp_home();
-            active_with_latch(&parts, 1);
-            parts.progress.lock().unwrap().quit_lunar = true;
-            let reply = reset_session_end_inner(&parts, &home, mode);
-            assert!(matches!(reply, ResetReply::Ok { .. }), "{mode:?}");
-            assert!(!parts.progress.lock().unwrap().quit_lunar, "{mode:?}");
-        }
-    }
-
-    /// `quit_app` waits for a quit request in flight until it is over (its sender drops), and
-    /// no longer than the limit; with none in flight it does not wait.
-    #[test]
-    fn quit_app_waits_for_the_lunar_quit_request_bounded() {
-        use std::time::{Duration, Instant};
-        let (done, pending) = std::sync::mpsc::channel::<()>();
-        let request = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
-            drop(done);
-        });
-        let started = Instant::now();
-        wait_for_lunar_quit(Some(pending), Duration::from_secs(10));
-        let waited = started.elapsed();
-        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_secs(5), "{waited:?}");
-        request.join().unwrap();
-
-        let (_stuck, pending) = std::sync::mpsc::channel::<()>();
-        let started = Instant::now();
-        wait_for_lunar_quit(Some(pending), Duration::from_millis(50));
-        assert!(started.elapsed() < Duration::from_secs(5), "bounded");
-
-        let started = Instant::now();
-        wait_for_lunar_quit(None, Duration::from_secs(10));
-        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     fn active_with_latch(parts: &SessionParts, generation: u64) {
@@ -3371,7 +1945,7 @@ java.lang.IllegalStateException: Could not find game version\n",
         c.launch_active();
         drop(c);
         let mut lobby = parts.lobby.lock().unwrap();
-        lobby.reset_for_launch(generation, SystemTime::now(), true);
+        lobby.reset_for_launch(generation, SystemTime::now());
         lobby.latch_terminal_for_test("game_session_ended");
         drop(lobby);
         parts.progress.lock().unwrap().baseline = Some(SystemTime::now());
@@ -3469,7 +2043,7 @@ java.lang.IllegalStateException: Could not find game version\n",
         let gen = parts.coordinator.lock().unwrap().try_launch().unwrap();
         {
             let mut lobby = parts.lobby.lock().unwrap();
-            lobby.reset_for_launch(gen, SystemTime::now(), true);
+            lobby.reset_for_launch(gen, SystemTime::now());
             parts.progress.lock().unwrap().baseline = Some(SystemTime::now());
         }
         // A reset arriving while Launching is refused outright.
@@ -3564,7 +2138,7 @@ java.lang.IllegalStateException: Could not find game version\n",
         assert!(gen >= 2);
         {
             let mut lobby = parts.lobby.lock().unwrap();
-            lobby.reset_for_launch(gen, SystemTime::now(), true);
+            lobby.reset_for_launch(gen, SystemTime::now());
             parts.progress.lock().unwrap().baseline = Some(SystemTime::now());
         }
         // A late reset while Launching is refused and touches nothing.
@@ -3723,22 +2297,14 @@ java.lang.IllegalStateException: Could not find game version\n",
 
     // ── D2b: layered launch admission ───────────────────────────────────
 
-    fn abort_parts(clock: &lobby::ManualClock, forge: bool) -> SessionParts {
+    fn abort_parts(clock: &lobby::ManualClock) -> SessionParts {
         let mut lobby = LobbySession::default();
         lobby.set_clock(clock.clock());
-        // No writer and no witness: the "no evidence either way" case.
-        lobby.reset_for_launch(1, SystemTime::now(), !forge);
-        lobby.clear_for_abort(forge, Path::new("/nonexistent-home-for-this-test"));
+        // No writer: the "no evidence either way" case.
+        lobby.reset_for_launch(1, SystemTime::now());
+        lobby.clear_for_abort();
         assert!(lobby.unproven_abort().is_some(), "record stored");
         SessionParts::with_lobby(lobby)
-    }
-
-    fn live_identity() -> lobby::WriterProof {
-        lobby::WriterProof {
-            pid: 4242,
-            jvm_start_ms: 0,
-            os_birth_ns: 99,
-        }
     }
 
     #[test]
@@ -3752,18 +2318,12 @@ java.lang.IllegalStateException: Could not find game version\n",
             AbortAdmission::Unproven,
             "uncertainty fails closed"
         );
-        assert_eq!(
-            abort_admission(
-                lobby::AdmissionProbe::Live { identities: vec![live_identity()], uncertain: false }
-            ),
-            AbortAdmission::Guard { identities: vec![live_identity()], keep_record: false }
-        );
     }
 
     #[test]
     fn every_preflight_probes_immediately_without_a_blind_cooldown() {
         let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, false);
+        let parts = abort_parts(&clock);
         let probed = std::cell::Cell::new(0u32);
         let message = apply_abort_admission(&parts, |_| {
             probed.set(probed.get() + 1);
@@ -3779,7 +2339,7 @@ java.lang.IllegalStateException: Could not find game version\n",
     #[test]
     fn a_clean_probe_admits_and_keeps_the_record() {
         let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, false);
+        let parts = abort_parts(&clock);
         let probed = std::cell::Cell::new(0u32);
         for _ in 0..4 {
             clock.advance(std::time::Duration::from_secs(5));
@@ -3799,92 +2359,21 @@ java.lang.IllegalStateException: Could not find game version\n",
     #[test]
     fn an_indeterminate_probe_refuses_and_keeps_the_record() {
         let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, false);
+        let parts = abort_parts(&clock);
         let message = apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Indeterminate);
         assert!(message.is_some(), "fail closed on uncertainty");
         assert!(parts.lobby.lock().unwrap().unproven_abort().is_some());
     }
 
-    /// Conversion: a live post-baseline candidate becomes a concrete guard,
-    /// the record is spent, and the existing guard mechanism refuses the
-    /// launch until that identity is provably dead.
-    #[test]
-    fn a_live_candidate_converts_the_record_into_a_session_guard() {
-        let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, false);
-        let pid = std::process::id();
-        let birth = process_liveness::process_birth_ns(pid).expect("self birth");
-        let identity = lobby::WriterProof {
-            pid,
-            jvm_start_ms: 0,
-            os_birth_ns: birth,
-        };
-        let message =
-            apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Live { identities: vec![identity.clone()], uncertain: false });
-        assert_eq!(message, None, "the guard mechanism takes over from here");
-        assert!(
-            parts.lobby.lock().unwrap().unproven_abort().is_none(),
-            "converted: only this clears the record"
-        );
-        assert!(
-            session_guards_block_launch(&parts.lobby),
-            "a live identity blocks the launch"
-        );
-        // Proven dead: the guard prunes itself and home is launchable again.
-        parts
-            .lobby
-            .lock()
-            .unwrap()
-            .set_session_guards(vec![lobby::WriterProof {
-                pid: 999_999_999,
-                jvm_start_ms: 0,
-                os_birth_ns: 1,
-            }]);
-        assert!(!session_guards_block_launch(&parts.lobby));
-    }
-
-    /// Review fix: a probe that finds a live identity AND coexisting
-    /// uncertainty guards the identity but KEEPS the record - a later
-    /// unknown identity must still be re-probed at every admission.
-    #[test]
-    fn a_live_candidate_with_uncertainty_guards_but_keeps_the_record() {
-        let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, false);
-        let pid = std::process::id();
-        let birth = process_liveness::process_birth_ns(pid).expect("self birth");
-        let identity = lobby::WriterProof {
-            pid,
-            jvm_start_ms: 0,
-            os_birth_ns: birth,
-        };
-        let message = apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Live {
-            identities: vec![identity.clone()],
-            uncertain: true,
-        });
-        assert!(
-            message.is_some(),
-            "uncertainty at the probe refuses THIS click - the guard alone \
-             cannot (the guarded identity could die before the guard check)"
-        );
-        assert!(
-            session_guards_block_launch(&parts.lobby),
-            "the live identity is guarded for later clicks too"
-        );
-        assert!(
-            parts.lobby.lock().unwrap().unproven_abort().is_some(),
-            "coexisting uncertainty keeps the record"
-        );
-    }
-
-    /// Forge's route probe is mtime-only: a log touched at or after the
+    /// The loader log probe is mtime-only: a log touched at or after the
     /// aborted launch's baseline and still recent means a game is booting.
     #[test]
-    fn the_forge_activity_probe_reads_only_mtimes() {
+    fn the_loader_log_activity_probe_reads_only_mtimes() {
         let baseline = SystemTime::now();
         let now = baseline + std::time::Duration::from_secs(5);
-        assert!(!fml_log_active(None, baseline, now), "no log: quiet");
+        assert!(!loader_log_active(None, baseline, now), "no log: quiet");
         assert!(
-            !fml_log_active(
+            !loader_log_active(
                 Some(baseline - std::time::Duration::from_secs(1)),
                 baseline,
                 now
@@ -3892,31 +2381,31 @@ java.lang.IllegalStateException: Could not find game version\n",
             "a pre-baseline log belongs to an older launch"
         );
         assert!(
-            fml_log_active(Some(baseline), baseline, now),
+            loader_log_active(Some(baseline), baseline, now),
             "touched at the baseline, 5 s ago: actively booting"
         );
         assert!(
-            !fml_log_active(
+            !loader_log_active(
                 Some(baseline),
                 baseline,
-                baseline + FML_ACTIVE_WINDOW
+                baseline + LOADER_LOG_ACTIVE_WINDOW
             ),
             "15 s of silence is quiet"
         );
     }
 
     #[test]
-    fn the_forge_route_refuses_while_its_log_is_active_and_admits_when_quiet() {
+    fn the_prism_route_refuses_while_its_log_is_active_and_admits_when_quiet() {
         let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, true);
+        let parts = abort_parts(&clock);
         assert!(
             apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Indeterminate).is_some(),
-            "an active fml log refuses"
+            "an active loader log refuses"
         );
         assert_eq!(
             apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Clean),
             None,
-            "a quiet fml log admits"
+            "a quiet loader log admits"
         );
         assert!(
             parts.lobby.lock().unwrap().unproven_abort().is_some(),
@@ -3924,31 +2413,6 @@ java.lang.IllegalStateException: Could not find game version\n",
         );
     }
 
-    /// CB-2, DOCUMENTED not prevented: a spawn that begins strictly after a
-    /// clean probe still gets a second launch admitted. The evidence checks
-    /// narrow the window; they cannot close it. The record surviving
-    /// means the NEXT preflight catches the spawn - after the race is lost.
-    #[test]
-    fn a_spawn_after_a_clean_probe_still_admits_a_second_launch_cb2() {
-        let clock = lobby::ManualClock::new();
-        let parts = abort_parts(&clock, false);
-        // Nothing observable exists at check time: the launch is admitted.
-        assert_eq!(
-            apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Clean),
-            None,
-            "documents CB-2: admission cannot see work that has not started"
-        );
-        // The aborted launch's game only now begins to spawn. Because the
-        // record survived, the next preflight does convert it to a guard -
-        // but the second launch above already went through.
-        let identity = live_identity();
-        assert_eq!(
-            apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Live { identities: vec![identity.clone()], uncertain: false }),
-            None
-        );
-        assert_eq!(parts.lobby.lock().unwrap().session_guards(), vec![identity]);
-        assert!(parts.lobby.lock().unwrap().unproven_abort().is_none());
-    }
 }
 
 /// The main window is created hidden (`visible: false`) and the frontend shows it once the
@@ -3968,24 +2432,6 @@ fn show_window_safety_net(app: tauri::AppHandle) {
 }
 
 fn main() {
-    // R3: the NSIS pre-uninstall hook runs this exe with one argument and
-    // acts on its exit code. It must never reach `tauri::Builder` - there is
-    // no window, no event loop and nobody to see a dialog.
-    if std::env::args().nth(1).as_deref() == Some("--uninstall-lunar-integration") {
-        let code = match home() {
-            Ok(home) => uninstall_lunar_integration_with(
-                proc::lunar_running_checked,
-                proc::another_launcher_running,
-                &home,
-            ),
-            Err(e) => {
-                eprintln!("{e}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
     tauri::Builder::default()
         .plugin(updater::plugin())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -4011,9 +2457,8 @@ fn main() {
                 inset
             };
             app.manage(window_chrome::install(&app.get_webview_window("main").ok_or("missing main window")?, top_inset)?);
-            let (status, forge_state, ctx) = start_up(app.handle());
+            let (status, ctx) = start_up(app.handle());
             app.manage(Mutex::new(status));
-            app.manage(Mutex::new(forge_state));
             app.manage(ctx);
             let parts = SessionParts::new();
             let emitter = app.handle().clone();
@@ -4043,11 +2488,9 @@ fn main() {
             refresh_setup,
             get_launcher,
             open_launcher,
-            open_setup_location,
             launch_preferences,
             update_preferences,
             set_use_external_overlay,
-            set_quit_lunar_after_launch,
             set_auto_update,
             set_update_channel,
             updater::update_status,
@@ -4062,11 +2505,8 @@ fn main() {
             reset_session_end,
             abort_launch_session,
             quit_app,
-            launch_lunar,
-            launch_forge,
+            launch_prism,
             launch_progress,
-            lunar_version_ready,
-            choose_forge_target,
             open_info,
             game_theme,
             begin_setup,

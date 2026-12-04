@@ -2,28 +2,17 @@
 
 ## Project shape
 
-- This is a Java 8 Minecraft 1.8.9 Forge mod built with Gradle.
-- Forge source lives under `src/main/`; Lunar (Weave) source under `lunar/src/main/`.
-- `common/src/` holds code that is identical on both platforms and imports no Minecraft, Forge,
-  Weave, LWJGL or Mixin type. **Both builds compile it**, as additional main and test source
-  directories. Edit it once.
-- The two platform trees still mirror each other for 48 main files. Some differ on purpose, some
-  are identical but touch `net.minecraft` and were left alone. Before changing a mirrored file,
-  compare both trees and keep intentional equivalents synchronized.
-- `tools/tree-divergence.txt` declares every legitimate difference: pairs allowed to differ, and
-  files that exist on one side only. `tools/check-tree-drift.sh` enforces it; run it before you
-  finish. If you make the trees differ, declare it there or the check fails.
-- Writing **new** platform-neutral code? Put it straight in `common/`. Do not create a copy in each
-  tree first - that is the duplication this layout exists to prevent.
-- **Moving an existing mirrored file** into `common/` is only correct if the two copies are already
-  byte-identical and it has no platform imports. If it needs an edit to compile on both, it does
-  not belong there.
-- Build with `./gradlew build` (Forge, JDK 17-21) and `./gradlew build` in `lunar/`. Run narrower
-  relevant checks first when available. Note `harness.LaneContrastTest` is a wall-clock benchmark,
-  not a correctness test - it dominates the Forge suite runtime and is timing-sensitive.
-- `lunar/` pins a Java 8 toolchain and Gradle must be able to SEE a JDK 8: foojay auto-provisioning
-  (resolver 0.8.0) fails on Gradle 9.4 with `JvmVendorSpec ... IBM_SEMERU`. Point
-  `org.gradle.java.installations.paths` at a JDK 8 in `~/.gradle/gradle.properties`.
+- This is a Java 8 Minecraft 1.8.9 mod built with Gradle. The game tree is `ornithe/` (Fabric
+  Loader on Ornithe, run on Java 25 through a Prism instance the launcher builds); its sources are
+  under `ornithe/src/main/`.
+- `common/src/` holds platform-neutral code that imports no Minecraft, Fabric, LWJGL or Mixin
+  type. The Ornithe build compiles it as additional main and test source directories. Edit it once.
+- Writing **new** platform-neutral code? Put it straight in `common/`.
+- Build with `cd ornithe && ./gradlew build`. Gradle runs on JDK 25, picked by
+  `ornithe/gradle/gradle-daemon-jvm.properties`; Ploceus maps it to MCP names. The mod version is
+  `mod_version` in `ornithe/gradle.properties`. Run narrower relevant checks first when available.
+  Note `harness.LaneContrastTest` (in `ornithe/src/test`) is a wall-clock benchmark, not a
+  correctness test. It dominates the suite runtime and is timing-sensitive.
 - There is no per-push CI. The only workflows are the manual launcher release pair
   (`Launcher Update Candidate`, `Promote Launcher Update`); every other check runs locally.
 - The `launcher/` Tauri app builds and tests on Windows as well as macOS - see `launcher/README.md`,
@@ -35,8 +24,8 @@
   hot-swaps code into a running game, opens and clicks Cobblify screens, and saves screenshots you
   can look at. The game runs in the user's account (agents cannot open windows); read
   `tools/devloop/README.md` before using it. One worktree drives it at a time (`cobdev status`).
-- It runs the Forge tree only. A screenshot from it is real Minecraft rendering, but still not proof
-  of Lunar behavior.
+- It runs the Ornithe tree. A screenshot from it is real Minecraft rendering, but a build alone or
+  a screenshot is not proof of behavior in a real game session.
 
 ## Windows build box
 

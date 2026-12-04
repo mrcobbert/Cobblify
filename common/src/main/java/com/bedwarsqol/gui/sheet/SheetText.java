@@ -1,6 +1,6 @@
 package com.bedwarsqol.gui.sheet;
 
-/** Where WebKit puts text vertically. Pure, so the rule is tested once and shared by both trees' canvases. */
+/** Where WebKit puts text vertically. Pure, so the rule is tested once and the canvas only applies it. */
 public final class SheetText {
 
     private SheetText() {

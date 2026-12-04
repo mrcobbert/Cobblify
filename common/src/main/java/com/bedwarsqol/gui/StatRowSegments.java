@@ -5,12 +5,11 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Splits a HUD stat row into the runs Lunar colours differently: {@code "Finals: 12 / FKDR: 3.00"}
+ * Splits a HUD stat row into the runs that are coloured differently: {@code "Finals: 12 / FKDR: 3.00"}
  * is label {@code "Finals: "}, value {@code "12"}, separator {@code " / "}, label {@code "FKDR: "},
  * value {@code "3.00"}. A row with no {@code ": "} (a header) is one label run.
  *
- * <p>Platform-neutral: both {@code BedwarsHudRenderer} copies draw Session Stats and Height Limit
- * rows from these runs.
+ * <p>{@code BedwarsHudRenderer} draws the Session Stats and Height Limit rows from these runs.
  */
 public final class StatRowSegments {
 

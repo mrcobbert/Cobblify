@@ -30,12 +30,9 @@ build - Copy.gradle
 cobblify-updater.key
 cobblify-updater.key.pub
 
-# Only the encrypted Weave agent belongs in the repository.
-launcher/vendor/*.jar
 
-
-# Created by https://www.toptal.com/developers/gitignore/api/java,gradle,forgegradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
-# Edit at https://www.toptal.com/developers/gitignore?templates=java,gradle,forgegradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
+# Created by https://www.toptal.com/developers/gitignore/api/java,gradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
+# Edit at https://www.toptal.com/developers/gitignore?templates=java,gradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
 
 ### Eclipse ###
 .metadata
@@ -102,10 +99,6 @@ local.properties
 ### Eclipse Patch ###
 # Spring Boot Tooling
 .sts4-cache/
-
-### ForgeGradle ###
-# Minecraft client/server files
-run/
 
 ### Intellij ###
 # Covers JetBrains IDEs: IntelliJ, RubyMine, PhpStorm, AppCode, PyCharm, CLion, Android Studio, WebStorm and Rider
@@ -398,7 +391,11 @@ gradle-app.setting
 # JDT-specific (Eclipse Java Development Tools)
 .classpath
 
-# End of https://www.toptal.com/developers/gitignore/api/java,gradle,forgegradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
+# End of https://www.toptal.com/developers/gitignore/api/java,gradle,kotlin,macos,intellij,intellij+all,eclipse,visualstudiocode
+
+### Minecraft dev runs (ornithe/run from the dev client, ornithe/logs from tests) ###
+run/
+ornithe/logs/
 
 ### Python (stats backend tooling) ###
 .venv/
@@ -430,7 +427,7 @@ error.txt
 .claude/
 analysis/
 
-# Owner-baked distribution bundles (contain the private backend URL/token)
+# Local distribution bundles (tools/claude-collab/make-zip.sh writes here)
 dist-owner/
 
 ### Cobblify Launcher (Tauri) ###
@@ -445,5 +442,6 @@ launcher/src-tauri/resources/*.jar
 # isolation) - holds a presumed-token-baked jar; never committable.
 launcher/src-tauri/resources.aside/
 
-# The launcher embeds this one (reproducible from launcher/guard/src; launcher/guard/build.sh).
-!launcher/guard/Cobblify-Guard.jar
+# Rewind export helper (encoder/build.sh output and cargo builds)
+encoder/target/
+encoder/dist/

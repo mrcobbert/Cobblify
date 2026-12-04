@@ -8,11 +8,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Tab completion for {@code /cobblify} (and its aliases), shared by the Forge and Weave command
- * classes so both offer the same words. {@code args} are the tokens after the command word with the
- * word being completed last — {@code ""} when the cursor sits after a space — which is the shape
- * both loaders hand over (Forge splits on {@code " "} with a {@code -1} limit; Weave drops the
- * command word after a {@code \s+} split that keeps a trailing empty token).
+ * Tab completion for {@code /cobblify} (and its aliases). {@code args} are the tokens after the
+ * command word with the word being completed last — {@code ""} when the cursor sits after a space —
+ * which is the shape vanilla's command handler hands over (it splits on {@code " "} with a {@code -1}
+ * limit).
  */
 public final class CommandCompletion {
 

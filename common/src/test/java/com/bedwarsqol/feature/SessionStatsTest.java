@@ -162,7 +162,7 @@ public class SessionStatsTest {
 
     /**
      * Solo: no roll-call line, only the VICTORY! title (HM WIN_VICTORY / BedwarsGameEndListener.java:38)
-     * and the killer row (BM GAME_END). This is the shape Lunar's mod misses.
+     * and the killer row (BM GAME_END). Session trackers that wait for a roll-call line miss this shape.
      */
     @Test
     public void soloWinTitleThenKillerRow() {
@@ -372,7 +372,7 @@ public class SessionStatsTest {
         assertFalse(s.reset());
     }
 
-    /** "You are now nicked as X!" / "Your nick has been reset!" (Lunar NicknameListener), memory only. */
+    /** "You are now nicked as X!" / "Your nick has been reset!" (Hypixel's nick replies), memory only. */
     @Test
     public void chatNickMemory() {
         SessionStats s = new SessionStats();
@@ -632,13 +632,28 @@ public class SessionStatsTest {
     @Test
     public void lateVictoryAfterAResetNeverMakesLossesNegative() {
         SessionStats s = new SessionStats();
+        s.onTick(true, 1_000L);
+        s.seedWinstreak(7);
         play(s, 1);
         feed(s, "You have been eliminated!", "1st Killer - Alex - 9");
         assertEquals(1, s.losses());
+        assertEquals(0, s.winstreak());
         s.reset();
+        assertEquals(0, s.games());
+        assertEquals(0, s.winstreak());
         s.onEvent(SessionChatLine.parseTitle("VICTORY!"));
         assertEquals(0, s.losses());
         assertEquals(0, s.wins());
+        assertEquals(0, s.games());
+        assertEquals(8, s.winstreak());
+        s.onEvent(SessionChatLine.parseTitle("VICTORY!"));
+        assertEquals(0, s.losses());
+        assertEquals(0, s.wins());
+        assertEquals(0, s.games());
+        assertEquals(8, s.winstreak());
+        s.onTick(false, 2_000L);
+        assertEquals(0, s.winstreak());
+        assertEquals(0, s.games());
     }
 
     @Test

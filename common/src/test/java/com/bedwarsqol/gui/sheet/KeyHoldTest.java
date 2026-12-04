@@ -40,7 +40,7 @@ public class KeyHoldTest {
 
     @Test
     public void theOpeningPressIsHeldUntilTheKeyIsUp() {
-        // Lunar: the sheet opens inside the key loop, and the same press reaches it next.
+        // The sheet can open inside the key loop, and then the same press reaches it next.
         down.add(RSHIFT);
         open();
         assertFalse(hold.press(RSHIFT));

@@ -8,7 +8,6 @@ import { classifyLive, isValidLobbySnapshot } from "./lobby-validator.js";
  *   connection: ReturnType<typeof import('./connection-state.js').createConnectionModel>,
  *   connectionShell: ReturnType<typeof import('./connection-shell.js').createConnectionShell>,
  *   launchController: { acknowledgeSnapshot: Function, getState: Function },
- *   manualRouteSubtitle: string | null,
  *   firstLiveSeen: boolean,
  *   applyLobbySnapshot: (snapshot: object, opts?: object) => void,
  *   resetToHome: (reason: string) => void | Promise<void>,
@@ -27,17 +26,9 @@ export async function handleLobbyPoll(poll, deps) {
     return;
   }
   if (poll.kind === "unavailable") {
-    const { mode } = deps.connection.stateAt(now);
-    if (mode === "manual" && deps.manualRouteSubtitle != null) {
-      // A null subtitle means the direct-launch route: stay on the home
-      // page (the key narrates progress) until a live snapshot opens the
-      // dashboard. Launches never join a server, so there is no joining or
-      // waiting screen: the player joins Hypixel themselves.
-      deps.connectionShell.show("manual", {
-        subtitle: deps.manualRouteSubtitle,
-      });
-      deps.setStageDash();
-    }
+    // Nothing to show: the home page stays (the key narrates progress) until Cobblify reports
+    // in. Launches never join a server, so there is no joining or waiting screen: the player
+    // joins Hypixel themselves.
     return;
   }
   if (poll.kind !== "snapshot" || !poll.snapshot) return;

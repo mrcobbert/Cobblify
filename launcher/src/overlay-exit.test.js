@@ -19,14 +19,20 @@ function harness({ quitFails = 0 } = {}) {
 
 const outcome = (action, useExternalOverlay) => ({ action, useExternalOverlay });
 
-test("route table is exhaustive over action and overlay", () => {
+test("route table is exhaustive over overlay for the one launch action", () => {
   const { exit } = harness();
   assert.equal(exit.routeFor(outcome("game_launch_requested", true)), "overlay");
-  assert.equal(exit.routeFor(outcome("launcher_opened", true)), "overlay");
-  assert.equal(exit.routeFor(outcome("launch_unconfirmed", true)), "overlay");
-  assert.equal(exit.routeFor(outcome("launcher_opened", false)), "quit_now");
   assert.equal(exit.routeFor(outcome("game_launch_requested", false)), "no_dashboard");
-  assert.equal(exit.routeFor(outcome("launch_unconfirmed", false)), "overlay");
+});
+
+test("an action the backend does not send takes the safe overlay route and never quits", async () => {
+  for (const action of ["some_future_action", "launcher_opened", undefined]) {
+    const { exit, events } = harness();
+    assert.equal(exit.routeFor(outcome(action, false)), "overlay", String(action));
+    await exit.onConfirmationSignal("loaded");
+    await exit.onConfirmationSignal("live");
+    assert.deepEqual(events, [], String(action));
+  }
 });
 
 test("confirmed overlay-off never quits on settled (a quiet log is not loaded)", async () => {
@@ -55,7 +61,7 @@ test("confirmed overlay-off also quits on an acknowledged live snapshot (it is l
 });
 
 test("overlay on never quits, whatever the outcome", async () => {
-  for (const action of ["game_launch_requested", "launch_unconfirmed", "launcher_opened"]) {
+  for (const action of ["game_launch_requested", "some_future_action"]) {
     const { exit, events } = harness();
     exit.routeFor(outcome(action, true));
     await exit.onConfirmationSignal("settled");
@@ -65,33 +71,23 @@ test("overlay on never quits, whatever the outcome", async () => {
   }
 });
 
-test("unconfirmed overlay-off quits only once Cobblify is known to have loaded, exactly once", async () => {
-  const { exit, events } = harness();
-  exit.routeFor(outcome("launch_unconfirmed", false));
-  await exit.onConfirmationSignal("settled");
-  assert.deepEqual(events, [], "settled alone never quits");
-  await exit.onConfirmationSignal("live");
-  await exit.onConfirmationSignal("loaded");
-  assert.deepEqual(events, ["quit"]);
-});
-
 test("quit rejection retries once then falls back to the overlay flow", async () => {
   const { exit, events } = harness({ quitFails: 2 });
-  exit.routeFor(outcome("launcher_opened", false));
+  exit.routeFor(outcome("game_launch_requested", false));
   await exit.quitNow();
   assert.deepEqual(events, ["fallback"]);
 });
 
 test("quit succeeds on the retry without fallback", async () => {
   const { exit, events } = harness({ quitFails: 1 });
-  exit.routeFor(outcome("launcher_opened", false));
+  exit.routeFor(outcome("game_launch_requested", false));
   await exit.quitNow();
   assert.deepEqual(events, ["quit"]);
 });
 
 test("signals after resetSession are inert (no session, no quit)", async () => {
   const { exit, events } = harness();
-  exit.routeFor(outcome("launch_unconfirmed", false));
+  exit.routeFor(outcome("game_launch_requested", false));
   exit.resetSession();
   await exit.onConfirmationSignal("loaded");
   assert.deepEqual(events, []);

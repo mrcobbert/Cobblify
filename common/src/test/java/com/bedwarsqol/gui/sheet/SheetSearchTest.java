@@ -44,27 +44,24 @@ public class SheetSearchTest {
     @Test
     public void settingsSectionsMatchByRow() {
         List<SheetSearch.Hit> hits = SheetSearch.search("accent", values);
-        // Block Overlay's White ("instead of your accent") matches too; the Settings page lists its Accent row
-        assertEquals(2, hits.size());
-        SheetSearch.Hit settings = hits.get(1);
+        assertEquals(1, hits.size());
+        SheetSearch.Hit settings = hits.get(0);
         assertEquals("settings", settings.section.category().id);
         assertEquals("accent", settings.rows.iterator().next().id);
-        assertEquals("boWhite", hits.get(0).rows.iterator().next().id);
     }
 
     @Test
-    public void onlyThisPlatformsModules() {
-        values.missing.clear();
+    public void onlyModulesAndRowsTheValuesHave() {
         values.missing.add("chatNotify");
         values.missing.add("notifyMention");
         values.missing.add("notifyInc");
         values.missing.add("notifyBed");
         values.missing.add("notifyBg");
         List<SheetSearch.Hit> hits = SheetSearch.search("sound", values);
-        assertEquals("incAlert", hits.get(0).module.id);
-        assertEquals("bedAlert", hits.get(1).module.id);
-        assertEquals("bgAlert", hits.get(2).module.id);
-        assertEquals(4, SheetSearch.count(hits));
+        assertEquals(1, hits.size());
+        assertEquals("tagUtils", hits.get(0).module.id);
+        assertEquals("tagSound", hits.get(0).rows.iterator().next().id);
+        assertEquals(1, SheetSearch.count(hits));
     }
 
     @Test

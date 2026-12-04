@@ -2,7 +2,7 @@
 //!
 //! * Installed: `Prism Launcher.app` in `/Applications` or `~/Applications`, else - only when
 //!   neither holds it - wherever Spotlight knows Prism's bundle id (an app left in Downloads,
-//!   say), with `lunar_detect`'s rules for which registrations count.
+//!   say), counting only registrations that are a real install (`usable_registration`).
 //!   Windows: `prismlauncher.exe` in the folder the installer recorded, its default per-user
 //!   folder, an all-users copy, or Scoop; else the Prism Cobblify remembered, the portable Prism
 //!   owning the saved instance, or - the stand-in for Spotlight - a running `prismlauncher.exe`
@@ -12,10 +12,10 @@
 //!   `instances`), Java downloads under `JavaDir` (`java`).
 //! * Signed in: `accounts.json` (formatVersion 3) has an ACTIVE, non-Offline account whose
 //!   `entitlement.ownsMinecraft` is true - what `--launch` needs to raise no account dialog.
-//! * Made instance: "Cobblify 1.8.9", written in the exact shape Prism 11 saves, staged under
+//! * Made instance: Cobblify's Ornithe instance (`ornithe.rs`), staged under
 //!   `<instances>/.cobblify-staging/<random>/` and renamed into place once, never over an
 //!   existing folder (Prism watches only the instances folder itself, so the instance must
-//!   appear whole, in one rename).
+//!   appear whole, in one rename; `make_instance_from`).
 //!
 //! PRIVACY: Prism keeps live Microsoft tokens in plain text in `accounts.json`. It is read
 //! ONLY through the narrow deserializer below, which keeps `formatVersion` and, per account,
@@ -26,12 +26,14 @@
 //! Prism's global settings (`prismlauncher.cfg`) are read, never written.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::de::{Deserializer, Visitor};
 use serde::Deserialize;
@@ -43,8 +45,6 @@ pub const BUNDLE_EXE: &str = "Contents/MacOS/prismlauncher";
 pub const GLOBAL_CFG: &str = "prismlauncher.cfg";
 pub const INSTANCE_CFG: &str = "instance.cfg";
 pub const PACK_FILE: &str = "mmc-pack.json";
-/// The name (and first-choice folder name) of the instance Cobblify makes.
-pub const MADE_NAME: &str = "Cobblify 1.8.9";
 /// Two levels below the instances folder, so Prism never discovers anything staged there.
 /// (`.tmp` is Prism's own and is wiped at its startup.)
 pub const STAGING_DIR: &str = ".cobblify-staging";
@@ -76,7 +76,6 @@ pub const BUNDLE_ID: &str = "org.prismlauncher.PrismLauncher";
 /// The installed Prism. macOS: the app bundle.
 #[cfg(target_os = "macos")]
 pub fn find_app(home: &Path) -> Option<PathBuf> {
-    use crate::lunar_detect::{spotlight_lookup_id, LOOKUP_TIMEOUT, MDFIND};
     find_app_with(home, &|| spotlight_lookup_id(Path::new(MDFIND), BUNDLE_ID, LOOKUP_TIMEOUT))
 }
 
@@ -94,8 +93,110 @@ fn find_app_among(candidates: &[PathBuf], lookup: &dyn Fn() -> Vec<PathBuf>) -> 
     find_app_in(candidates).or_else(|| {
         lookup()
             .into_iter()
-            .find(|app| crate::lunar_detect::usable_registration(app) && app.join(BUNDLE_EXE).is_file())
+            .find(|app| usable_registration(app) && app.join(BUNDLE_EXE).is_file())
     })
+}
+
+/// The longest the bundle-id lookup may take; past it, nothing was found.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MDFIND: &str = "/usr/bin/mdfind";
+
+/// Folder names whose contents are never an install: the Trash, Time Machine and local
+/// snapshots, macOS's own bookkeeping, and Gatekeeper's App Translocation copies.
+const UNUSABLE_DIRS: &[&str] = &[
+    ".Trash",
+    ".Trashes",
+    "Backups.backupdb",
+    ".MobileBackups",
+    ".timemachine",
+    ".DocumentRevisions-V100",
+    ".Spotlight-V100",
+    "AppTranslocation",
+];
+
+/// Whether a bundle-id registration may be taken as the install, by its path alone:
+/// absolute, a `.app`, not under `/Volumes` (a mounted installer image, another disk or a
+/// backup volume - it can vanish, and it is not where the player installed the app), and
+/// not inside any `UNUSABLE_DIRS` folder.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn usable_registration(path: &Path) -> bool {
+    if !path.is_absolute() || path.starts_with("/Volumes") {
+        return false;
+    }
+    let is_app = path
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    is_app
+        && !path.components().any(|c| match c {
+            Component::Normal(name) => UNUSABLE_DIRS.iter().any(|d| OsStr::new(d) == name),
+            _ => false,
+        })
+}
+
+/// Runs `program -0 "kMDItemCFBundleIdentifier == '<bundle_id>'"` (Spotlight's
+/// LaunchServices metadata) for at most `timeout` and reads its NUL-separated paths. A
+/// missing program, a non-zero exit or the timeout (the child is killed) all answer nothing
+/// found. Never blocks past the timeout.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn spotlight_lookup_id(program: &Path, bundle_id: &str, timeout: Duration) -> Vec<PathBuf> {
+    let mut cmd = Command::new(program);
+    cmd.arg("-0")
+        .arg(format!("kMDItemCFBundleIdentifier == '{bundle_id}'"));
+    run_bounded(cmd, timeout)
+        .map(|out| {
+            out.split(|b| *b == 0)
+                .filter(|p| !p.is_empty())
+                .map(|p| PathBuf::from(String::from_utf8_lossy(p).into_owned()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A command's stdout when it exits successfully within `timeout`; None otherwise. The
+/// output is read on its own thread so a full pipe cannot stall the child, and that thread
+/// is waited for only up to the deadline.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn run_bounded(mut cmd: Command, timeout: Duration) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let Some(mut stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                return rx.recv_timeout(left.max(Duration::from_millis(50))).ok();
+            }
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 /// Prism's executable in a Windows install folder.
@@ -200,12 +301,13 @@ pub fn remember_exe(home: &Path, exe: &Path) -> Result<(), String> {
     write_atomic(&file, body.as_bytes())
 }
 
-/// The installed Prism. Windows: its `prismlauncher.exe` - the one holding the saved Cobblify
-/// instance when there is one (so its data folder, sign-in and launch all agree, review code-1
-/// I3), else see `find_exe_among`.
+/// The installed Prism. Windows: its `prismlauncher.exe` - the one holding the saved Ornithe
+/// instance when there is one (so its data folder, sign-in and launch all agree, review
+/// code-1 I3), else see `find_exe_among`.
 #[cfg(windows)]
 pub fn find_app(home: &Path) -> Option<PathBuf> {
-    if let Some(exe) = crate::forge::saved_instance_root(home).and_then(|root| exe_owning(home, &root)) {
+    let saved = || crate::ornithe::saved_root(home);
+    if let Some(exe) = saved().and_then(|root| exe_owning(home, &root)) {
         return Some(exe);
     }
     let install = crate::win_reg::string(
@@ -215,7 +317,7 @@ pub fn find_app(home: &Path) -> Option<PathBuf> {
     )
     .map(PathBuf::from);
     let standard = windows_candidates(&|k| std::env::var_os(k), install);
-    let owner = crate::forge::saved_instance_root(home).and_then(|r| owner_of_instance(&r));
+    let owner = saved().and_then(|r| owner_of_instance(&r));
     let (exe, remember) = find_exe_among(&standard, remembered_exe(home), owner, &crate::proc::running_prism_exe)?;
     if remember {
         let _ = remember_exe(home, &exe);
@@ -293,6 +395,136 @@ pub fn windows_data_dir(exe: Option<&Path>, appdata: Option<&Path>, data_env: Op
         }
     }
     appdata.map(data_dir)
+}
+
+// ── the executable and the data folder ─────────────────────────────────────────
+
+/// The Prism executable used for launch and setup detection. macOS: the bundle `find_app`
+/// finds (`/Applications`, `~/Applications`, then by bundle id), else `/Applications`'.
+/// Windows: the exe `find_app` finds, else the installer's default per-user one.
+pub fn prism_exe() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        find_app(&home).unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
+                .join("Programs/PrismLauncher")
+                .join(WIN_EXE)
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        find_app(&home)
+            .unwrap_or_else(|| app_candidates(&home)[0].clone())
+            .join(BUNDLE_EXE)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        PathBuf::from("prismlauncher")
+    }
+}
+
+/// The Prism to launch a saved instance with: on Windows the one whose data folder holds it
+/// (`exe_owning`), else `prism_exe`. macOS has one Prism.
+pub fn prism_exe_for(instance_root: Option<&Path>) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        if let Some(exe) = instance_root.and_then(|root| exe_owning(&home, root)) {
+            return exe;
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = instance_root;
+    prism_exe()
+}
+
+pub fn prism_installed() -> bool {
+    prism_exe().is_file()
+}
+
+/// The environment Prism's data folder is found from, injected so the whole matrix is
+/// unit-testable on any platform. `%APPDATA%` matters: `home()` is `%USERPROFILE%` on
+/// Windows while Prism's data lives under `%APPDATA%`, so building that path off the home
+/// directory would silently find nothing.
+#[derive(Debug, Clone, Default)]
+pub struct Env {
+    #[cfg_attr(windows, allow(dead_code))]
+    pub home: PathBuf,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub appdata: Option<PathBuf>,
+    /// Windows: the Prism exe found (its folder can hold the data: portable, Scoop).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub prism_exe: Option<PathBuf>,
+    /// Windows: `PRISMLAUNCHER_DATA_DIR`, which Prism itself obeys first.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub prism_data_env: Option<std::ffi::OsString>,
+}
+
+impl Env {
+    pub fn from_process() -> Option<Env> {
+        #[cfg(windows)]
+        {
+            let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
+            Some(Env {
+                prism_exe: find_app(&home),
+                home,
+                appdata: std::env::var_os("APPDATA").map(PathBuf::from),
+                prism_data_env: std::env::var_os("PRISMLAUNCHER_DATA_DIR"),
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let home = std::env::var_os("HOME")?;
+            Some(Env {
+                home: PathBuf::from(home),
+                ..Env::default()
+            })
+        }
+    }
+
+    /// Prism's data directory: `<app data>/PrismLauncher`, or on Windows wherever Prism's own
+    /// rule puts it for the exe found (`windows_data_dir`).
+    pub fn prism_data(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        {
+            windows_data_dir(
+                self.prism_exe.as_deref(),
+                self.appdata.as_deref(),
+                self.prism_data_env.clone(),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            self.app_support().map(|p| data_dir(&p))
+        }
+    }
+
+    /// macOS's per-application data root; on Windows this is `%APPDATA%`.
+    fn app_support(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        {
+            self.appdata.clone()
+        }
+        #[cfg(not(windows))]
+        {
+            Some(self.home.join("Library/Application Support"))
+        }
+    }
+}
+
+/// Prism's game folder rule (9.0 through 11.1.1, `MinecraftInstance::gameRoot`): the
+/// instance's `minecraft` folder, unless only `.minecraft` exists. A brand-new instance has
+/// neither yet; Prism will make `minecraft` on its first launch.
+pub fn prism_game_dir(instance: &Path) -> PathBuf {
+    let modern = instance.join("minecraft");
+    let legacy = instance.join(".minecraft");
+    if !modern.exists() && legacy.exists() {
+        legacy
+    } else {
+        modern
+    }
 }
 
 /// Prism's data directory under the per-application data root.
@@ -648,68 +880,8 @@ impl<'de> Deserialize<'de> for TypeOf {
 
 // ── the made instance ───────────────────────────────────────────────────────────
 
-/// `instance.cfg` of the made instance, exactly as research-prism §2 gives it. Prism adds
-/// `uuid` itself when it loads the instance.
-pub fn made_instance_cfg() -> String {
-    [
-        "[General]",
-        "ConfigVersion=1.3",
-        "InstanceType=OneSix",
-        &format!("name={}", ini_value(MADE_NAME)),
-        "iconKey=default",
-        "",
-    ]
-    .join("\n")
-}
-
-/// Prism meta's values for 1.8.9: Forge 11.15.1.2318 (recommended), which requires
-/// Minecraft 1.8.9, which suggests LWJGL 2.9.4-nightly-20150209.
-pub const LWJGL_VERSION: &str = "2.9.4-nightly-20150209";
-pub const MINECRAFT_VERSION: &str = "1.8.9";
-pub const FORGE_VERSION: &str = "11.15.1.2318";
-
-/// `mmc-pack.json` of the made instance in the shape Prism saves (`PackProfile.cpp`):
-/// keys sorted, 4-space indentation (Qt's indented JSON), dependencies before dependees.
-pub fn made_mmc_pack() -> String {
-    let pack = serde_json::json!({
-        "components": [
-            {
-                "cachedName": "LWJGL 2",
-                "cachedVersion": LWJGL_VERSION,
-                "cachedVolatile": true,
-                "dependencyOnly": true,
-                "uid": "org.lwjgl",
-                "version": LWJGL_VERSION
-            },
-            {
-                "cachedName": "Minecraft",
-                "cachedRequires": [ { "suggests": LWJGL_VERSION, "uid": "org.lwjgl" } ],
-                "cachedVersion": MINECRAFT_VERSION,
-                "important": true,
-                "uid": "net.minecraft",
-                "version": MINECRAFT_VERSION
-            },
-            {
-                "cachedName": "Forge",
-                "cachedRequires": [ { "equals": MINECRAFT_VERSION, "uid": "net.minecraft" } ],
-                "cachedVersion": FORGE_VERSION,
-                "uid": "net.minecraftforge",
-                "version": FORGE_VERSION
-            }
-        ],
-        "formatVersion": 1
-    });
-    let mut out = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
-    serde::Serialize::serialize(&sort_keys(pack), &mut ser).expect("serializing a literal");
-    let mut text = String::from_utf8(out).expect("serde_json writes UTF-8");
-    text.push('\n');
-    text
-}
-
-/// serde_json keeps insertion order here (`preserve_order`); Prism writes keys sorted.
-fn sort_keys(v: serde_json::Value) -> serde_json::Value {
+/// Prism writes JSON keys sorted; this sorts them whatever order serde_json keeps.
+pub(crate) fn sort_keys(v: serde_json::Value) -> serde_json::Value {
     match v {
         serde_json::Value::Object(map) => {
             let mut entries: Vec<_> = map.into_iter().collect();
@@ -723,11 +895,17 @@ fn sort_keys(v: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// Makes "Cobblify 1.8.9" in `instances`: both files are written into a staging folder,
-/// which is then renamed ONCE into `Cobblify 1.8.9`, `Cobblify 1.8.9(1)`, ... - never over
-/// anything that exists. Returns the new instance folder. On failure nothing is left in
-/// the instances folder (the staging folder is removed).
-pub fn make_instance(instances: &Path) -> Result<PathBuf, String> {
+/// Makes an instance named `name` in `instances`: every file (a relative path with `/`
+/// separators, and its bytes) is written into a staging folder, `fill` adds whatever else
+/// belongs in it (it gets the staging folder), and the folder is then renamed ONCE into
+/// `<name>`, `<name>(1)`, ... - never over anything that exists. Returns the new instance
+/// folder. On failure nothing is left in the instances folder (the staging folder is removed).
+pub fn make_instance_from(
+    instances: &Path,
+    name: &str,
+    files: &[(String, Vec<u8>)],
+    fill: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<PathBuf, String> {
     fs::create_dir_all(instances)
         .map_err(|e| format!("Cannot create {}: {e}", instances.display()))?;
     let staging_root = instances.join(STAGING_DIR);
@@ -735,12 +913,17 @@ pub fn make_instance(instances: &Path) -> Result<PathBuf, String> {
     let result = (|| -> Result<PathBuf, String> {
         fs::create_dir_all(&staged)
             .map_err(|e| format!("Cannot create {}: {e}", staged.display()))?;
-        fs::write(staged.join(INSTANCE_CFG), made_instance_cfg())
-            .map_err(|e| format!("Cannot write the instance: {e}"))?;
-        fs::write(staged.join(PACK_FILE), made_mmc_pack())
-            .map_err(|e| format!("Cannot write the instance: {e}"))?;
+        for (rel, bytes) in files {
+            let path = rel.split('/').fold(staged.clone(), |p, part| p.join(part));
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Cannot write the instance: {e}"))?;
+            }
+            fs::write(&path, bytes).map_err(|e| format!("Cannot write the instance: {e}"))?;
+        }
+        fill(&staged)?;
         // Prism's own naming: the name with path separators replaced, then (1), (2), ...
-        let base = MADE_NAME.replace(['/', '\\'], "-");
+        let base = name.replace(['/', '\\'], "-");
         for n in 0..1000u32 {
             let name = if n == 0 {
                 base.clone()
@@ -778,6 +961,20 @@ pub(crate) mod tests {
     pub(crate) fn write_accounts(data: &Path, json: &str) {
         fs::create_dir_all(data).unwrap();
         fs::write(accounts_json(data), json).unwrap();
+    }
+
+    /// A Prism instance folder as Prism lists it: `instance.cfg` plus `mmc-pack.json`.
+    pub(crate) fn write_instance(dir: &Path, pack: &[u8], last_launch_ms: i64) {
+        fs::create_dir_all(dir).unwrap();
+        let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        fs::write(
+            dir.join("instance.cfg"),
+            format!(
+                "[General]\nConfigVersion=1.3\nInstanceType=OneSix\nname={name}\nlastLaunchTime={last_launch_ms}\n"
+            ),
+        )
+        .unwrap();
+        fs::write(dir.join("mmc-pack.json"), pack).unwrap();
     }
 
     #[test]
@@ -877,30 +1074,45 @@ pub(crate) mod tests {
         assert_eq!(leftovers.len(), 1, "no temp file left");
     }
 
-    /// Golden files: byte-for-byte the shape Prism 11 saves (research-prism §2).
     #[test]
-    fn the_made_instance_files_match_the_golden_files() {
-        assert_eq!(made_instance_cfg(), include_str!("golden/prism-instance.cfg"));
-        assert_eq!(made_mmc_pack(), include_str!("golden/prism-mmc-pack.json"));
-    }
-
-    #[test]
-    fn make_instance_renames_once_and_never_overwrites() {
+    fn make_instance_from_renames_once_and_never_overwrites() {
         let instances = tempfile::tempdir().unwrap();
-        // Something already named like the instance (a user's own) is never replaced.
-        let theirs = instances.path().join(MADE_NAME);
+        let name = "Cobblify Test";
+        // Something already named like the instance (a player's own) is never replaced.
+        let theirs = instances.path().join(name);
         fs::create_dir_all(&theirs).unwrap();
-        fs::write(theirs.join("instance.cfg"), "theirs").unwrap();
+        fs::write(theirs.join(INSTANCE_CFG), "theirs").unwrap();
+        let files = vec![(INSTANCE_CFG.to_string(), b"ours".to_vec()), ("patches/x.json".to_string(), b"{}".to_vec())];
 
-        let made = make_instance(instances.path()).unwrap();
-        assert_eq!(made, instances.path().join("Cobblify 1.8.9(1)"));
-        assert_eq!(fs::read_to_string(theirs.join("instance.cfg")).unwrap(), "theirs");
-        assert_eq!(fs::read_to_string(made.join(INSTANCE_CFG)).unwrap(), made_instance_cfg());
-        assert_eq!(fs::read_to_string(made.join(PACK_FILE)).unwrap(), made_mmc_pack());
+        let made = make_instance_from(instances.path(), name, &files, &|_| Ok(())).unwrap();
+        assert_eq!(made, instances.path().join("Cobblify Test(1)"));
+        assert_eq!(fs::read_to_string(theirs.join(INSTANCE_CFG)).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(made.join(INSTANCE_CFG)).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(made.join("patches/x.json")).unwrap(), "{}");
         assert!(!instances.path().join(STAGING_DIR).exists(), "staging removed");
 
-        let again = make_instance(instances.path()).unwrap();
-        assert_eq!(again, instances.path().join("Cobblify 1.8.9(2)"));
+        let again = make_instance_from(instances.path(), name, &files, &|_| Ok(())).unwrap();
+        assert_eq!(again, instances.path().join("Cobblify Test(2)"));
+
+        // A failure leaves nothing in the instances folder.
+        let err = make_instance_from(instances.path(), name, &files, &|_| Err("no".into()));
+        assert!(err.is_err());
+        assert!(!instances.path().join("Cobblify Test(3)").exists());
+        assert!(!instances.path().join(STAGING_DIR).exists());
+    }
+
+    /// Prism 9+'s rule: `minecraft` unless only `.minecraft` exists - so `minecraft` wins
+    /// when both exist, and is the folder of a brand-new instance.
+    #[test]
+    fn prism_game_dir_is_minecraft_unless_only_dot_minecraft_exists() {
+        let inst = tempfile::tempdir().unwrap();
+        assert_eq!(prism_game_dir(inst.path()), inst.path().join("minecraft"), "neither yet");
+
+        fs::create_dir_all(inst.path().join(".minecraft")).unwrap();
+        assert_eq!(prism_game_dir(inst.path()), inst.path().join(".minecraft"), "only .minecraft");
+
+        fs::create_dir_all(inst.path().join("minecraft")).unwrap();
+        assert_eq!(prism_game_dir(inst.path()), inst.path().join("minecraft"), "both");
     }
 
     // ── Windows discovery (pure; every source injected, so it runs on any platform) ─────
@@ -1159,5 +1371,101 @@ pub(crate) mod tests {
         make_bundle(&standard[1]);
         let found = find_app_among(&standard, &|| panic!("no lookup when a standard folder has Prism"));
         assert_eq!(found, Some(standard[1].clone()));
+    }
+
+    /// Registrations that are not an install: missing, not a bundle, in the Trash, a mounted
+    /// volume (an installer image, another disk, a backup), a Time Machine backup, an App
+    /// Translocation copy, a bundle without Prism's executable. The first usable one is picked.
+    #[test]
+    fn unusable_registrations_are_skipped_and_the_first_usable_bundle_is_picked() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let standard = vec![root.path().join("sys").join(BUNDLE_NAME), home.join("Applications").join(BUNDLE_NAME)];
+        let trash = home.join(".Trash").join(BUNDLE_NAME);
+        let backup = root.path().join("Backups.backupdb/Mac/Latest/Applications").join(BUNDLE_NAME);
+        let translocated = root.path().join("AppTranslocation/ABCD/d").join(BUNDLE_NAME);
+        let not_a_bundle = root.path().join("Prism Launcher");
+        let file_app = root.path().join("Plain.app");
+        let good = root.path().join("Games").join(BUNDLE_NAME);
+        let second = root.path().join("More").join(BUNDLE_NAME);
+        for app in [&trash, &backup, &translocated, &good, &second] {
+            make_bundle(app);
+        }
+        fs::create_dir_all(not_a_bundle.join("Contents/MacOS")).unwrap();
+        fs::write(not_a_bundle.join(BUNDLE_EXE), b"").unwrap();
+        fs::write(&file_app, b"").unwrap();
+        let paths = vec![
+            root.path().join("Gone").join(BUNDLE_NAME),
+            PathBuf::from("relative").join(BUNDLE_NAME),
+            trash,
+            PathBuf::from("/Volumes/Prism Launcher").join(BUNDLE_NAME),
+            backup,
+            translocated,
+            not_a_bundle,
+            file_app,
+            good.clone(),
+            second,
+        ];
+        let lookup = move || paths.clone();
+        assert_eq!(find_app_among(&standard, &lookup), Some(good));
+        assert!(!usable_registration(&Path::new("/Volumes/Backup/Applications").join(BUNDLE_NAME)));
+    }
+
+    /// A failed lookup (nothing found, mdfind missing, failing or hung) is "not installed",
+    /// promptly.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_or_hung_lookup_is_not_installed_and_never_hangs() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let standard = vec![root.path().join("sys").join(BUNDLE_NAME), home.join("Applications").join(BUNDLE_NAME)];
+        assert_eq!(find_app_among(&standard, &Vec::new), None);
+
+        let missing = root.path().join("no-such-mdfind");
+        assert!(spotlight_lookup_id(&missing, BUNDLE_ID, Duration::from_secs(2)).is_empty());
+
+        let failing = root.path().join("failing-mdfind");
+        fs::write(&failing, "#!/bin/sh\nprintf '/Applications/Prism Launcher.app'\nexit 1\n").unwrap();
+        make_executable(&failing);
+        assert!(
+            spotlight_lookup_id(&failing, BUNDLE_ID, Duration::from_secs(2)).is_empty(),
+            "a failing run finds nothing"
+        );
+
+        let hung = root.path().join("hung-mdfind");
+        fs::write(&hung, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        make_executable(&hung);
+        let started = std::time::Instant::now();
+        let lookup = || spotlight_lookup_id(&hung, BUNDLE_ID, Duration::from_millis(300));
+        assert_eq!(find_app_among(&standard, &lookup), None);
+        assert!(started.elapsed() < Duration::from_secs(5), "bounded: {:?}", started.elapsed());
+    }
+
+    /// mdfind's `-0` output: NUL-separated paths, each one kept whole.
+    #[cfg(unix)]
+    #[test]
+    fn the_lookup_reads_nul_separated_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let fake = root.path().join("fake-mdfind");
+        fs::write(
+            &fake,
+            "#!/bin/sh\nprintf '/Users/x/Games/Prism Launcher.app\\000/Other/Prism\\nLauncher.app\\000'\n",
+        )
+        .unwrap();
+        make_executable(&fake);
+        assert_eq!(
+            spotlight_lookup_id(&fake, BUNDLE_ID, Duration::from_secs(5)),
+            vec![
+                PathBuf::from("/Users/x/Games/Prism Launcher.app"),
+                PathBuf::from("/Other/Prism\nLauncher.app"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    fn make_executable(path: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }

@@ -1,12 +1,12 @@
 package com.bedwarsqol.feature;
 
 /**
- * Lunar-style Bedwars session tally: a per-game block (kills, finals, beds) and a session block
+ * Bedwars session tally: a per-game block (kills, finals, beds) and a session block
  * (wins/losses, finals/final deaths, kills/deaths, beds broken/lost, winstreak, elapsed clock).
  * Pure state machine; the platform adapter feeds it {@link SessionChatLine.Kind} events,
  * game-start edges, ticks and the lobby winstreak seed.
  *
- * <p>Session semantics follow Lunar's Hypixel Bedwars mod: counters start at zero when the client
+ * <p>Session semantics: counters start at zero when the client
  * starts, the session ends when the player leaves the Hypixel server, and it can be reset on demand.
  * A lobby hop inside Hypixel keeps the session. Nothing is persisted.
  *
@@ -46,7 +46,7 @@ public final class SessionStats {
      * The client at one moment, as far as game identity needs it: the GameSessionTracker id (only for
      * the event latch), a serial the adapter bumps whenever the world object changes, whether a Bed
      * Wars game is active, whether the pregame queue is showing, whether the player wears any armour
-     * (Lunar's test for "really in the game"), and the player's team colour word from the scoreboard
+     * (the test for "really in the game"), and the player's team colour word from the scoreboard
      * (null when unknown). Taking the team with every sample means it is known before the first
      * event of a game is applied.
      */
@@ -292,11 +292,13 @@ public final class SessionStats {
                 bedsLost++;
                 break;
             case WIN:
-                if (settled && outcome == Outcome.LOSS && countedInTally) {
-                    // A loss was settled before the victory title arrived: move it. A loss counted
-                    // before a manual reset is no longer in this tally and stays as it is.
-                    losses--;
-                    wins++;
+                if (settled && outcome == Outcome.LOSS) {
+                    // A late victory corrects the live streak even after a manual reset. Only
+                    // move the loss to the wins if that game is still in the current tally.
+                    if (countedInTally) {
+                        losses--;
+                        wins++;
+                    }
                     winstreak = streakBeforeLoss + 1;
                 }
                 outcome = Outcome.WIN;
@@ -342,7 +344,7 @@ public final class SessionStats {
 
     /**
      * Per-tick driver. The first tick on Hypixel after a reset starts the clock; the first tick off
-     * Hypixel after being on ends the session (Lunar: logging off clears it). Returns true when
+     * Hypixel after being on ends the session (logging off clears it). Returns true when
      * that transition reset an unresolved game.
      */
     public boolean onTick(boolean onHypixel, long nowMs) {

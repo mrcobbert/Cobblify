@@ -11,11 +11,11 @@ session may edit product code at a time.
 
 ## Project constraints (always apply)
 
-- Java 8 / MC 1.8.9 Forge; Weave for the Lunar port.
-- Shared source under `src/main/`; Lunar-specific under `lunar/src/main/` and
-  often mirrors shared source. Keep intentional equivalents synchronized; check
-  both trees before changing mirrored files.
-- Build with `./gradlew build` (JDK 17-21). Run narrower relevant checks first.
+- Java 8 / MC 1.8.9 mod on Ornithe.
+- Game source under `ornithe/src/main/`; platform-neutral source under
+  `common/src/`, which imports no Minecraft, Fabric, LWJGL or Mixin type.
+- Build with `cd ornithe && ./gradlew build` (JDK 25). Run narrower relevant
+  checks first.
 - A green build does NOT prove in-game behavior. Never claim runtime behavior was
   verified unless the client scenario was actually exercised.
 - Treat generated output, game logs, credentials, API keys, and player data as
@@ -121,7 +121,7 @@ code.
 - Record source URLs, dates/versions, supported claims, and uncertainty.
 - Produce falsifiable root-cause hypotheses, a minimal solution, regression
   strategy, phased work, risks, and rollback.
-- Call out both-tree (Forge + Lunar) parity impact explicitly.
+- Call out whether the change belongs in `common/` or `ornithe/` explicitly.
 - Set `.ai/TASK.md` Stage to `PLAN_REVIEW` and update `.ai/HANDOFF.md`.
 - If this session is Claude (or any non-Codex planner), immediately run the Codex
   plan-reviewer handoff in the same turn. Do not ask the user first.
@@ -137,8 +137,8 @@ Check:
 - Does the evidence actually support the proposed root cause?
 - Were plausible competing hypotheses tested?
 - Is the solution smaller than necessary, or does it hide unrelated refactoring?
-- Are the project-specific concerns (Java 8 / 1.8.9, Forge vs Lunar parity,
-  Weave adaptations, concurrency in `StatsCache`, ban-safety/privacy) addressed?
+- Are the project-specific concerns (Java 8 / 1.8.9, `common/` vs `ornithe/`
+  placement, concurrency in `StatsCache`, ban-safety/privacy) addressed?
 - Could the change create crashes, data loss, security, or privacy issues?
 - Are regression and manual (in-game) verification adequate?
 
@@ -161,7 +161,7 @@ Confirm the plan is approved and record the starting Git status
 
 - Do not expand scope silently. Preserve unrelated/pre-existing working-tree
   changes; never discard or overwrite them.
-- Keep Forge and Lunar trees synchronized for mirrored files.
+- Put new platform-neutral code in `common/`, not in `ornithe/`.
 - Add characterization or regression coverage before or alongside the fix.
 - After each phase, run the narrowest useful checks and update `.ai/HANDOFF.md`
   with exact commands and outcomes (passed / failed / not run).
@@ -186,7 +186,7 @@ approved task and plan. Write only `.ai/REVIEW.md` and `.ai/HANDOFF.md`.
 The implementer resolves `BLOCKING` and `IMPORTANT` findings or records an
 evidence-backed rejection. The reviewer rechecks material fixes.
 
-Run the approved verification plan, including `./gradlew build` for both trees
+Run the approved verification plan, including `cd ornithe && ./gradlew build`
 when applicable. Record exact outcomes and distinguish automated from manual
 verification. A build is not in-game proof; state remaining manual verification
 clearly. Set Stage to `COMPLETE` only when acceptance criteria are satisfied;

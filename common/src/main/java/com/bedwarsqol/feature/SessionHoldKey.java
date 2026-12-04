@@ -2,7 +2,7 @@ package com.bedwarsqol.feature;
 
 /**
  * Rules for the Session Stats "Hold Key to Show" option, kept free of Minecraft and LWJGL types so
- * both platforms share them: when the HUD draws, what a key or mouse press does while the settings
+ * they are unit-tested directly: when the HUD draws, what a key or mouse press does while the settings
  * Key row is waiting for one, and how a binding is named.
  *
  * <p>Bindings use Minecraft's own KeyBinding convention: a keyboard key is its LWJGL key code, mouse

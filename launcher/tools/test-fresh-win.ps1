@@ -52,34 +52,26 @@ function Wipe([string]$p) {
 function Populate([string]$variant) {
   Wipe $HOME_
   [void][IO.Directory]::CreateDirectory($HOME_)
-  MkFile "$HOME_\.lunarclient\settings\launcher.json" '{"settings":{"jvm-args":"-javaagent:C:\\x"}}'
-  MkFile "$HOME_\.lunarclient\settings\launcher.json.bak-cobblify" '{"settings":{}}'
-  MkFile "$HOME_\.lunarclient\jre\zulu\bin\javaw.exe" 'java'
-  [void][IO.Directory]::CreateDirectory("$HOME_\.lunarclient\empty dir")
+  MkFile "$A_\PrismLauncher\prismlauncher.cfg" 'original prism cfg'
+  MkFile "$A_\PrismLauncher\prismlauncher.cfg.bak" '[General]'
+  MkFile "$A_\PrismLauncher\java\java-runtime-epsilon\bin\javaw.exe" 'java'
+  [void][IO.Directory]::CreateDirectory("$A_\PrismLauncher\empty dir")
   # Non-ASCII built from code points: PowerShell 5.1 reads a script without a BOM as ANSI.
-  MkFile "$HOME_\.lunarclient\$([char]0x00FC)n$([char]0x00EF)code $([char]0x4E16) name.txt" 'u'
-  [IO.File]::SetAttributes("$HOME_\.lunarclient\settings\launcher.json.bak-cobblify", [IO.FileAttributes]::ReadOnly)
-  if ($variant -ne 'no-weave') { MkFile "$HOME_\.weave\mods\Cobblify-Lunar-0.17.0.jar" 'jar' }
+  MkFile "$A_\PrismLauncher\$([char]0x00FC)n$([char]0x00EF)code $([char]0x4E16) name.txt" 'u'
+  [IO.File]::SetAttributes("$A_\PrismLauncher\prismlauncher.cfg.bak", [IO.FileAttributes]::ReadOnly)
   MkFile "$HOME_\.cobblify\launcher-preferences.json" '{"use_external_overlay":true}'
-  MkFile "$HOME_\.bedwarsqol\config.json"
-  MkFile "$L_\Programs\Lunar Client\Lunar Client.exe" 'lunar exe'
-  MkFile "$L_\Programs\Lunar Client\resources\app.asar" 'asar'
-  MkFile "$A_\lunarclient\Local Storage\leveldb\x.log"
-  MkFile "$L_\lunarclient-updater\installer.exe"
-  if ($variant -ne 'no-weave') { MkFile "$A_\.minecraft\versions\1.8.9\1.8.9.jar" 'vanilla' }
+  if ($variant -ne 'sparse') { MkFile "$HOME_\.bedwarsqol\config.json" }
   MkFile "$A_\.minecraft\saves\World\level.dat" 'my world'
-  MkFile "$SM_\Lunar Client.lnk" 'lnk'
-  MkFile "$D_\Lunar Client.lnk" 'lnk'
+  MkFile "$D_\Prism Launcher.lnk" 'lnk'
   MkFile "$D_\desktop.ini" 'shell'
   MkFile "$L_\Programs\PrismLauncher\prismlauncher.exe" 'prism exe'
-  MkFile "$A_\PrismLauncher\prismlauncher.cfg"
   MkFile "$A_\PrismLauncher\instances\My 1.8.9\mmc-pack.json"
   MkFile "$A_\PrismLauncher\instances\My 1.8.9\instance.cfg"
   MkFile "$SM_\Prism Launcher.lnk" 'lnk'
   MkFile "$L_\Cobblify Launcher\Cobblify Launcher.exe" 'stable'
   MkFile "$L_\club.cobblify.launcher\EBWebView\Default\x"
   MkFile "$SM_\Cobblify Launcher.lnk" 'lnk'
-  MkFile "$L_\Moonsworth Cache\y"
+  MkFile "$L_\Prism Helper Cache\y"
   MkFile "$L_\Google\Chrome\keep.txt"
   MkFile "$HOME_\Documents\keep me.txt"
   # Scoop's Prism: the version folder, a "current" junction to it, and a persisted folder.
@@ -173,15 +165,16 @@ function ClearProcs { [IO.File]::WriteAllText($PROCS, '', $UTF8) }
 function E([string]$p) { return [regex]::Escape($p) }
 
 function SimulateTesting {
-  MkFile "$HOME_\.lunarclient\settings\launcher.json" 'fresh lunar'
-  MkFile "$HOME_\.weave\mods\Cobblify-Lunar-0.17.0.jar" 'next jar'
+  MkFile "$A_\PrismLauncher\prismlauncher.cfg" 'fresh prism'
+  MkFile "$HOME_\.bedwarsqol\config.json" 'new config'
   MkFile "$HOME_\.cobblify\launcher-last-seen" '0.18.0-next.11'
-  MkFile "$A_\.minecraft\versions\1.8.9\1.8.9.jar" 'downloaded'
   MkFile "$L_\club.cobblify.launcher.next\EBWebView\x"
-  MkFile "$L_\Programs\Lunar Client\Lunar Client.exe" 'fresh install'
-  MkFile "$SM_\Lunar Client.lnk" 'fresh lnk'
-  MkFile "$L_\Programs\New Prism Folder Lunar\z"
-  MkFile "$L_\Lunar Client Cache\Cache\c"
+  MkFile "$L_\Programs\PrismLauncher\prismlauncher.exe" 'fresh install'
+  MkFile "$SM_\Prism Launcher.lnk" 'fresh lnk'
+  # A shortcut in a Start menu folder that did not exist at aside: swept, and its folder removed.
+  MkFile "$SM_\Scoop Apps\Prism Launcher.lnk" 'scoop lnk'
+  MkFile "$L_\Programs\New Prism Folder\z"
+  MkFile "$L_\Prism Cache\Cache\c"
 }
 
 try {
@@ -190,7 +183,7 @@ try {
   Write-Output '== status is read-only =='
   Populate; $before = Tree
   $rc = Run @('status')
-  if ($rc -eq 0 -and (OutHas 'present\s+\[lunar\]')) { Ok 'status lists present paths' } else { Bad "status output (exit $rc)"; Show }
+  if ($rc -eq 0 -and (OutHas 'present\s+\[prism\]')) { Ok 'status lists present paths' } else { Bad "status output (exit $rc)"; Show }
   ExpectTree $before 'status changes nothing'
   if (-not (Test-Path -LiteralPath "$HOME_\CobblifyStash")) { Ok 'status makes no stash' } else { Bad 'status made a stash' }
 
@@ -198,13 +191,13 @@ try {
   Populate; $before = Tree
   $rc = Run @('aside', 'all', '--yes')
   if ($rc -eq 0) { Ok 'aside all succeeds' } else { Bad "aside all exit $rc"; Show }
-  foreach ($p in @('.lunarclient', '.weave', '.cobblify', '.bedwarsqol', 'AppData\Roaming\PrismLauncher', 'AppData\Local\Programs\Lunar Client',
-                   'AppData\Local\Cobblify Launcher', 'AppData\Local\club.cobblify.launcher', 'AppData\Local\Moonsworth Cache',
-                   'AppData\Roaming\.minecraft\versions\1.8.9', 'scoop\apps\prismlauncher', 'Desktop\Lunar Client.lnk')) {
+  foreach ($p in @('.cobblify', '.bedwarsqol', 'AppData\Roaming\PrismLauncher', 'AppData\Local\Programs\PrismLauncher',
+                   'AppData\Local\Cobblify Launcher', 'AppData\Local\club.cobblify.launcher', 'AppData\Local\Prism Helper Cache',
+                   'scoop\apps\prismlauncher', 'Desktop\Prism Launcher.lnk')) {
     if (Test-Path -LiteralPath (Join-Path $HOME_ $p)) { Bad "still present after aside: $p" }
   }
   if ((Test-Path -LiteralPath "$HOME_\Documents\keep me.txt") -and (Test-Path -LiteralPath "$A_\.minecraft\saves\World\level.dat") -and (Test-Path -LiteralPath "$L_\Google\Chrome\keep.txt") -and (Test-Path -LiteralPath "$D_\desktop.ini")) {
-    Ok 'unrelated files untouched (other .minecraft content too)'
+    Ok 'unrelated files untouched (.minecraft too)'
   } else { Bad 'unrelated files moved' }
   if ((StateOf) -eq 'active') { Ok 'stash is active' } else { Bad 'stash state' }
   $junction = Join-Path (Stash) 'items\home\scoop\apps\prismlauncher\current'
@@ -215,42 +208,40 @@ try {
   ExpectTree $before 'every original path is identical after restore'
   $s = Stash
   if ((Test-Path -LiteralPath "$s\new\1\home\.cobblify\launcher-last-seen") -and (Test-Path -LiteralPath "$s\new\1\home\AppData\Local\club.cobblify.launcher.next") -and
-      (Test-Path -LiteralPath "$s\new\1\home\AppData\Local\Lunar Client Cache") -and (Test-Path -LiteralPath "$s\new\1\home\AppData\Local\Programs\New Prism Folder Lunar")) {
+      (Test-Path -LiteralPath "$s\new\1\home\AppData\Local\Prism Cache") -and (Test-Path -LiteralPath "$s\new\1\home\AppData\Local\Programs\New Prism Folder")) {
     Ok 'test-created items are under new\'
   } else { Bad 'new\ contents'; Get-ChildItem -LiteralPath "$s\new" -Recurse -Depth 4 | ForEach-Object { Write-Output "        $($_.FullName)" } }
   if ((StateOf) -eq 'restored') { Ok 'stash marked restored' } else { Bad 'stash state after restore' }
 
   Write-Output '== paths absent before testing are swept =='
-  Populate 'no-weave'; $before = Tree
-  if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside (no-weave) failed'; Show }
+  Populate 'sparse'; $before = Tree
+  if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside (sparse) failed'; Show }
   $inv = [IO.File]::ReadAllText((Join-Path (Stash) 'inventory.tsv'))
-  if ($inv -match ("absent" + $TAB + (E "$HOME_\.weave"))) { Ok 'absent paths recorded' } else { Bad 'absent not recorded' }
+  if ($inv -match ("absent" + $TAB + (E "$HOME_\.bedwarsqol"))) { Ok 'absent paths recorded' } else { Bad 'absent not recorded' }
   SimulateTesting
-  if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore (no-weave) failed'; Show }
+  if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore (sparse) failed'; Show }
   ExpectTree $before 'absent-before paths do not survive restore'
-  if ((Test-Path -LiteralPath "$(Stash)\new\1\home\.weave") -and (Test-Path -LiteralPath "$(Stash)\new\1\home\AppData\Roaming\.minecraft\versions\1.8.9")) {
-    Ok 'a created .weave and the downloaded 1.8.9 jar are under new\'
+  if ((Test-Path -LiteralPath "$(Stash)\new\1\home\.bedwarsqol") -and (Test-Path -LiteralPath "$(Stash)\new\1\home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Scoop Apps\Prism Launcher.lnk")) {
+    Ok 'a created .bedwarsqol and the new Scoop shortcut are under new\'
   } else { Bad 'absent-before items not in new\' }
-  if (-not (Test-Path -LiteralPath "$A_\.minecraft\versions")) { Ok 'the folder testing created for the jar is removed' } else { Bad 'empty versions folder left behind' }
+  if (-not (Test-Path -LiteralPath "$SM_\Scoop Apps")) { Ok 'the folder testing created for the shortcut is removed' } else { Bad 'empty Scoop Apps folder left behind' }
 
   Write-Output '== --data-only keeps the programs =='
   Populate; $before = Tree
-  if ((Run @('aside', 'lunar', '--data-only', '--yes')) -ne 0) { Bad 'aside --data-only failed'; Show }
-  if ((Test-Path -LiteralPath "$L_\Programs\Lunar Client\Lunar Client.exe") -and (Test-Path -LiteralPath "$SM_\Lunar Client.lnk") -and -not (Test-Path -LiteralPath "$HOME_\.lunarclient")) {
-    Ok 'Lunar program and shortcut kept, data moved'
+  if ((Run @('aside', 'prism', '--data-only', '--yes')) -ne 0) { Bad 'aside --data-only failed'; Show }
+  if ((Test-Path -LiteralPath "$L_\Programs\PrismLauncher\prismlauncher.exe") -and (Test-Path -LiteralPath "$SM_\Prism Launcher.lnk") -and -not (Test-Path -LiteralPath "$A_\PrismLauncher")) {
+    Ok 'Prism program and shortcut kept, data moved'
   } else { Bad 'data-only layout' }
-  if ((Test-Path -LiteralPath "$A_\PrismLauncher") -and (Test-Path -LiteralPath "$L_\Programs\PrismLauncher")) { Ok 'prism untouched in lunar mode' } else { Bad 'prism moved in lunar mode' }
   if (-not (Test-Path -LiteralPath "$HOME_\.cobblify")) { Ok "Cobblify's own state moves in every mode" } else { Bad '.cobblify stayed' }
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore after data-only failed'; Show }
   ExpectTree $before 'data-only round trip'
 
   Write-Output '== refusals =='
   Populate; $before = Tree
-  [IO.File]::WriteAllText($PROCS, "$L_\Programs\Lunar Client\Lunar Client.exe`n", $UTF8)
-  if ((Run @('aside', 'all', '--yes')) -ne 0 -and (OutHas 'close these first')) { Ok 'aside refuses while Lunar runs' } else { Bad 'aside ran while Lunar runs'; Show }
-  if (OutHas 'system tray') { Ok 'the refusal points at the tray' } else { Bad 'no tray hint' }
+  [IO.File]::WriteAllText($PROCS, "$L_\Programs\PrismLauncher\prismlauncher.exe`n", $UTF8)
+  if ((Run @('aside', 'all', '--yes')) -ne 0 -and (OutHas 'close these first')) { Ok 'aside refuses while Prism runs' } else { Bad 'aside ran while Prism runs'; Show }
   ExpectTree $before 'refused aside moved nothing'
-  [IO.File]::WriteAllText($PROCS, "$HOME_\.lunarclient\jre\zulu\bin\javaw.exe`n", $UTF8)
+  [IO.File]::WriteAllText($PROCS, "$A_\PrismLauncher\java\java-runtime-epsilon\bin\javaw.exe`n", $UTF8)
   if ((Run @('aside', 'all', '--yes')) -ne 0) { Ok 'aside refuses while the game JVM runs' } else { Bad 'aside ran while the game JVM runs' }
   [IO.File]::WriteAllText($PROCS, "C:\Somewhere\Cobblify Launcher (Next).exe`n", $UTF8)
   if ((Run @('aside', 'all', '--yes')) -ne 0) { Ok 'aside refuses while a Cobblify launcher runs' } else { Bad 'aside ran while Next runs' }
@@ -259,7 +250,7 @@ try {
   ClearProcs
   if ((Run @('restore', '--yes')) -ne 0) { Ok 'restore refuses with no active stash' } else { Bad 'restore without a stash' }
   if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside failed'; Show }
-  if ((Run @('aside', 'lunar', '--yes')) -ne 0) { Ok 'a second aside is refused' } else { Bad 'second aside allowed' }
+  if ((Run @('aside', 'prism', '--yes')) -ne 0) { Ok 'a second aside is refused' } else { Bad 'second aside allowed' }
   [IO.File]::WriteAllText($PROCS, "C:\Users\Public\CobblifyNext\0.18.0-next.11\Cobblify Launcher (Next).exe`n", $UTF8)
   if ((Run @('restore', '--yes')) -ne 0) { Ok 'restore refuses while Next runs' } else { Bad 'restore ran while Next runs' }
   ClearProcs
@@ -275,7 +266,7 @@ try {
 
   Write-Output '== a failed aside puts everything back =='
   Populate; $before = Tree
-  if ((Run @('aside', 'all', '--yes') @{ FRESH_FAIL_DST = 'items\\home\\\.lunarclient$' }) -ne 0) { Ok 'aside fails on an injected move error' } else { Bad 'aside should fail' }
+  if ((Run @('aside', 'all', '--yes') @{ FRESH_FAIL_DST = 'items\\home\\AppData\\Roaming\\PrismLauncher$' }) -ne 0) { Ok 'aside fails on an injected move error' } else { Bad 'aside should fail' }
   ExpectTree $before 'failed aside is fully rolled back'
   if ((StateOf) -eq 'aborted') { Ok 'stash not left active' } else { Bad 'stash state after rollback' }
   if ((Run @('aside', 'all', '--yes')) -eq 0) { Ok 'a new aside is allowed after a rollback' } else { Bad 'aside after rollback refused'; Show }
@@ -284,7 +275,7 @@ try {
 
   Write-Output '== a failed rollback leaves the stash active for restore =='
   Populate; $before = Tree
-  $rc = Run @('aside', 'all', '--yes') @{ FRESH_FAIL_DST = ('items\\home\\\.lunarclient$|^' + (E "$HOME_\.cobblify") + '$') }
+  $rc = Run @('aside', 'all', '--yes') @{ FRESH_FAIL_DST = ('items\\home\\AppData\\Roaming\\PrismLauncher$|^' + (E "$HOME_\.cobblify") + '$') }
   if ($rc -ne 0 -and (OutHas 'putting things back failed')) { Ok 'aside reports the failed rollback' } else { Bad 'rollback failure message'; Show }
   if ((StateOf) -eq 'active') { Ok 'stash stays active' } else { Bad 'stash state' }
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore after failed rollback'; Show }
@@ -294,14 +285,14 @@ try {
   Populate; $before = Tree
   if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside failed' }
   SimulateTesting
-  if ((Run @('restore', '--yes') @{ FRESH_FAIL_DST = ('^' + (E "$HOME_\.lunarclient") + '$') }) -ne 0) { Ok 'restore fails on an injected error' } else { Bad 'restore should fail' }
+  if ((Run @('restore', '--yes') @{ FRESH_FAIL_DST = ('^' + (E "$A_\PrismLauncher") + '$') }) -ne 0) { Ok 'restore fails on an injected error' } else { Bad 'restore should fail' }
   if (Test-Path -LiteralPath "$HOME_\.cobblify\launcher-preferences.json") { Ok 'earlier originals were returned before the failure' } else { Bad 'nothing returned' }
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'retried restore failed'; Show }
   ExpectTree $before 'retried restore is exact'
   if (-not (Get-ChildItem -LiteralPath "$(Stash)\new" -Recurse -Filter 'launcher-preferences.json' -ErrorAction SilentlyContinue)) { Ok 'a returned original is never swept on retry' } else { Bad 'returned original was swept' }
 
   Write-Output '== crash between intent and done, at every op =='
-  foreach ($c in @(@('stash', 'items\\home\\\.weave$'), @('sweep', 'new\\1\\home\\\.cobblify$'), @('return', ('^' + (E "$HOME_\.lunarclient") + '$')))) {
+  foreach ($c in @(@('stash', 'items\\home\\\.bedwarsqol$'), @('sweep', 'new\\1\\home\\\.cobblify$'), @('return', ('^' + (E "$A_\PrismLauncher") + '$')))) {
     $op = $c[0]; $pat = $c[1]
     Populate; $before = Tree
     if ($op -eq 'stash') { $rc = Run @('aside', 'all', '--yes') @{ FRESH_CRASH_DST = $pat } }
@@ -324,7 +315,7 @@ try {
   Populate; $before = Tree
   $rc = Run @('aside', 'all', '--yes') @{ FRESH_JOURNAL_RO_DST = 'items\\home\\\.cobblify$' }
   if ($rc -ne 0 -and (OutHas 'cannot write the stash journal')) { Ok 'aside names the journal' } else { Bad 'journal failure message'; Show }
-  if ((Test-Path -LiteralPath "$HOME_\.weave") -and (Test-Path -LiteralPath "$HOME_\.lunarclient")) { Ok 'nothing moves once the journal cannot be written' } else { Bad 'items moved without a journal record' }
+  if ((Test-Path -LiteralPath "$HOME_\.bedwarsqol") -and (Test-Path -LiteralPath "$A_\PrismLauncher")) { Ok 'nothing moves once the journal cannot be written' } else { Bad 'items moved without a journal record' }
   if ((StateOf) -eq 'active') { Ok 'the stash stays active for restore' } else { Bad 'stash state' }
   [IO.File]::SetAttributes((Join-Path (Stash) 'journal.tsv'), [IO.FileAttributes]::Normal)
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore after a journal failure'; Show }
@@ -344,21 +335,21 @@ try {
   if ($st -ne 'active') { Ok 'no active stash left behind' } else { Bad 'stash left active' }
 
   Write-Output '== a resumed sweep still removes the folders testing created =='
-  Populate 'no-weave'; $before = Tree
+  Populate 'sparse'; $before = Tree
   if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside failed' }
   SimulateTesting
-  $rc = Run @('restore', '--yes') @{ FRESH_CRASH_DST = 'new\\1\\home\\AppData\\Roaming\\\.minecraft\\versions\\1\.8\.9$' }
-  if ($rc -eq 7 -and (Test-Path -LiteralPath "$A_\.minecraft\versions")) { Ok 'the crash left the new versions folder behind' } else { Bad "crash did not interrupt the sweep (exit $rc)"; Show }
+  $rc = Run @('restore', '--yes') @{ FRESH_CRASH_DST = 'new\\1\\home\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Scoop Apps\\Prism Launcher\.lnk$' }
+  if ($rc -eq 7 -and (Test-Path -LiteralPath "$SM_\Scoop Apps")) { Ok 'the crash left the new Scoop Apps folder behind' } else { Bad "crash did not interrupt the sweep (exit $rc)"; Show }
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'retried restore failed'; Show }
   ExpectTree $before 'the retried restore removes the folder testing created'
 
   Write-Output '== Explorer files are ignored =='
   Populate; $before = Tree
   if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside failed' }
-  MkFile "$(Stash)\items\home\.lunarclient\desktop.ini" 'explorer'
+  MkFile "$(Stash)\items\home\AppData\Roaming\PrismLauncher\desktop.ini" 'explorer'
   MkFile "$(Stash)\items\home\.cobblify\Thumbs.db" 'explorer'
   if ((Run @('restore', '--yes')) -eq 0) { Ok 'desktop.ini / Thumbs.db written while stashed do not fail the check' } else { Bad 'Explorer files failed the check'; Show }
-  Remove-Item -LiteralPath "$HOME_\.lunarclient\desktop.ini", "$HOME_\.cobblify\Thumbs.db" -Force
+  Remove-Item -LiteralPath "$A_\PrismLauncher\desktop.ini", "$HOME_\.cobblify\Thumbs.db" -Force
   ExpectTree $before 'round trip apart from the Explorer files'
 
   Write-Output '== a file changed while stashed is reported =='
@@ -372,9 +363,9 @@ try {
   Write-Output '== a Desktop outside the profile is never touched =='
   Populate; $before = Tree
   $otherDesk = Join-Path $T 'OtherDrive\Desktop'
-  MkFile "$otherDesk\Lunar Client.lnk" 'elsewhere'
+  MkFile "$otherDesk\Prism Launcher.lnk" 'elsewhere'
   if ((Run @('aside', 'all', '--yes') @{ FRESH_DESKTOP = $otherDesk }) -eq 0) { Ok 'aside succeeds' } else { Bad 'aside failed'; Show }
-  if (Test-Path -LiteralPath "$otherDesk\Lunar Client.lnk") { Ok 'the outside shortcut stays' } else { Bad 'outside shortcut moved' }
+  if (Test-Path -LiteralPath "$otherDesk\Prism Launcher.lnk") { Ok 'the outside shortcut stays' } else { Bad 'outside shortcut moved' }
   if ((Run @('restore', '--yes') @{ FRESH_DESKTOP = $otherDesk }) -ne 0) { Bad 'restore failed'; Show }
   ExpectTree $before 'round trip with an outside Desktop'
 
@@ -391,7 +382,7 @@ try {
   if (-not (Test-Path -LiteralPath "$HOME_\Games\Prism") -and -not (Test-Path -LiteralPath "$HOME_\MC\Instances")) {
     Ok 'the remembered portable Prism and its absolute InstanceDir are set aside'
   } else { Bad 'portable Prism or its instances stayed' }
-  if (Test-Path -LiteralPath "$HOME_\.lunarclient") { Ok 'Lunar untouched in prism mode' } else { Bad 'lunar moved' }
+  if (Test-Path -LiteralPath "$A_\.minecraft\saves\World\level.dat") { Ok 'unrelated files untouched in prism mode' } else { Bad 'unrelated files moved' }
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore failed'; Show }
   ExpectTree $before 'round trip with a portable Prism and a custom InstanceDir'
 
@@ -403,9 +394,6 @@ try {
   if ($rc -ne 0 -and (OutHas 'outside your user folder')) { Ok 'a Prism data folder outside the profile stops aside' } else { Bad "outside data accepted (exit $rc)"; Show }
   ExpectTree $before 'nothing moved'
   if (-not (Stash)) { Ok 'no stash made' } else { Bad 'a stash was made' }
-  if ((Run @('aside', 'lunar', '--yes') @{ PRISMLAUNCHER_DATA_DIR = $outside }) -eq 0) { Ok 'lunar mode does not care about Prism folders' } else { Bad 'lunar mode refused'; Show }
-  if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore failed'; Show }
-  ExpectTree $before 'lunar-mode round trip'
 
   Write-Output '== review code-1: paths are compared resolved, every Prism the launcher knows, any Java =='
   Populate; $before = Tree
@@ -520,14 +508,42 @@ try {
   if ((Run @('restore', '--yes')) -ne 0) { Bad 'restore failed'; Show }
   ExpectTree $before 'Scoop data-only round trip'
 
-  Write-Output "== Weave's jar is found at the home-based path, whatever %APPDATA% is =="
+  Write-Output '== a %APPDATA% redirected outside the profile is never touched =='
   Populate; $before = Tree
   $roaming = Join-Path $T 'Redirected\Roaming'
-  [void][IO.Directory]::CreateDirectory($roaming)
-  if ((Run @('aside', 'lunar', '--yes') @{ FRESH_APPDATA = $roaming }) -eq 0) { Ok 'aside succeeds with %APPDATA% elsewhere' } else { Bad 'aside failed'; Show }
-  if (-not (Test-Path -LiteralPath "$A_\.minecraft\versions\1.8.9")) { Ok "the home-based 1.8.9 folder is set aside" } else { Bad '1.8.9 folder stayed' }
+  MkFile "$roaming\PrismLauncher\prismlauncher.cfg" 'redirected'
+  if ((Run @('aside', 'all', '--yes') @{ FRESH_APPDATA = $roaming }) -eq 0) { Ok 'aside succeeds with %APPDATA% elsewhere' } else { Bad 'aside failed'; Show }
+  if (Test-Path -LiteralPath "$roaming\PrismLauncher\prismlauncher.cfg") { Ok 'the redirected Prism data stays where it is' } else { Bad 'redirected data moved' }
+  if (-not (Test-Path -LiteralPath "$HOME_\.cobblify")) { Ok "Cobblify's own state in the profile is still set aside" } else { Bad '.cobblify stayed' }
   if ((Run @('restore', '--yes') @{ FRESH_APPDATA = $roaming }) -ne 0) { Bad 'restore failed'; Show }
   ExpectTree $before 'round trip with %APPDATA% elsewhere'
+
+  Write-Output '== a stash from an older version, with a group this one does not know, restores whole =='
+  # An older version stashed groups this one no longer has. The group is only a label in the
+  # inventory, so relabel a real stash: every item must come back identical, an untouched path
+  # must stay untouched, and an absent-at-aside path testing created is moved to new\, never
+  # deleted.
+  Populate
+  MkFile "$HOME_\.retired-client\settings.json" 'theirs'
+  $before = Tree
+  if ((Run @('aside', 'all', '--yes')) -ne 0) { Bad 'aside failed'; Show }
+  $s = Stash
+  $invFile = Join-Path $s 'inventory.tsv'
+  $rows = @([IO.File]::ReadAllLines($invFile, $UTF8) | Where-Object { $_ } | ForEach-Object {
+    $f = $_.Split("`t"); if ($f[0] -eq 'prism') { $f[0] = 'retired' }; $f -join $TAB
+  })
+  $rows += (@('retired', 'untouched', "$HOME_\.retired-client", '-') -join $TAB)
+  $rows += (@('retired', 'absent', "$L_\Programs\Retired Client", '-') -join $TAB)
+  [IO.File]::WriteAllText($invFile, (($rows -join "`n") + "`n"), $UTF8)
+  [IO.File]::WriteAllText((Join-Path $s 'mode'), "retired`n0`n", $UTF8)
+  if (([IO.File]::ReadAllText($invFile)) -match ("(?m)^retired" + $TAB + "present" + $TAB)) { Ok 'the stash now holds items of a group this version does not know' } else { Bad 'relabelling the stash failed' }
+  MkFile "$HOME_\.cobblify\launcher-last-seen" '0.18.0-next.11'
+  MkFile "$L_\Programs\Retired Client\client.exe" 'installed while testing'
+  $rc = Run @('restore', '--yes')
+  if ($rc -eq 0) { Ok 'restore of an older stash succeeds' } else { Bad "older stash restore exit $rc"; Show }
+  if (Test-Path -LiteralPath "$s\new\1\home\AppData\Local\Programs\Retired Client\client.exe") { Ok 'a path of the unknown group created while testing is moved to new\, not deleted' } else { Bad 'unknown-group path not in new\' }
+  ExpectTree $before 'every item of the unknown group is returned identical; untouched stays untouched'
+  if ((StateOf) -eq 'restored') { Ok 'the older stash is marked restored' } else { Bad 'older stash state' }
 } finally {
   foreach ($k in @('FRESH_HOME', 'FRESH_APPDATA', 'FRESH_LOCALAPPDATA', 'FRESH_DESKTOP', 'FRESH_PROCS', 'FRESH_NO_REGISTRY', 'FRESH_STAMP',
                    'FRESH_PROGRAMFILES', 'FRESH_PROGRAMDATA', 'FRESH_PRISM_INSTALLDIR')) {

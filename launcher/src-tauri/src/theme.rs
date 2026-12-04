@@ -1,8 +1,8 @@
 //! The game's own accent and font, so the launcher looks like the client you play (0.18
 //! decision 8). Read-only: the mod owns `cobblify.json`.
 //!
-//! - Lunar: `~/.cobblify/cobblify.json` (lunar SettingsManager.settingsFile).
-//! - Forge: `<instance game dir>/config/cobblify.json` (Forge's config dir).
+//! - Prism (kind "prism"): `<instance game dir>/config/cobblify.json` of Cobblify's
+//!   Ornithe instance (`ornithe::saved_game_dir`).
 //!
 //! Tokens are passed through as written, lowercased; the frontend maps them to colours with a
 //! table checked against `GuiTheme.Accent`. Anything missing or malformed reads as "no
@@ -20,11 +20,10 @@ pub struct GameTheme {
     pub font: Option<String>,
 }
 
-/// Where the config of `kind` ("lunar" or "forge") lives, if it can be known.
-pub fn config_path(home: &Path, kind: &str, forge_game_dir: Option<&str>) -> Option<PathBuf> {
+/// Where the config of `kind` ("prism") lives, if it can be known.
+pub fn config_path(kind: &str, game_dir: Option<&str>) -> Option<PathBuf> {
     match kind {
-        "lunar" => Some(home.join(".cobblify").join("cobblify.json")),
-        "forge" => forge_game_dir.map(|dir| Path::new(dir).join("config").join("cobblify.json")),
+        "prism" => game_dir.map(|dir| Path::new(dir).join("config").join("cobblify.json")),
         _ => None,
     }
 }
@@ -103,10 +102,8 @@ mod tests {
 
     #[test]
     fn config_paths() {
-        let home = Path::new("/h");
-        assert_eq!(config_path(home, "lunar", None), Some(PathBuf::from("/h/.cobblify/cobblify.json")));
-        assert_eq!(config_path(home, "forge", Some("/i/.minecraft")), Some(PathBuf::from("/i/.minecraft/config/cobblify.json")));
-        assert_eq!(config_path(home, "forge", None), None);
-        assert_eq!(config_path(home, "other", None), None);
+        assert_eq!(config_path("prism", Some("/i/.minecraft")), Some(PathBuf::from("/i/.minecraft/config/cobblify.json")));
+        assert_eq!(config_path("prism", None), None);
+        assert_eq!(config_path("other", Some("/i/.minecraft")), None);
     }
 }

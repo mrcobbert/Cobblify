@@ -24,7 +24,7 @@ const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the download may go without receiving any bytes. This is deliberately a per-read
 /// budget, not a deadline on the whole transfer: a big bundle on a slow line is not a failure.
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// How often the download loop may stop to scan for a running game and emit progress.
+/// How often the download loop may emit progress.
 const CHUNK_REPORT_INTERVAL: Duration = Duration::from_millis(500);
 /// ...and how much progress forces a report before that interval is up.
 const CHUNK_REPORT_BYTES: u64 = 1024 * 1024;
@@ -586,7 +586,7 @@ fn download_client(connect: Duration, read: Duration) -> reqwest::Result<reqwest
 
 /// L12: keeps the per-chunk work in the download loop down to one report per
 /// `CHUNK_REPORT_INTERVAL` or per `CHUNK_REPORT_BYTES`, whichever comes first. The first
-/// chunk always reports, so a download shows progress (and notices a game) immediately.
+/// chunk always reports, so a download shows progress immediately.
 struct ChunkThrottle {
     last: Option<Instant>,
     last_bytes: u64,
@@ -616,19 +616,17 @@ impl ChunkThrottle {
     }
 }
 
-/// L13: the single decision both pause-for-a-running-game paths take. The download loop and
-/// `install_update` must agree, or one of them pauses without anything to wake it up.
+/// L13: the single decision a pause for a running game takes (`install_update` during a
+/// launch or a game session): pause, and arm the waiter that wakes the update again.
 fn pause_for_game() -> (UpdateState, &'static str, bool) {
     (UpdateState::Paused, "game_active", true)
 }
 
-/// L13: re-checks once the game exits, and resumes the download if there is still one to do.
-/// A cached bundle comes back as `Ready`, so this only restarts an unfinished download.
+/// L13: re-checks the update, and resumes the download if there is still one to do. A cached
+/// bundle comes back as `Ready`, so this only restarts an unfinished download. (No running
+/// Prism game is waited for here: that check does not exist yet.)
 fn arm_game_exit_waiter(service: UpdaterService, app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        while crate::proc::game_jvm_running(&service.home) {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
         if service.status().pause_reason.as_deref() == Some("game_active") {
             let next = service.check(&app, false).await;
             if matches!(
@@ -740,22 +738,9 @@ async fn download_update(service: UpdaterService, app: AppHandle) {
             finish_task(&service);
             return;
         }
-        // The game scan and the status event are the expensive part of this loop; a chunk can
-        // be a few kilobytes, so both are rate limited rather than run per chunk.
+        // The status event is the expensive part of this loop; a chunk can be a few
+        // kilobytes, so it is rate limited rather than run per chunk.
         let report = throttle.due(Instant::now(), offset);
-        if report && crate::proc::game_jvm_running(&service.home) {
-            let (state, reason, arm_waiter) = pause_for_game();
-            service.set_status(&app, |status| {
-                status.state = state;
-                status.pause_reason = Some(reason.into());
-            });
-            service.send_event("download_paused");
-            finish_task(&service);
-            if arm_waiter {
-                arm_game_exit_waiter(service.clone(), app.clone());
-            }
-            return;
-        }
         let chunk = match chunk {
             Ok(chunk) => chunk,
             Err(_) => {
@@ -926,7 +911,7 @@ pub async fn install_update(
             .state(),
         crate::lifecycle::Lifecycle::Launching | crate::lifecycle::Lifecycle::Active
     );
-    if active_session || crate::proc::game_jvm_running(&service.home) {
+    if active_session {
         let (state, reason, arm_waiter) = pause_for_game();
         let snapshot = service.set_status(&app, |status| {
             status.state = state;
@@ -1257,8 +1242,8 @@ mod tests {
         );
     }
 
-    /// L12: the per-chunk game scan and status event are the expensive part of the download
-    /// loop. They may run at most once per 500 ms or per MiB, and always on the first chunk.
+    /// L12: the per-chunk status event is the expensive part of the download loop. It may
+    /// run at most once per 500 ms or per MiB, and always on the first chunk.
     #[test]
     fn chunk_throttle_reports_on_time_or_bytes() {
         let start = std::time::Instant::now();
@@ -1294,8 +1279,8 @@ mod tests {
         );
     }
 
-    /// L13: both callers that find a game running take the same decision - pause with
-    /// `game_active` AND arm the waiter that re-checks once the game exits.
+    /// L13: a pause for a running game is one decision - pause with `game_active` AND arm
+    /// the waiter that wakes the update again.
     #[test]
     fn pause_for_game_pauses_and_arms_the_exit_waiter() {
         let (state, reason, arm_waiter) = pause_for_game();
@@ -1327,7 +1312,7 @@ mod tests {
         let pauses = code.matches("= pause_for_game()").count();
         let arms = code.matches("arm_game_exit_waiter(").count()
             - code.matches("fn arm_game_exit_waiter(").count();
-        assert_eq!(pauses, 2, "the download loop and install_update are the two pause sites");
+        assert_eq!(pauses, 1, "install_update is the pause site");
         assert_eq!(
             arms, pauses,
             "every pause site must arm the waiter: {arms} arming calls for {pauses} pauses"

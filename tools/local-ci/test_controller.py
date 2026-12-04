@@ -62,7 +62,8 @@ class Harness:
         self.mac.mkdir()
         self.windows_state = self.root / 'windows.runner'
         self.windows_hook = self.root / 'windows-hook.ps1'
-        (self.root / 'gradle.properties').write_text('mod_version=0.18.1\n')
+        (self.root / 'ornithe').mkdir()
+        (self.root / 'ornithe/gradle.properties').write_text('mod_version=0.18.1\n')
         self.processes = []
         self.events = []
         self.registrations = []

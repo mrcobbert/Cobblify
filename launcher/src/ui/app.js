@@ -1,19 +1,18 @@
 /**
  * The 0.18 launcher's home window, ported from the prototype (proto/servers.js): the bare header with the wordmark
- * and Preview tag, one left column with Launch, Settings and the client menu, the 3D island free on the right,
- * the settings sheet, What's New and the release-notes history.
+ * and Preview tag, one left column with Launch and Settings, the 3D island free on the right, the settings sheet,
+ * What's New and the release-notes history.
  *
  * It owns the DOM and the layout passes that keep every edge on whole device pixels; main.js owns the backend and
  * hands it a model (ui/model.js) plus the actions below. The prototype's demo, playground, QA hooks and mock window
  * frame are not part of it.
  *
- * actions: play(id), select(id), setupNow(id), get(id), add(addDescriptor), download(id), openClient(id),
- *          retrySetup(), repairSetup(id), setupPrism(), pick(instanceId), change(), refresh(), repairPref(),
- *          update(action), setOverlay(on), setAutoUpdate(on), setDev(on), repairLunar(), idle()
+ * actions: play(), download(id), openClient(id), retrySetup(), repairSetup(), setupPrism(), change(), refresh(),
+ *          repairPref(), update(action), setOverlay(on), setAutoUpdate(on), setDev(on)
  */
 import { KEY_WHITE, keyVars, shade, wordmark } from "./kit.js";
 import { ART, CL, T, esc, pix, pixSh, quarter, trimArt } from "./art.js";
-import { channelOf, fmtDate, noteFor, whatsNewItems } from "./notes.js";
+import { channelOf, fmtDate, whatsNewItems, whatsNewNotes } from "./notes.js";
 import NOTES from "../release-notes.json";
 import * as I3 from "./island3d.js";
 import fallbackSrc from "./island-fallback.png";
@@ -34,14 +33,15 @@ export function createApp(app, actions) {
 
   let H = null; // home model
   let S = null; // sheet model
-  let version = "", devTag = false;
+  /* previous: the highest version opened before this update (open_info), which What's New lists the notes after */
+  let version = "", previous = null, devTag = false;
   let view = "home";
-  let menuOpen = false, sheetOpen = false, historyFromSheet = false, modal = null, histSel = NOTES[0]?.version ?? null;
+  let sheetOpen = false, historyFromSheet = false, modal = null, histSel = NOTES[0]?.version ?? null;
   let active = true;
   let sheetFocus = null; // action to restore after a focused sheet key is temporarily disabled
   let sheetFocusTimer = null;
 
-  app.innerHTML = `<div id="main"></div><aside class="sheet" id="sheet" role="dialog" aria-label="Settings"></aside><div id="layer"></div><div id="istage" aria-hidden="true"></div>`;
+  app.innerHTML = `<div id="main"></div><aside class="sheet" id="sheet" role="dialog" aria-label="Settings"></aside><div id="layer"></div><div id="istage" aria-hidden="true"></div><div class="tbar" data-tauri-drag-region aria-hidden="true"></div>`;
 
   /* ---------- header ---------- */
   const updReady = () => !!H?.updReady;
@@ -78,11 +78,11 @@ export function createApp(app, actions) {
     return `--ink:${ink};--ink2:${ink2};--ink-sh:${shadow ? quarter(ink) : "transparent"};--ink2-sh:${shadow ? quarter(ink2) : "transparent"}`;
   }
 
-  /* "Launch Cobblify" (the user, 2026-10-04); "Launch" only if a window is too narrow. The client's icon says which. */
+  /* "Launch Cobblify" (the user, 2026-10-04); "Launch" only if a window is too narrow. Prism's icon says where. */
   const PLAY_LABELS = ["Launch Cobblify", "Launch"];
   function heroHTML(hd) {
     const ink = heroInk();
-    /* setup: a slim bar, what it's doing under it on the left, and when setup needs you (Sign in to Lunar) the one
+    /* setup: a slim bar, what it's doing under it on the left, and when setup needs you (Sign in to Prism) the one
      * key that does it under it on the right; the bar keeps its progress meanwhile */
     if (hd.kind === "slim") {
       const k = hd.open ? `<button class="key" data-act="open-client" data-id="${esc(hd.open.id)}">${T(hd.open.label, "sh")}</button>` : "";
@@ -94,153 +94,33 @@ export function createApp(app, actions) {
         <span class="fill"></span><span class="lab">${T(hd.label)}</span><span class="lab on" aria-hidden="true">${T(hd.label)}</span></button>`;
     }
     if (hd.kind === "wait") return `<button class="key hero prog wait static" aria-disabled="true"><span class="lab">${T(hd.label, "sh")}</span></button>`;
-    /* no client yet: one key shaped like Launch, in Launch's place, with no arrow; the whole key opens the menu of
-     * clients to set up */
-    if (hd.kind === "setup") {
-      const labs = ["Choose Your Setup", "Choose"].map((s, i) => `<span class="t pl${i ? "" : " cur"}">${esc(s)}</span>`).join("");
-      return `<div class="split" style="${ink}"><button class="key acc hero play setup" data-act="menu" aria-haspopup="menu" aria-controls="client-menu" aria-expanded="${menuOpen}"><span class="pls">${labs}</span></button></div>`;
-    }
     if (hd.kind === "play") {
-      const cl = CL[H.sel], labs = PLAY_LABELS.map((s, i) => `<span class="t pl${i ? "" : " cur"}">${esc(s)}</span>`).join("");
-      return `<div class="split" style="${ink}"><button class="key acc hero play" data-act="play" aria-label="Launch Cobblify in ${esc(cl.name)}"><span class="pi">${pixSh(trimArt(cl.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${labs}</span><span class="psp" aria-hidden="true"></span></button><button class="key acc caret" data-act="menu" aria-haspopup="menu" aria-controls="client-menu" aria-expanded="${menuOpen}" aria-label="Choose a client" title="Choose a client">${pixSh(ART.caret, "var(--ink)", null, "var(--ink-sh)")}</button></div>`;
+      const cl = CL.prism, labs = PLAY_LABELS.map((s, i) => `<span class="t pl${i ? "" : " cur"}">${esc(s)}</span>`).join("");
+      return `<div class="split" style="${ink}"><button class="key acc hero play" data-act="play" aria-label="Launch Cobblify in ${esc(cl.name)}"><span class="pi">${pixSh(trimArt(cl.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${labs}</span><span class="psp" aria-hidden="true"></span></button></div>`;
     }
     return `<button class="key acc hero" style="${ink}" data-act="${hd.act}">${T(hd.label)}</button>`;
   }
 
-  function leadHTML(lead) {
-    if (!lead || lead.kind !== "choose") return "";
-    return `<div class="choices" role="radiogroup" aria-label="Prism instances">${lead.candidates
-      .map((c) => `<button class="choice${c.id === lead.picked ? " on" : ""}" role="radio" aria-checked="${c.id === lead.picked}" data-act="pick" data-id="${esc(c.id)}"><span class="cx">${T(c.name, "sh")}${c.detail ? T(c.detail, "mid") : ""}</span><span class="ck">${c.id === lead.picked ? pix(ART.check, "var(--acc)") : ""}</span></button>`)
-      .join("")}</div>`;
-  }
-
-  /* under the full-height key: what's pending on the left, the key that helps on the right (the install wait, a Lunar
-   * not on 1.8.9), or what went wrong (Cobblify didn't load) */
+  /* under the full-height key: what's pending on the left, the key that helps on the right (the install wait), or
+   * what went wrong (Cobblify didn't load) */
   function underHTML(u) {
     if (!u) return "";
     if (u.kind === "install") return `<div class="under wait">${T("Install " + CL[u.id].short, "sh")}<button class="key" data-act="download" data-id="${esc(u.id)}">${T("Download", "sh")}</button></div>`;
-    if (u.kind === "setLunar") return `<div class="under wait">${T("Set Lunar to 1.8.9", "sh")}<button class="key" data-act="open-client" data-id="lunar">${T("Open", "sh")}</button></div>`;
     if (u.kind === "notLoaded") return `<div class="under wait">${T("Cobblify didn't load", "sh")}</div>`;
     return "";
   }
 
-  /* Home's left side is the button and nothing else: the button says what to do; progress and waits are its face;
-   * Prism's instance choice is the only other control. What a status line would say is
-   * read out to screen readers. With nothing set up the key stands alone in the middle and the island waits. */
+  /* Home's left side is the button and nothing else: the button says what to do; progress and waits are its face.
+   * What a status line would say is read out to screen readers. With nothing set up the key stands alone in the
+   * middle and the island waits. */
   function homeHTML() {
-    const lead = leadHTML(H.lead);
     const side = (H.keys || []).map((x, i) => `<button class="key" data-act="${x.act}" data-k="${i}">${T(x.label, "sh")}</button>`).join("");
     return `<div class="body home${H.solo ? " solo" : ""}">
-      <section class="col" aria-label="Play"><div class="grp${lead ? " lit" : ""}"><p class="sr" role="status" aria-live="polite">${esc(H.said || "")}</p>${lead ? `<div class="lead">${lead}</div>` : ""}
+      <section class="col" aria-label="Play"><div class="grp"><p class="sr" role="status" aria-live="polite">${esc(H.said || "")}</p>
         <div class="go"><div class="launch-row"><div class="heros">${heroHTML(H.hero)}${underHTML(H.under)}</div>${gearKey()}</div>${side ? `<div class="keys2">${side}</div>` : ""}</div></div></section>
       <div class="art" id="art"><img id="isl" alt="" src="${fallbackSrc}"></div>
     </div>`;
   }
-
-  /* ---------- the client menu (Launch's ▾) ---------- */
-  function menuHTML() {
-    if (!menuOpen || !H || view !== "home" || !hasMenu()) return "";
-    const art = (id) => pixSh(CL[id].art, "var(--hi)", "var(--mid)", "var(--ish1,transparent)", "var(--ish2,transparent)");
-    const dlMark = () => pixSh(ART.dl, "var(--mid)", null, "var(--ish1,transparent)");
-    /* nothing set up yet: the two clients, either one sets up (its download page first if it isn't installed). Waiting
-     * for an added client's install: the set-up clients (one returns to Launch for it), then the missing one. */
-    if (H.hero.kind === "setup") {
-      const label = (id) => (H.clients.length ? CL[id].name : CL[id].pick);
-      return `<div class="menu" id="client-menu" role="menu" tabindex="-1" aria-label="Set up" style="--acc-q:${quarter(KEY_WHITE)}">${(H.setupMenu || [])
-        .map((c) => `<button class="mrow" role="menuitem" tabindex="-1" data-act="${c.ready ? "sel" : c.installed ? "setup-now" : "get"}" data-id="${c.id}"${c.installed ? "" : ` aria-label="${esc(CL[c.id].name)}, download"`}><span class="tile">${art(c.id)}</span>${T(label(c.id), "sh grow")}<span class="ck">${c.installed ? "" : dlMark()}</span></button>`)
-        .join("")}</div>`;
-    }
-    const rows = H.clients.map((id) => `<button class="mrow" role="menuitemradio" tabindex="-1" aria-checked="${id === H.sel}" data-act="sel" data-id="${id}"><span class="tile">${art(id)}</span>${T(CL[id].name, "sh grow")}<span class="ck">${id === H.sel ? pixSh(ART.check, "var(--acc)", null, "var(--ish-ck,transparent)") : ""}</span></button>`).join("");
-    const a = H.add;
-    const add = a ? `<div class="mdiv" role="separator"></div><button class="mrow madd" role="menuitem" tabindex="-1" data-act="add-client"${a.installed ? "" : ` aria-label="Add ${esc(CL[a.id].short)}, download"`}><span class="tile add">${pixSh(ART.plus, "currentColor", null, "var(--ish1,transparent)")}</span>${T("Add " + CL[a.id].short, "grow")}<span class="ck">${a.installed ? "" : dlMark()}</span></button>` : "";
-    return `<div class="menu" id="client-menu" role="menu" tabindex="-1" aria-label="Clients" style="--acc-q:${quarter(KEY_WHITE)}">${rows}${add}</div>`;
-  }
-  /* the menu exists only while a key opens it: Launch's arrow, or the whole Choose Your Setup key */
-  const hasMenu = () => !!H && !H.launching && (H.hero.kind === "play" || H.hero.kind === "setup");
-  const menuKey = () => $(".caret") || $(".hero.setup");
-  /* The menu sits on the Launch half's left edge, exactly as wide, 2 su below the split; it opens upward only if it
-   * can't fit below and there is more room above, never into the header row. Whole su, device-pixel snapped. */
-  function placeMenu() {
-    fitPlay();
-    const m = $("#layer .menu"), k = menuKey();
-    if (!m) return;
-    if (!k) { menuOpen = false; m.remove(); return; }
-    const a = app.getBoundingClientRect(), r = $(".split").getBoundingClientRect(), hb = $(".split .hero").getBoundingClientRect(), d = dpr(), su = suPx(), snap = (v) => Math.round(v * d) / d;
-    const Hh = app.clientHeight, hdr = $(".hdr");
-    Object.assign(m.style, { maxHeight: "", width: snap(hb.width) + "px" });
-    const top = Math.max(su, hdr ? hdr.getBoundingClientRect().bottom - a.top : 0), gap = 2 * su, sTop = r.top - a.top, sBot = r.bottom - a.top;
-    const roomUp = Math.floor((sTop - gap - top) / su) * su, roomDown = Math.floor((Hh - su - sBot - gap) / su) * su;
-    let h = m.getBoundingClientRect().height;
-    const up = h > roomDown && roomUp > roomDown;
-    if (h > (up ? roomUp : roomDown)) { h = Math.max(4 * su, up ? roomUp : roomDown); m.style.maxHeight = h + "px"; }
-    m.style.left = snap(hb.left - a.left) + "px";
-    m.style.top = snap(up ? sTop - gap - h : sBot + gap) + "px";
-    nudge(m);
-  }
-  function toggleMenu(open, which) {
-    menuOpen = open == null ? !menuOpen : open;
-    const l = $("#layer"), was = l.querySelector(".menu"), inside = !!was && was.contains(doc.activeElement);
-    l.querySelectorAll(".menu").forEach((x) => x.remove());
-    const k = menuKey();
-    if (k) k.setAttribute("aria-expanded", String(menuOpen));
-    if (!menuOpen) { if (inside && k) k.focus({ preventScroll: true }); return; }
-    l.insertAdjacentHTML("beforeend", menuHTML());
-    placeMenu();
-    const rows = [...l.querySelectorAll(".menu .mrow")];
-    const f = which === "first" ? rows[0] : which === "last" ? rows[rows.length - 1] : rows.find((x) => x.getAttribute("aria-checked") === "true") || rows[0];
-    if (f) { if (which) f.closest(".menu").classList.add("kb"); f.focus({ preventScroll: true }); }
-  }
-  /* WAI-ARIA menu button: on the ▾, Down/Up open it on the first/last row; in it, Up/Down move and wrap, Home/End
-   * jump, a letter jumps to the next client starting with it, Enter/Space choose, Tab closes. Esc is the global
-   * handler's first step. */
-  function menuKeys(e) {
-    if (!active || modal || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !H || view !== "home") return;
-    const onCaret = !!e.target.closest?.(".caret,.hero.setup");
-    if (!menuOpen) {
-      if (onCaret && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); toggleMenu(true, e.key === "ArrowUp" ? "last" : "first"); }
-      return;
-    }
-    const m = $("#layer .menu");
-    if (!m || !(m.contains(e.target) || onCaret)) return;
-    const rows = [...m.querySelectorAll(".mrow")], n = rows.length, i = rows.indexOf(doc.activeElement);
-    let to = null;
-    if (e.key === "ArrowDown") to = rows[i < 0 ? 0 : (i + 1) % n];
-    else if (e.key === "ArrowUp") to = rows[i < 0 ? n - 1 : (i - 1 + n) % n];
-    else if (e.key === "Home" || e.key === "PageUp") to = rows[0];
-    else if (e.key === "End" || e.key === "PageDown") to = rows[n - 1];
-    else if (e.key === "Tab") { toggleMenu(false); const k = menuKey(); k?.focus({ preventScroll: true }); return; }
-    else if (e.key.length === 1 && /\S/.test(e.key)) {
-      const ch = e.key.toLowerCase(), order = rows.slice(i + 1).concat(rows.slice(0, i + 1));
-      to = order.find((x) => x.dataset.act === "sel" && x.textContent.trim().toLowerCase().startsWith(ch)) || null;
-      if (!to) return;
-    }
-    if (!to) return;
-    e.preventDefault();
-    m.classList.add("kb");
-    to.focus({ preventScroll: true });
-  }
-  app.addEventListener("keydown", menuKeys);
-  /* the pointer and the keys share one current row */
-  app.addEventListener("mousemove", (e) => {
-    const m = menuOpen && e.target.closest?.("#layer .menu");
-    if (!m) return;
-    m.classList.remove("kb");
-    const r = e.target.closest(".mrow");
-    if (r && doc.activeElement !== r) r.focus({ preventScroll: true });
-  });
-  // Keep menu focus until the opener's click toggles it. A browser may blur
-  // the menu on press without focusing the button, closing it before click.
-  app.addEventListener("pointerdown", (e) => {
-    if (menuOpen && e.button === 0 && e.target.closest?.(".caret,.hero.setup")) e.preventDefault();
-  });
-  /* focus leaving the menu (and not for the ▾, whose click toggles it) closes it */
-  app.addEventListener("focusout", (e) => {
-    if (!menuOpen || !e.target.closest?.("#layer .menu")) return;
-    win.setTimeout(() => {
-      const f = doc.activeElement;
-      if (menuOpen && !(f && f.closest && (f.closest("#layer .menu") || f.closest(".caret,.hero.setup")))) toggleMenu(false);
-    }, 0);
-  });
 
   /* ---------- release history: a version list beside one reading column ---------- */
   function historyHTML() {
@@ -260,18 +140,14 @@ export function createApp(app, actions) {
     const s = S;
     const why = s.reason ? `<p class="t ml lo reason">${esc(s.reason)}</p>` : "";
     const verRow = `<div class="srow" data-row="version"><div class="lbl"><button class="t sh version-link" data-act="history" title="Release notes">${esc(s.version.label)}</button><span class="t mid st">${esc(s.version.word)}</span></div><div class="ctl">${s.version.key ? keyBtn(s.version.key) : ""}</div></div>`;
-    const clients = [
-      s.lunar ? row("lunar", "Lunar Client", keyBtn(s.lunar)) : "",
-      s.prism ? row("prism", "Prism Launcher", keyBtn(s.prism)) : "",
-    ].join("");
-    const quit = row("quit", "Quit Lunar after launch", tog("quit", "Quit Lunar after launch", s.quitLunar));
-    return `<section class="sec">${why}${row("overlay", "External Overlay", tog("overlay", "External Overlay", s.overlay))}${quit}</section>
+    const prismRow = s.prism ? row("prism", CL.prism.name, keyBtn(s.prism)) : "";
+    return `<section class="sec">${why}${row("overlay", "External Overlay", tog("overlay", "External Overlay", s.overlay))}</section>
       <section class="sec">${row("auto", "Auto-update", tog("auto", "Auto-update", s.autoUpdate))}${row("dev", "Preview updates", tog("dev", "Preview updates", s.dev))}${verRow}</section>
-      ${clients ? `<section class="sec">${clients}</section>` : ""}
+      ${prismRow ? `<section class="sec">${prismRow}</section>` : ""}
       <p class="read disclaim">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>`;
   }
   function sheetHTML() {
-    return `<div class="sh-hdr">${T("Settings", "sh nm")}<span class="grow"></span><button class="key xkey" data-act="close" aria-label="Close settings">${pix(ART.x, "var(--hi)")}</button></div><div class="sh-body">${sheetRows()}</div>`;
+    return `<div class="sh-hdr" data-tauri-drag-region="deep">${T("Settings", "sh nm")}<span class="grow"></span><button class="key xkey" data-act="close" aria-label="Close settings">${pix(ART.x, "var(--hi)")}</button></div><div class="sh-body">${sheetRows()}</div>`;
   }
   /* settings change in place: a switch keeps its element (and its 90 ms motion) when only its state changed */
   function patchSheet() {
@@ -323,7 +199,6 @@ export function createApp(app, actions) {
     const opener = doc.activeElement;
     sheetFocus = null;
     sheetOpen = true;
-    toggleMenu(false);
     $(".gear")?.setAttribute("aria-expanded", "true");
     const sh = $("#sheet");
     sh.innerHTML = sheetHTML();
@@ -338,8 +213,7 @@ export function createApp(app, actions) {
       }
     }, 150);
   }
-  /* quiet: the sheet closes for one of its own actions (Repair, Add, Change), which then runs; nothing else may
-   * start first (the add-wait's follow-through runs only when the player just closed it) */
+  /* quiet: the sheet closes for one of its own actions (Set up, Repair), which then runs */
   function closeSheet({ quiet = false } = {}) {
     cancelSheetFocus();
     if (!sheetOpen) return;
@@ -349,7 +223,6 @@ export function createApp(app, actions) {
     $("#sheet").classList.remove("open");
     if (quiet) return;
     $('[data-act="settings"]')?.focus({ preventScroll: true });
-    actions.idle?.();
   }
 
   function backFromHistory() {
@@ -362,20 +235,20 @@ export function createApp(app, actions) {
   /* ---------- What's New: Ore's update pop-up ---------- */
   function modalHTML() {
     if (modal !== "whatsnew") return "";
-    const n = noteFor(NOTES, version);
-    if (!n) return "";
+    const list = whatsNewNotes(NOTES, version, previous);
+    if (!list.length) return "";
+    const n = list[0];
     const title = `What's new in ${n.version}`;
     return `<div class="scrim" data-act="close-modal"></div>
       <div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-center>
         <div class="sh-hdr">${T(title, "sh nm")}<span class="grow"></span><button class="key xkey" data-act="close-modal" aria-label="Close">${pix(ART.x, "var(--hi)")}</button></div>
-        <div class="wn">${T(`${fmtDate(n.date)} · ${channelOf(version)}`, "mid")}<ul>${whatsNewItems(n).map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
+        <div class="wn">${T(`${fmtDate(n.date)} · ${channelOf(version)}`, "mid")}<ul>${list.flatMap(whatsNewItems).map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
           <button class="lnk" data-act="history">${T("All release notes")}</button></div>
         <div class="mfoot-band"><button class="key acc" data-act="close-modal">${T("Continue")}</button></div>
       </div>`;
   }
   function openWhatsNew() {
-    if (!noteFor(NOTES, version)) return;
-    toggleMenu(false);
+    if (!whatsNewNotes(NOTES, version, previous).length) return;
     closeSheet({ quiet: true });
     modal = "whatsnew";
     render();
@@ -385,13 +258,12 @@ export function createApp(app, actions) {
     $("#layer").querySelectorAll(".scrim,.modal").forEach((x) => x.remove());
     syncModalBackground();
     ($("button.hero:not([aria-disabled])") || $('[data-act="settings"]'))?.focus({ preventScroll: true });
-    actions.idle?.();
   }
 
   /* ---------- render ---------- */
   const modalButtons = () => [...app.querySelectorAll(".modal button:not(:disabled)")];
   function syncModalBackground() {
-    for (const el of app.querySelectorAll("#main,#sheet,#istage,#layer .menu")) {
+    for (const el of app.querySelectorAll("#main,#sheet,#istage")) {
       el.toggleAttribute("inert", !!modal);
     }
   }
@@ -414,7 +286,7 @@ export function createApp(app, actions) {
     }
     let el = null;
     if (sig.act) el = [...app.querySelectorAll(`#main [data-act="${sig.act}"], #layer [data-act="${sig.act}"]`)].find((e) => (sig.id == null || e.dataset.id === sig.id) && (sig.v == null || e.dataset.v === sig.v));
-    if (!el && (sig.hero || ["cancel", "play", "sel", "setup"].includes(sig.act))) el = $(".hero");
+    if (!el && (sig.hero || ["cancel", "play"].includes(sig.act))) el = $(".hero");
     el?.focus({ preventScroll: true });
   }
   function render() {
@@ -426,9 +298,7 @@ export function createApp(app, actions) {
       : null;
     const was = $(".body.home.solo .col .heros"), from = was && was.getBoundingClientRect().left;
     $("#main").innerHTML = headerHTML() + (view === "history" ? historyHTML() : homeHTML());
-    const keepMenu = menuOpen && view === "home" && hasMenu();
-    menuOpen = keepMenu;
-    $("#layer").innerHTML = modalHTML() + menuHTML();
+    $("#layer").innerHTML = modalHTML();
     syncModalBackground();
     if (sheetOpen && S) patchSheet();
     after();
@@ -454,7 +324,7 @@ export function createApp(app, actions) {
     const sc = $(".body.home.solo .col");
     if (sc) { const d = dpr(); sc.style.marginLeft = Math.round(((sc.parentNode.clientWidth - sc.offsetWidth) / 2) * d) / d + "px"; }
     app.classList.toggle("short", app.clientHeight < 500);
-    snapPct(); placeIsland(); centerAll(); snapHero(); nudge(); placeMenu();
+    snapPct(); placeIsland(); centerAll(); snapHero(); nudge(); fitPlay();
   }
   /* Launch's row on whole device pixels: centring can leave it on half a pixel, which would soften the bevel */
   function snapHero() {
@@ -513,8 +383,7 @@ export function createApp(app, actions) {
   /* ---------- the island ---------- */
   let isl3 = null, islHost = null, isl3failed = false, fitCache = null, openBuild = null, introTok = 0;
   /* what the island says (contract: built, buildStyle, stuck, bed, wool, gen, ingots, grey): nothing on its own in the
-   * middle; setup builds it one part per check (a stuck check's part hangs grey, the bed off); the Prism pick from
-   * home greys it whole */
+   * middle; setup builds it one part per check (a stuck check's part hangs grey, the bed off) */
   function islandTarget() {
     const t = { built: 1, buildStyle: "partdrop", stuck: false, bed: true, wool: accentHex(), gen: false, ingots: 0, grey: false };
     if (H.solo) { t.built = 0; t.bed = false; return t; }
@@ -635,24 +504,17 @@ export function createApp(app, actions) {
   /* ---------- interactions ---------- */
   app.addEventListener("click", (e) => {
     if (!active) return;
-    if (menuOpen && !e.target.closest('.menu,.caret,.hero[data-act="menu"]')) toggleMenu(false);
     const b = e.target.closest("[data-act]");
     if (!b || !app.contains(b) || b.disabled || b.getAttribute("aria-disabled") === "true") return;
     if (modal && !b.closest(".modal,.scrim")) return;
     const a = b.dataset.act;
-    if (a === "menu") toggleMenu();
-    else if (a === "play") actions.play(H.sel);
-    else if (a === "sel") { menuOpen = false; toggleMenu(false); if (b.dataset.id !== H.sel || H.hero.kind === "setup") actions.select(b.dataset.id); }
-    else if (a === "add-client") { toggleMenu(false); actions.add(H.add); }
-    else if (a === "setup-now") { toggleMenu(false); actions.setupNow(b.dataset.id); }
-    else if (a === "get") { toggleMenu(false); actions.get(b.dataset.id); }
+    if (a === "play") actions.play();
     else if (a === "download") actions.download(b.dataset.id);
     else if (a === "open-client") actions.openClient(b.dataset.id);
     else if (a === "retry-setup") actions.retrySetup();
-    else if (a === "repair-setup") actions.repairSetup(H.sel);
+    else if (a === "repair-setup") actions.repairSetup();
     else if (a === "setup-prism") actions.setupPrism();
     else if (a === "refresh") actions.refresh();
-    else if (a === "pick") actions.pick(b.dataset.id);
     else if (a === "repair-pref") actions.repairPref();
     else if (a === "update") actions.update(b.dataset.action || H.hero.action);
     else if (a === "settings") (sheetOpen ? closeSheet : openSheet)();
@@ -670,10 +532,9 @@ export function createApp(app, actions) {
     else if (a === "tog") {
       const on = b.getAttribute("aria-checked") !== "true";
       b.setAttribute("aria-checked", String(on));
-      ({ overlay: actions.setOverlay, quit: actions.setQuitLunar, auto: actions.setAutoUpdate, dev: actions.setDev })[b.dataset.key]?.(on);
+      ({ overlay: actions.setOverlay, auto: actions.setAutoUpdate, dev: actions.setDev })[b.dataset.key]?.(on);
     }
-    else if (a === "repair-lunar") { closeSheet({ quiet: true }); actions.repairLunar(); }
-    else if (a === "sheet-add") { closeSheet({ quiet: true }); if (S?.prism?.add) actions.add(S.prism.add); }
+    else if (a === "sheet-setup") { closeSheet({ quiet: true }); actions.setupPrism(); }
     else if (a === "sheet-change") { closeSheet({ quiet: true }); actions.change(); }
   });
   doc.addEventListener("keydown", (e) => {
@@ -687,8 +548,7 @@ export function createApp(app, actions) {
       return;
     }
     if (e.key === "Escape") {
-      if (menuOpen) { toggleMenu(false); menuKey()?.focus({ preventScroll: true }); }
-      else if (modal) closeModal();
+      if (modal) closeModal();
       else if (sheetOpen) closeSheet();
       else if (view === "history") backFromHistory();
     } else if (e.key === "Enter" && !sheetOpen && !modal && view === "home" && !e.target.closest?.("button")) {
@@ -720,12 +580,10 @@ export function createApp(app, actions) {
       S = sheet;
       version = v ?? version;
       devTag = !!dev;
-      if (menuOpen && !hasMenu()) menuOpen = false;
       render();
     },
-    /** Closes the menu and the settings sheet (setting a client up starts with both closed). */
+    /** Closes the settings sheet (setting Prism up starts with it closed). */
     closeOverlays() {
-      if (menuOpen) toggleMenu(false);
       closeSheet({ quiet: true });
     },
     /** ms until the island's build in flight (the bed included) has landed; 0 without the 3D island or motion. */
@@ -733,7 +591,7 @@ export function createApp(app, actions) {
       return isl3 && !reduced() && isl3.buildEnd ? isl3.buildEnd() : 0;
     },
     /** Resolves once the window has something worth showing: the island's first frame, or at once when there is no
-     * island to wait for (nothing set up, no WebGL). */
+     * island to wait for (Prism not set up, no WebGL). */
     firstFrame() {
       if (!H || H.solo || view !== "home" || !active) return Promise.resolve();
       return isl3 && isl3.firstFrame ? isl3.firstFrame() : Promise.resolve();
@@ -747,16 +605,17 @@ export function createApp(app, actions) {
       if (active && H) render();
     },
     /** The open behaviour: the build replay on every open (the user, 2026-10-11), then What's New after an update.
-     * Answers whether it played: only a ready home plays it, never first run, setup, the pick, a stop or a blocked
-     * client (spec 1.10), so the caller offers it again on the next home until one is ready. */
+     * Answers whether it played: only a ready home plays it, never first run, setup, a stop or a blocked setup
+     * (spec 1.10), so the caller offers it again on the next home until one is ready. */
     open(info) {
       if (H?.hero?.kind !== "play" || !active || view !== "home" || doc.hidden) return false;
+      previous = info?.previous ?? null;
       const after = info?.updated ? openWhatsNew : () => {};
       playIntro().then(after, after);
       return true;
     },
     get state() {
-      return { menuOpen, sheetOpen, modal, view };
+      return { sheetOpen, modal, view };
     },
   };
 }

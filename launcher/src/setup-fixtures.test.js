@@ -8,8 +8,6 @@ import {
   PREVIEW_STATUS_ALIASES,
   aggregateStatus,
   assertBackendShapedStatus,
-  assertPrismCandidate,
-  collectPreviewCandidates,
   resolvePreviewStatus,
 } from "./setup-fixtures.js";
 import { ISSUE } from "./setup-view.js";
@@ -26,22 +24,23 @@ test("preview aliases resolve to backend-shaped fixtures", () => {
   }
 });
 
-test("preview candidates are id/name only", () => {
-  const seen = new Set();
-  for (const c of collectPreviewCandidates()) {
-    assertPrismCandidate(c);
-    seen.add(c.id);
+test("the shape check refuses a field the backend never sends", () => {
+  const ready = PREVIEW_STATUS.prismReady;
+  for (const extra of [{ candidates: [] }, { action: "none" }, { has_setup_folder: false }, { instances: [] }]) {
+    const target = { ...ready.targets[0], ...extra };
+    assert.throws(() => assertBackendShapedStatus({ ...ready, targets: [target] }), /never sends/);
   }
-  assert.ok(seen.has("d0"));
-  assert.ok(seen.has("d1"));
-  assert.equal(Object.keys(collectPreviewCandidates()[0]).sort().join(","), "id,name");
+  assert.throws(() => assertBackendShapedStatus({ ...ready, extra: 1 }), /never sends/);
+  assert.throws(() => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], kind: "other" }] }), /kind/);
+  assert.throws(
+    () => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], issue: "missing_bundled_jar" }] }),
+    /issue/,
+  );
 });
 
 test("preview fixtures never reference removed launcher paths", () => {
   const blob = JSON.stringify(PREVIEW_STATUS);
-  assert.doesNotMatch(blob, /CurseForge/i);
   assert.doesNotMatch(blob, /Chosen folder/i);
-  assert.doesNotMatch(blob, /curseforge/i);
   assert.doesNotMatch(blob, /\/Users\//);
   assert.doesNotMatch(blob, /"path"/);
   assert.doesNotMatch(blob, /"compat"/);
@@ -55,20 +54,21 @@ test("every preview-bar setup key has a human label", () => {
   }
 });
 
-test("forge choose only ships eligible candidates", () => {
-  const choose = PREVIEW_STATUS.prismChoose.targets.find((t) => t.kind === "forge");
-  assert.equal(choose.action, "choose");
-  assert.equal(choose.candidates.length, 2);
-  assert.equal(choose.issue, null);
+test("prism setup ships no instance pick: Cobblify makes its own instance", () => {
+  const setup = PREVIEW_STATUS.prismSetup.targets.find((t) => t.kind === "prism");
+  assert.equal("issue" in setup, false);
+  assert.equal(setup.installed, true);
+  assert.equal(setup.set_up, false);
 });
 
-test("prism missing vs no-compatible use distinct issue codes", () => {
-  const missing = PREVIEW_STATUS.prismNoInstances.targets.find((t) => t.kind === "forge");
-  const incompatible = PREVIEW_STATUS.prismNoCompatible.targets.find((t) => t.kind === "forge");
+test("prism missing vs needing a new setup use distinct issue codes", () => {
+  const missing = PREVIEW_STATUS.prismNoInstances.targets.find((t) => t.kind === "prism");
+  const renew = PREVIEW_STATUS.prismNewSetup.targets.find((t) => t.kind === "prism");
   assert.equal(missing.issue, ISSUE.MISSING_LAUNCHER);
-  assert.equal(incompatible.issue, ISSUE.NO_COMPATIBLE_PRISM);
-  assert.equal(missing.candidates.length, 0);
-  assert.equal(incompatible.candidates.length, 0);
+  assert.equal(renew.issue, ISSUE.PRISM_NEW_SETUP);
+  assert.equal(renew.set_up, true);
+  assert.equal(renew.message, "Prism needs a new setup.");
+  assert.equal(missing.installed, false);
 });
 
 test("aggregated fixtures match backend aggregation semantics", () => {
@@ -81,17 +81,10 @@ test("aggregated fixtures match backend aggregation semantics", () => {
   }
 });
 
-test("distinct preview states cover lunar running and uninitialized", () => {
-  assert.equal(
-    PREVIEW_STATUS.lunarBlocked.targets[0].issue,
-    ISSUE.RUNNING_LUNAR,
-  );
-  assert.equal(
-    PREVIEW_STATUS.lunarUninitialized.targets[0].issue,
-    ISSUE.UNINITIALIZED_LUNAR,
-  );
-  assert.notEqual(
-    PREVIEW_STATUS.lunarBlocked.targets[0].message,
-    PREVIEW_STATUS.lunarUninitialized.targets[0].message,
-  );
+test("every preview status is Prism's alone, and an unknown key opens the ready Prism home", () => {
+  for (const key of PREVIEW_SETUP_KEYS) {
+    for (const t of PREVIEW_STATUS[key].targets) assert.equal(t.kind, "prism", key);
+  }
+  assert.equal(resolvePreviewStatus("noSuchState"), PREVIEW_STATUS.prismReady);
+  assert.equal(resolvePreviewStatus(null), PREVIEW_STATUS.prismReady);
 });

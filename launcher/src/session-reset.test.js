@@ -273,7 +273,7 @@ test("reset-to-home wiring: invalidate, commit through the controller, fresh sec
         health: "valid",
       });
     }
-    if (cmd === CMD.launchLunar) {
+    if (cmd === CMD.launchPrism) {
       return Promise.resolve({
         status: "launched",
         generation,
@@ -305,7 +305,7 @@ test("reset-to-home wiring: invalidate, commit through the controller, fresh sec
   };
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchGen, 5);
 
   const order = [];
@@ -349,7 +349,7 @@ test("reset-to-home wiring: invalidate, commit through the controller, fresh sec
 
   // Second launch through the SAME controller adopts the new generation.
   generation = 6;
-  await ctrl.launch("lunar", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   const second = ctrl.getState();
   assert.equal(second.launchGen, 6);
   assert.equal(second.activeOutcome?.action, "game_launch_requested");

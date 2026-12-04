@@ -1,7 +1,7 @@
 # Cobblify
 
-A Hypixel BedWars quality-of-life mod for **Minecraft 1.8.9** on both **Forge**
-and **Lunar Client**, featuring several modules and a custom GUI.
+A Hypixel BedWars quality-of-life mod for **Minecraft 1.8.9** on **Ornithe**,
+featuring several modules and a custom GUI.
 
 Adheres to the [Hypixel Allowed Modifications](https://support.hypixel.net/hc/en-us/articles/6472550754962-Hypixel-Allowed-Modifications)
 policy — no automation of player actions, no unfair advantages.
@@ -14,20 +14,13 @@ privately by the maintainer - ask for the latest build. The public
 on those require self-hosting - see
 [Advanced: self-hosting the stats backend](#advanced-self-hosting-the-stats-backend).
 
-### Forge
-
-1. Have a **Minecraft Forge 1.8.9** instance.
-2. Drop `Cobblify-1.8.9-forge-<version>.jar` into your instance's `mods/` folder. That's it - stats work out of the box.
-3. Launch the game. Press **Right Shift** (or run `/cobblify`) to open the settings (bind can be changed in minecraft settings).
-
-
-
-### Lunar Client
-
-1. Extract the `Cobblify-Lunar-<version>.zip` bundle into a fresh, empty folder.
-2. Run the installer once (`Install BedwarsQOL (Lunar).command` on Mac, `.bat` on Windows). It copies the Weave loader + mod into place and creates a **Launch Lunar (Cobblify)** launcher next to it and on your Desktop.
-3. From then on, always start the game with **Launch Lunar (Cobblify)** (fully quit Lunar first if it is already open). No Lunar settings need changing.
-4. Remaining manual steps: log into Lunar, pick **1.8.9**, and turn **Waypoints OFF** inside your active Lunar settings profile. Press **Right Shift** (or run `/cobblify`) in-game to open the settings.
+Cobblify runs in its own **Ornithe** 1.8.9 instance in
+[Prism Launcher](https://prismlauncher.org/). The **Cobblify Launcher** builds
+that instance: it needs Prism installed and signed in to your Minecraft
+account, then makes "Cobblify 1.8.9 Ornithe", pins Java 25, downloads the pinned
+mods and places the Cobblify jar. Start the game from the launcher. Press
+**Right Shift** (or run `/cobblify`) in-game to open the settings (the key can
+be changed in Minecraft's controls). See [launcher/README.md](launcher/README.md).
 
 ## Advanced: self-hosting the stats backend
 
@@ -57,8 +50,8 @@ built-in backend). See `server/stats-worker/README.md` for Worker details.
 - **Inventory** - your stored items at a glance
 - **Gen Timers** - diamond/emerald spawn countdowns. Shown everywhere by default (reading `--` until you see a generator in a game), so you can see it is on; turn on **In Game Only** to hide it outside games
 - **Keystrokes** - WASD, mouse buttons with CPS, and spacebar display
-- **Height Limit** - Lunar-style map name, build limit (the highest Y you can place a block at) and Distance (blocks between your feet and that limit). Map comes from Hypixel's own Mod API location event or the queue sidebar; the limit starts from Lunar Client's own table (201 maps, shown the way Lunar shows it) and is corrected from what the server actually accepts or denies while you build (`/cobblify heightlimit` shows the source)
-- **Session Stats** - Lunar's panel row for row: this game's finals / beds / kills, then the session's finals + FKDR, beds + BBLR, kills + KDR, wins + WLR, winstreak, games and clock (counted from your own chat lines, the end-of-game winner row and the VICTORY!/GAME OVER! title, under your real name or your current nick; the winstreak seeds from the Bed Wars lobby stats hologram; resets when you leave Hypixel, or with **Reset Session** / `/cobblify session reset`). A game you leave before it ends counts as a loss, like on Hypixel: right away when your team is eliminated, otherwise when your next game starts. That includes a team game your teammates go on to win, as in Lunar. `/rejoin` into the same game is not a new game and never counts twice. Counting runs whether or not the HUD is on, so switching it on later still shows the whole session. **Hold Key to Show** keeps the HUD hidden until you hold the key you set on its Key row (click it, then press any key or mouse button; Esc cancels, Backspace clears); it then shows while no screen is open. Session Stats draws on top of everything else, the scoreboard sidebar, chat and tab list included
+- **Height Limit** - map name, build limit (the highest Y you can place a block at) and Distance (blocks between your feet and that limit). Map comes from Hypixel's own Mod API location event or the queue sidebar; the limit starts from a built-in table (201 maps) and is corrected from what the server actually accepts or denies while you build (`/cobblify heightlimit` shows the source)
+- **Session Stats** - a panel with this game's finals / beds / kills, then the session's finals + FKDR, beds + BBLR, kills + KDR, wins + WLR, winstreak, games and clock (counted from your own chat lines, the end-of-game winner row and the VICTORY!/GAME OVER! title, under your real name or your current nick; the winstreak seeds from the Bed Wars lobby stats hologram; resets when you leave Hypixel, or with **Reset Session** / `/cobblify session reset`). A game you leave before it ends counts as a loss, like on Hypixel: right away when your team is eliminated, otherwise when your next game starts. That includes a team game your teammates go on to win. `/rejoin` into the same game is not a new game and never counts twice. Counting runs whether or not the HUD is on, so switching it on later still shows the whole session. **Hold Key to Show** keeps the HUD hidden until you hold the key you set on its Key row (click it, then press any key or mouse button; Esc cancels, Backspace clears); it then shows while no screen is open. Session Stats draws on top of everything else, the scoreboard sidebar, chat and tab list included
 
   **NOTE** - most HUD modules have an "In Game Only" option = show only during a BedWars game. Only Height Limit and Session Stats draw a background panel
 
@@ -109,24 +102,18 @@ Cobblify demo
 
 ## Build from source (for developers)
 
-Requires JDK 21 (Temurin recommended) for Gradle.
-
-**Forge:**
-
-```sh
-./gradlew build
-```
-
-Output: `versions/1.8.9-forge/build/libs/Cobblify-1.8.9-forge-<version>.jar`
-(the remapped production jar; ignore the `-dev.jar`, which is for the `runClient` dev environment).
-
-**Lunar Client (Weave):**
+Requires JDK 25 for Gradle (the daemon JVM is pinned in
+`ornithe/gradle/gradle-daemon-jvm.properties`; Gradle uses an installed JDK 25
+and does not download one). The mod itself compiles at the Java 8 language level.
 
 ```sh
-cd lunar && ./gradlew build
+cd ornithe && ./gradlew build
 ```
 
-Output: `lunar/build/libs/Cobblify-Lunar-<version>.jar`.
+Output: `ornithe/build/libs/Cobblify-1.8.9-ornithe-<version>.jar` (the remapped
+release jar; ignore the `-dev.jar`, which is unremapped). The version is
+`mod_version` in `ornithe/gradle.properties`. Platform-neutral sources live in
+`common/` and are compiled into the same build.
 
 ## Credits
 

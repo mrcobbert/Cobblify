@@ -1,27 +1,29 @@
 #!/bin/bash
 #
-# Sets this Mac's Lunar / Prism / Cobblify state aside so a launcher test build
-# meets a brand-new player, then puts everything back exactly.
+# Sets this Mac's Prism / Cobblify state aside so a launcher test build meets a
+# brand-new player, then puts everything back exactly.
 #
 #   fresh-mac.sh status
-#   fresh-mac.sh aside <lunar|prism|all> [--data-only] [--yes]
+#   fresh-mac.sh aside <prism|all> [--data-only] [--yes]
 #   fresh-mac.sh restore [--yes]
 #
-# Run it in your own account, from Terminal, with Lunar, Prism, their games and
-# every Cobblify launcher closed. It never deletes anything:
+# Run it in your own account, from Terminal, with Prism, its games and every
+# Cobblify launcher closed. It never deletes anything:
 #   - aside MOVES items into ~/CobblifyStash/<timestamp>/items/;
 #   - restore moves anything created while testing into <stash>/new/, moves the
 #     originals back, and checks every file against what was recorded at aside.
 # You delete the stash folder yourself once you are happy.
 #
-# Every mode also sets aside Cobblify's own state (~/.weave, ~/.cobblify,
-# ~/.bedwarsqol, Cobblify Launcher.app and its ~/Library folders): a new player
-# has none of it, and a test build writes there the moment it opens.
-# --data-only leaves the Lunar / Prism apps installed (an installed but never
-# opened client).
+# Every mode also sets aside Cobblify's own state (~/.cobblify, ~/.bedwarsqol,
+# Cobblify Launcher.app and its ~/Library folders): a new player has none of it,
+# and a test build writes there the moment it opens. prism and all are the same
+# set today.
+# --data-only leaves the Prism app installed (installed but never opened).
 #
-# Lunar and Prism must be (re)installed into /Applications: the launcher only
-# looks there.
+# Prism must be (re)installed into /Applications: the launcher only looks there.
+#
+# A stash made by an older version may hold groups this one no longer knows:
+# restore returns and verifies them like any other item, and never deletes one.
 #
 # Safety model:
 #   - inventory.tsv records every known path as present / absent / kept /
@@ -55,19 +57,12 @@ say() { echo "$*"; }
 # ---------------------------------------------------------------------------
 # What exists
 
-# group <TAB> path, in move order. Groups: cobblify (every mode), lunar, prism,
+# group <TAB> path, in move order. Groups: cobblify (every mode), prism,
 # next (the test build: recorded, never stashed).
 inventory() {
   local L="$H/Library"
   printf 'cobblify\t%s\n' \
-    "$H/.cobblify" "$H/.weave" "$H/.bedwarsqol" "$APPS/Cobblify Launcher.app"
-  printf 'lunar\t%s\n' \
-    "$APPS/Lunar Client.app" "$H/.lunarclient" \
-    "$L/Application Support/lunarclient" "$L/Application Support/minecraft" \
-    "$L/Preferences/com.moonsworth.client.plist" \
-    "$L/Caches/com.moonsworth.client" "$L/Caches/com.moonsworth.client.ShipIt" \
-    "$L/Saved Application State/com.moonsworth.client.savedState" \
-    "$L/HTTPStorages/com.moonsworth.client" "$L/HTTPStorages/com.moonsworth.client.binarycookies"
+    "$H/.cobblify" "$H/.bedwarsqol" "$APPS/Cobblify Launcher.app"
   printf 'prism\t%s\n' \
     "$APPS/Prism Launcher.app" \
     "$L/Application Support/PrismLauncher" \
@@ -82,7 +77,6 @@ inventory() {
 group_of_name() {
   local n; n=$(printf '%s' "$(basename "$1")" | tr '[:upper:]' '[:lower:]')
   case "$n" in
-    *lunar*|*moonsworth*) echo lunar ;;
     *prism*) echo prism ;;
     *cobblify*) echo cobblify ;;
     *) echo other ;;
@@ -103,14 +97,13 @@ drop_covered() {
     }'
 }
 
-# ~/Library discovery: anything named like Lunar / Moonsworth / Prism / Cobblify
-# within three levels, minus what the fixed inventory already covers.
+# ~/Library discovery: anything named like Prism / Cobblify within three levels,
+# minus what the fixed inventory already covers.
 # Prints group <TAB> path.
 discover() {
   local cover; cover=$(mktemp) || die "mktemp failed"
   inventory | cut -f2 > "$cover"
-  find "$H/Library" -maxdepth 3 \( -iname '*lunar*' -o -iname '*moonsworth*' \
-      -o -iname '*prism*' -o -iname '*cobblify*' \) -print 2>/dev/null \
+  find "$H/Library" -maxdepth 3 \( -iname '*prism*' -o -iname '*cobblify*' \) -print 2>/dev/null \
     | drop_covered "$cover" \
     | while IFS= read -r p; do printf '%s\t%s\n' "$(group_of_name "$p")" "$p"; done
   command rm -f -- "$cover"
@@ -121,15 +114,14 @@ exists() { [ -e "$1" ] || [ -L "$1" ]; }
 # Related processes that must not run while files move. The patterns are the
 # apps' own paths, so this script (wherever it lives) never matches itself.
 #
-# Never prints or captures a command line: a signed-in Lunar game's arguments
-# carry the account's access token. pgrep -f matches against the arguments but
+# Never prints or captures a command line: a signed-in game's arguments carry
+# the account's access token. pgrep -f matches against the arguments but
 # is asked for PIDs only (never -l / -a); each PID is then described by ps's
 # comm column, the executable path, never argv. A PID ps cannot describe (gone
 # meanwhile) is printed as just "process <pid>".
 running() {
   local pat pid desc
-  for pat in '/Lunar Client.app/' 'Lunar Client Helper' "$H/.lunarclient/" \
-             '/Prism Launcher.app/' 'PrismLauncher/' '/Contents/MacOS/cobblify-launcher'; do
+  for pat in '/Prism Launcher.app/' 'PrismLauncher/' '/Contents/MacOS/cobblify-launcher'; do
     "$PGREP" -f -- "$pat" 2>/dev/null
   done | grep -E '^[0-9]+$' | sort -un | while IFS= read -r pid; do
     desc=$(ps -o pid=,comm= -p "$pid" 2>/dev/null | sed 's/^ *//')
@@ -139,7 +131,7 @@ running() {
 
 refuse_if_running() {
   local r; r=$(running)
-  [ -z "$r" ] || die "close these first (Lunar, Prism, their games, every Cobblify launcher):
+  [ -z "$r" ] || die "close these first (Prism, its games, every Cobblify launcher):
 $r"
 }
 
@@ -378,20 +370,19 @@ cmd_aside() {
   local mode="" data_only=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      lunar|prism|all) mode=$1 ;;
+      prism|all) mode=$1 ;;
       --data-only) data_only=1 ;;
       --yes) yes=1 ;;
-      *) die "usage: fresh-mac.sh aside <lunar|prism|all> [--data-only] [--yes]" ;;
+      *) die "usage: fresh-mac.sh aside <prism|all> [--data-only] [--yes]" ;;
     esac; shift
   done
-  [ -n "$mode" ] || die "usage: fresh-mac.sh aside <lunar|prism|all> [--data-only] [--yes]"
+  [ -n "$mode" ] || die "usage: fresh-mac.sh aside <prism|all> [--data-only] [--yes]"
   local s; if s=$(active_stash); then die "a stash is already active: $s. Run: fresh-mac.sh restore"; fi
   refuse_if_running
 
   in_mode() {
     case "$1" in
       cobblify) return 0 ;;
-      lunar) [ "$mode" = lunar ] || [ "$mode" = all ] ;;
       prism) [ "$mode" = prism ] || [ "$mode" = all ] ;;
       *) return 1 ;;
     esac
@@ -466,7 +457,7 @@ cmd_aside() {
   say "Done. Stash: $STASH"
   say "Login items at the time (re-check them after restore):"
   sed 's/^/  /' "$STASH/login-items.txt"
-  say "Install Lunar / Prism into /Applications when testing. Run 'fresh-mac.sh restore' when finished."
+  say "Install Prism into /Applications when testing. Run 'fresh-mac.sh restore' when finished."
 }
 
 cmd_restore() {
@@ -483,7 +474,8 @@ cmd_restore() {
   local attempt=1; while [ -e "$STASH/new/$attempt" ]; do attempt=$((attempt + 1)); done
   local newdir="$STASH/new/$attempt"
 
-  # Sweep: what testing created. Never a returned original.
+  # Sweep: what testing created. Never a returned original. Every recorded row counts,
+  # whatever its group: a stash from an older version may name groups this one does not.
   local group state path n sweep; sweep=$(mktemp) || die "mktemp failed"
   while IFS="$TAB" read -r group state path n; do
     case "$state" in
@@ -498,7 +490,6 @@ cmd_restore() {
   discover | while IFS="$TAB" read -r group path; do
     case "$group" in
       cobblify) ;;
-      lunar) [ "$mode" = lunar ] || [ "$mode" = all ] || continue ;;
       prism) [ "$mode" = prism ] || [ "$mode" = all ] || continue ;;
       *) continue ;;
     esac
@@ -544,5 +535,5 @@ case "$cmd" in
   status) cmd_status ;;
   aside) cmd_aside "$@" ;;
   restore) cmd_restore "$@" ;;
-  *) sed -n '2,21p' "$0"; exit 2 ;;
+  *) sed -n '2,26p' "$0"; exit 2 ;;
 esac

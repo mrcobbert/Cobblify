@@ -6,7 +6,7 @@
 export const CONNECTION_COPY = {
   manual: {
     title: "Ready",
-    subtitle: "Launch to open Lunar or Prism.",
+    subtitle: "Launch to open Prism.",
     loading: false,
   },
   // The game is up with Cobblify in it, and the player isn't on Hypixel: before they join, and after they leave
@@ -81,25 +81,5 @@ export function connectionCopy(mode) {
  * never say Cobblify is joining or connected.
  */
 const FORBIDDEN_PRE_LIVE = /joining|connecting|connected|on Hypixel/i;
-
-/**
- * Route-specific manual subtitle after a launch dispatch (launches never join a server).
- * `launch_unconfirmed` copy is deliberately CONDITIONAL: the launch may be
- * in flight, so the user is never unconditionally told to press Play.
- * @param {'launcher_opened' | 'game_launch_requested' | 'launch_unconfirmed'} action
- * @param {'lunar' | 'forge'} [kind]
- */
-export function manualRouteSubtitleFor(action, kind = "forge") {
-  if (action === "launcher_opened") {
-    return "Lunar is open — press Play in Lunar when ready.";
-  }
-  if (action === "launch_unconfirmed") {
-    return "Lunar is launching — if nothing happens, press Play in Lunar.";
-  }
-  if (kind === "lunar") {
-    return "Lunar is launching — use Minecraft when ready.";
-  }
-  return "Prism is launching — use Minecraft when ready.";
-}
 
 export { FORBIDDEN_PRE_LIVE };

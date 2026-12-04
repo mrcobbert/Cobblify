@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "about": "Canonical Cobblify Chat wire shapes, shared by node (server/chat-worker/test) and Java (ornithe ChatProtocolTest reads ../server/chat-worker/test/fixtures/frames.json). Every frame is JSON text. UUIDs are 32 lowercase hex characters without dashes. Timestamps (ts, exp) are epoch milliseconds. Each canonical frame parses and re-encodes to equal JSON. Change this file only together with both protocol implementations.",
+  "auth": {
+    "about": "Sign-in with Mojang-signed player keys (PLAN 2026-12-02 rev 2, Amendment 3). Everything here except realTextures is made with throwaway test keys: a test \"Mojang\" key pair (public half in mojangTestPublicKeys; it signs both the certificate and the textures, as Mojang's one session key does) and a test player key pair (inside certificateResponse, shaped like POST https://api.minecraftservices.com/player/certificates: PEM labels \"RSA PRIVATE KEY\"/\"RSA PUBLIC KEY\" around PKCS#8/X.509 DER, ISO instants with sub-millisecond digits). keySig = SHA1withRSA over uuid msb (8 bytes BE) || uuid lsb (8) || keyExpires epoch ms (8 BE) || public key X.509 DER. sig = SHA256withRSA by the player key over UTF-8 challenge. textures.signature = SHA1withRSA over the UTF-8 bytes of the base64 value. RSASSA-PKCS1-v1_5 is deterministic, so Java must build finishBody byte for byte; node runs the route on finishBody at `now` with tokenKey and gets ticket. tokenKey is a test value only.",
+    "now": 1796256000000,
+    "tokenKey": "dev-only-fixture-key-0123456789abcdef0123456789abcdef",
+    "mojangTestPublicKeys": [
+      "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvqBbl7h2Yoic2TcSF0mLwVudzfVgtAaGYAIOuu7nhW8QX+8+p8TpbUsn72ezfkb+WDEXZb/kFJYNIEP/cgDW3OSw48yTCS5/05/GmrvF5ZQHqhShqb96e3HrXbKR6lDvS+RzIKuaIJqYFEfEGoLRRYiZwHAQAmpoePWvZ5/NRl4ZOtBroUX1llkl5I3l3e/eW34LUYGY+Qg12D43+k8ej6VKNmBL0Dm9qkzy93Vd7EguwxHYSN0vbBSyEvAY7Knn3VG9cESeBK59+r2f7jE049VfuAEzSUbnhC9k5yZXQlNYyjt96gmT/RFYCz3XttjsVikqvOoToHgHwe2KcJt5hQIDAQAB"
+    ],
+    "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+    "name": "Alice",
+    "certificateResponse": {
+      "keyPair": {
+        "privateKey": "-----BEGIN RSA PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDsLLlk1C7m7owFkPJ0cOiUVg3+24y9ipE6bsc0vjV3LIzttSGI2JfVaXOWRkI7dkYvHkvclYqsCOmbw1Zy6wFRDTbtib5GZnw/qoaBZhACT/raGk1D54xCdPlueCKumFwOWMz7RWVWpd4LDV+CpRNeHf4t9/mDcReixou03tMkaQ1Geckv9m2rwMSLvNAoCSLM5yUNAZK8rMZPGQGQ93qhyfK/AAWss+BL68pGvED0o5YEMG0QUg8W2E9YkjN7O3Ih1dx43+mcwcdCt//1AUrxjnl0axQe2668QP9yDx8+Bbor9WxGoTeoPpztBPgX6AqZfYBm/bCPxcz3KYgku8NjAgMBAAECggEAYWlFAnB98+QaPsV9K0fStjQUS7UUhK0dn4NHiNqXRNNMQVM/RKlJXs3Czg2mjc4HvrF5Sr8nVjPK3uMfygBiJ6MSr8DriTAGOWBFYCPPoJSKe+DzU3myoUqMAuNsMqVG+ufnjBAgby+0uMxIQ6OArIYka6Nm967yt8G6p9xsLAyZaXoOlk/KDhwGdyPQ2tkoOO8lez9wWfUZU+7rAS8RDnFFyU0tpO0bH9aeVkem7hDtGk3LFWa/NXfs4JVXlRDtoFOVu6oQJZYaD0u0KsVXxgkSX3jCqUSoI6nopXwwJ1N78ZSQF1gNyv2cjpIsoXwh+zgWpBT8zBTNxOrPIM+yKQKBgQD+H81mRYsrcg1kKvCF1QUna1cRqOprEkxckArK33sNGGdqguaev02dOAGzidgoCqSRPrr23/ysTmzvB5dcpmUo0NmmDnmj40VIH+BoDmGlcNlofSPm4qPrOQfCfF9kT+55ITUPerqXY5D/2vnla1i+Qfn+TowyhgPD3e0RXc+bhQKBgQDt6wENkpNVt4RXCd1Y0UcPxTzJi3+XVGhbMI71KkrdrF2/UeHIHR1gMOMu3rOAa8X05Xrdn/vwjkwLUBP7aZi2Hyr1e5cwmVTMl6oSv8U2E9WrcgGh/RVwOZusNQvfh3E9wU1TfN4GgzVx/xXsokR3bgZRSrUV0Dy8942gbEMTxwKBgQCkDF2pTu2Xf0n7xuh8TNbF6rpLcTLbKfXXrzj4XCpwereP/67m/fIZsyUOBMdgmfZAuTEy28eeaAZUjB7/NX+KSMCoPSHzVWzNMZ7JLbeFeIMwu9AoZViSKb/DokxmUl9NHM3HD2BTCHh7Yp39pz2jnK3IqGZC21ak46f9lQTHjQKBgQDNOFJ2NKKl42Bh+35UaGBVeBqQ9qUeEY7aaa5GRy7Auzc6GhUZGhQGruSnvy0ybsQYFAHBPYiB3Rw2/eHekR1KquPRT8QABaKhv4jSF1yy4rUB55sE8VsWrHpdNnyBWUEStbRPeXvCPldRd2if7vAD3IHSiRBeOnrJvPcLE5dgbQKBgDBuKe9pmxqYBuYIvv6g6mbr7LEy+lCQPOfvVIkrhzjG5MBxBzs6FVlQ/8eR0SmuqGta0dP5ood3fs4Dl30uGxwgI11u8l/WZrHgDVQ1Q1xJ4FeYkcQI3UOveB116AC5+dysvZ+FTowJlomnrzw1jqAEvla+8hecZFG4PZFQllcd\n-----END RSA PRIVATE KEY-----\n",
+        "publicKey": "-----BEGIN RSA PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7Cy5ZNQu5u6MBZDydHDolFYN/tuMvYqROm7HNL41dyyM7bUhiNiX1WlzlkZCO3ZGLx5L3JWKrAjpm8NWcusBUQ027Ym+RmZ8P6qGgWYQAk/62hpNQ+eMQnT5bngirphcDljM+0VlVqXeCw1fgqUTXh3+Lff5g3EXosaLtN7TJGkNRnnJL/Ztq8DEi7zQKAkizOclDQGSvKzGTxkBkPd6ocnyvwAFrLPgS+vKRrxA9KOWBDBtEFIPFthPWJIzeztyIdXceN/pnMHHQrf/9QFK8Y55dGsUHtuuvED/cg8fPgW6K/VsRqE3qD6c7QT4F+gKmX2AZv2wj8XM9ymIJLvDYwIDAQAB\n-----END RSA PUBLIC KEY-----\n"
+      },
+      "publicKeySignature": "TRqkJFxE5gt2IcX3E+iYmVcl4fqildOZhoN+XExeJo+CDtpv0t6EGgJUsLuVSz2pLhvPOeUBFEQ75GBkbxq4e+xTbUBKtht6O0Sy7BDMwOHtEPCzhHeh/mbnpmReCLgHDsDztbfWW3SHD598CQatN8pDgXIfa+3D7EqaJMBa8QtrAKP4KoRnAt4xAvwW8fLj+hkF/XmBK+pzE0FrlzO37Agf5R48semDcd43945G3SYaeJ8Ukpe0MOYeqMSVfK76d9+ZVanDfaRxQ99mi1F2oLkB9f/sD5d+LmwIapIrE66+5dKKa0NmnpZZhN7n/aD22wJmwmo3k8IMhEpD7xRJWg==",
+      "publicKeySignatureV2": "au6DgBeawabxjZUR+KWQskN6I3LLuJC/7iTAIyNtLzTXWKCUrpCNwViqMFI/XrBEJMlfBM7oMRaUb+xrsD0Z1z+N6RkMtWyA9n8niWT/bGpW2FQo7yZCRK867GuMZhL91IJ5c4926VXgEws0H/Qjs2O81VhWCesf4IaFHQohFlQMNFbquhuNbL8ZKz5jSoBv1+SCrKjJIbB9yEnCDAfBaWr7jtptYHJozCgrD+rUvY7LN7eYE416ti9g+t0JyT51czAAISwmlSin32BwnW41AP/9p9K3bWmFdNOk+xrRDHcGAUvsUQxuM8uZRGTLaphDJlkP8sX5AbMb6u/SGjBtuw==",
+      "expiresAt": "2026-12-04T23:00:00.123456Z",
+      "refreshedAfter": "2026-12-04T15:00:00.123456Z"
+    },
+    "keyExpires": 1796425200123,
+    "refreshedAfterMillis": 1796396400123,
+    "profileResponse": {
+      "id": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+      "name": "Alice",
+      "properties": [
+        {
+          "name": "textures",
+          "value": "ewogICJ0aW1lc3RhbXAiOiAxNzk2MjU1OTk4MDAwLAogICJwcm9maWxlSWQiOiAiNmI4YTVlMWMyZDNmNGE1YjljOGQ3ZTZmNWE0YjNjMmQiLAogICJwcm9maWxlTmFtZSI6ICJBbGljZSIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIjogdHJ1ZSwKICAidGV4dHVyZXMiOiB7CiAgICAiU0tJTiI6IHsKICAgICAgInVybCI6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiCiAgICB9CiAgfQp9",
+          "signature": "VNK/uUn4hujOo9re6Qn7w899C8kPz6utkOVs5wOQ2s1ELO4aFDXrfJ3EttdZVbggF6QB4vezjSz8JI3v1E22iFybO3Yiaq/yGPTNjhoCbqg+gdy4a0oejKw3yyPNdD25yJUSsqKcJypcyvzSxK+UL0hBoSUy2cf5GPVIeqWZ2YliuZU+LWa0Y4DA1S2SySTZF4JjEXzulWlTLE5Tw+uEEkW9Bz1JFh1USFKSP5iyIgKzX5HCE4Or1K1NSR9mrYNeZA3/0VYgopB6sMSNvSa+r9GhS2ErdjgASoFVwAlc0PuuwuJxM6MEQfpBm02RuO6fvEaH/4ima6TI5zIdBmHSgg=="
+        }
+      ],
+      "profileActions": []
+    },
+    "nonce": "00112233445566778899aabbccddeeff00112233.1796256060000.eilS46LgrPrlNlP42bYDOS5k6gF0uxQIcCPSwUcj4CU",
+    "nonceHex": "00112233445566778899aabbccddeeff00112233",
+    "challenge": "cobblify-chat-auth:00112233445566778899aabbccddeeff00112233:6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+    "sig": "vQL+mrvZzFwVZOboGhY1DEf2XJqMr6QCFdzz/r/IEmV+OAfBZNgzJBbf111UhwgZRp3TWGxfGpf40ROPe/R3bL7C70mGd2iWCFQZdWL/EfhHaunQ6J0+KZJmFvZpt3LsfIAIaNlOKC69yIzDV4mduc9m+MCxlqRoHWGmqwBZ2VwpwmNw4QIN8TNnGoQa99/RoGwyPgr8Lsoxc2rjr/oi+UTZLcfZTj5L0p2X8TZDyIj8+TykxozfQO6LlmHX0Ihq9POOOVlYggzNl9WIdEJ4m4SJUkiSkTQjuovMg3k2LSpf24AtMYMRDpp7OYkaM+H0BXJ9InNbthqEX3Cz99qaaQ==",
+    "finishBody": "{\"nonce\":\"00112233445566778899aabbccddeeff00112233.1796256060000.eilS46LgrPrlNlP42bYDOS5k6gF0uxQIcCPSwUcj4CU\",\"uuid\":\"6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d\",\"key\":\"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7Cy5ZNQu5u6MBZDydHDolFYN/tuMvYqROm7HNL41dyyM7bUhiNiX1WlzlkZCO3ZGLx5L3JWKrAjpm8NWcusBUQ027Ym+RmZ8P6qGgWYQAk/62hpNQ+eMQnT5bngirphcDljM+0VlVqXeCw1fgqUTXh3+Lff5g3EXosaLtN7TJGkNRnnJL/Ztq8DEi7zQKAkizOclDQGSvKzGTxkBkPd6ocnyvwAFrLPgS+vKRrxA9KOWBDBtEFIPFthPWJIzeztyIdXceN/pnMHHQrf/9QFK8Y55dGsUHtuuvED/cg8fPgW6K/VsRqE3qD6c7QT4F+gKmX2AZv2wj8XM9ymIJLvDYwIDAQAB\",\"keyExpires\":1796425200123,\"keySig\":\"au6DgBeawabxjZUR+KWQskN6I3LLuJC/7iTAIyNtLzTXWKCUrpCNwViqMFI/XrBEJMlfBM7oMRaUb+xrsD0Z1z+N6RkMtWyA9n8niWT/bGpW2FQo7yZCRK867GuMZhL91IJ5c4926VXgEws0H/Qjs2O81VhWCesf4IaFHQohFlQMNFbquhuNbL8ZKz5jSoBv1+SCrKjJIbB9yEnCDAfBaWr7jtptYHJozCgrD+rUvY7LN7eYE416ti9g+t0JyT51czAAISwmlSin32BwnW41AP/9p9K3bWmFdNOk+xrRDHcGAUvsUQxuM8uZRGTLaphDJlkP8sX5AbMb6u/SGjBtuw==\",\"sig\":\"vQL+mrvZzFwVZOboGhY1DEf2XJqMr6QCFdzz/r/IEmV+OAfBZNgzJBbf111UhwgZRp3TWGxfGpf40ROPe/R3bL7C70mGd2iWCFQZdWL/EfhHaunQ6J0+KZJmFvZpt3LsfIAIaNlOKC69yIzDV4mduc9m+MCxlqRoHWGmqwBZ2VwpwmNw4QIN8TNnGoQa99/RoGwyPgr8Lsoxc2rjr/oi+UTZLcfZTj5L0p2X8TZDyIj8+TykxozfQO6LlmHX0Ihq9POOOVlYggzNl9WIdEJ4m4SJUkiSkTQjuovMg3k2LSpf24AtMYMRDpp7OYkaM+H0BXJ9InNbthqEX3Cz99qaaQ==\",\"textures\":{\"value\":\"ewogICJ0aW1lc3RhbXAiOiAxNzk2MjU1OTk4MDAwLAogICJwcm9maWxlSWQiOiAiNmI4YTVlMWMyZDNmNGE1YjljOGQ3ZTZmNWE0YjNjMmQiLAogICJwcm9maWxlTmFtZSI6ICJBbGljZSIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIjogdHJ1ZSwKICAidGV4dHVyZXMiOiB7CiAgICAiU0tJTiI6IHsKICAgICAgInVybCI6ICJodHRwOi8vdGV4dHVyZXMubWluZWNyYWZ0Lm5ldC90ZXh0dXJlLzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiCiAgICB9CiAgfQp9\",\"signature\":\"VNK/uUn4hujOo9re6Qn7w899C8kPz6utkOVs5wOQ2s1ELO4aFDXrfJ3EttdZVbggF6QB4vezjSz8JI3v1E22iFybO3Yiaq/yGPTNjhoCbqg+gdy4a0oejKw3yyPNdD25yJUSsqKcJypcyvzSxK+UL0hBoSUy2cf5GPVIeqWZ2YliuZU+LWa0Y4DA1S2SySTZF4JjEXzulWlTLE5Tw+uEEkW9Bz1JFh1USFKSP5iyIgKzX5HCE4Or1K1NSR9mrYNeZA3/0VYgopB6sMSNvSa+r9GhS2ErdjgASoFVwAlc0PuuwuJxM6MEQfpBm02RuO6fvEaH/4ima6TI5zIdBmHSgg==\"}}",
+    "ticket": {
+      "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d",
+      "name": "Alice",
+      "exp": 1796299200000,
+      "ttl": 43200000
+    },
+    "realTextures": {
+      "about": "A real Mojang-signed textures property, captured for a public profile; it verifies against the baked profilePropertyKeys (src/mojang-keys.js, MojangKeys.java).",
+      "url": "https://sessionserver.mojang.com/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5?unsigned=false",
+      "fetched": "2026-12-02",
+      "uuid": "069a79f444e94726a5befca90e38aaf5",
+      "profileName": "Notch",
+      "value": "ewogICJ0aW1lc3RhbXAiIDogMTc5NjI1MjQ2MDk1NSwKICAicHJvZmlsZUlkIiA6ICIwNjlhNzlmNDQ0ZTk0NzI2YTViZWZjYTkwZTM4YWFmNSIsCiAgInByb2ZpbGVOYW1lIiA6ICJOb3RjaCIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIiA6IHRydWUsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS8yOTIwMDlhNDkyNWI1OGYwMmM3N2RhZGMzZWNlZjA3ZWE0Yzc0NzJmNjRlMGZkYzMyY2U1NTIyNDg5MzYyNjgwIgogICAgfQogIH0KfQ==",
+      "signature": "G5rYDfMpxI3oGI7OoZhzFFRWsIMni6bEG8EJ64dJy8rAPCjnys7s8JdmPq85KvlUKtK15FkiqzddmGffyDKclLwct+JzPVCeUkE8Ol1ZadPbIWi9qoFTzQpB5X2sVZPHp5/EC35L/iGV6gYIRN0Lfww0wBL5LPNHt+ZvHnDQd1OOW8f7ffd+YX2xC7ju2Z1DFFIb7OVGt0ppCF6HUWk8/RG1v20GcY1NclbXcDRcwsL+3kapScJY81Ge+e8rUvOy5GlT0wAMglpRksjZL47AziwlK0ftRIrzFeWPOb/I1HVQxubcKN7E6eoHkbBABlhfNOEO5Ws+6i2SVz7V5In5FMpCZwhSWTiJMGLd0j0hx8r3ErdUrPUYNHjoaHm0epIRtCMzc+Fdaux8WvnB4iA9EJk1haixTUQU7v9QzOcQEQ+Vj2vnuyd0YRZ1Q+dB7a4PWGpeGx5OnNGKCGb4zzQKzNQeURHdgcNqdi+cjOsq6ULjHln/j3lyP1veeJfFPYBbaMyuabPBLnN7/ZIkH+6nFii37TdGju5y2cn4F5jl+gCg851BRr+vCVFEnOc94W46Rv6C6oiLwSdutjuZAnFvtyxarN6i25tGmqoxfREFaRYau+eBp7lneKHkiL8xNHjLlvTk1e+ewfCzheuu8mn2GPE3oU8O62qtGumNOzAq8ts="
+    }
+  },
+  "uuid": [
+    { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
+    { "input": "6b8a5e1c-2d3f-4a5b-9c8d-7e6f5a4b3c2d", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
+    { "input": "6B8A5E1C-2D3F-4A5B-9C8D-7E6F5A4B3C2D", "canonical": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d" },
+    { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2", "canonical": null },
+    { "input": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2g", "canonical": null },
+    { "input": "", "canonical": null }
+  ],
+  "clientToServer": {
+    "hello": { "t": "hello", "party": ["9f0e1d2c3b4a59687766554433221100"], "global": false },
+    "party": { "t": "party", "m": ["9f0e1d2c3b4a59687766554433221100", "c0ffee00c0ffee00c0ffee00c0ffee00"] },
+    "partyEmpty": { "t": "party", "m": [] },
+    "globalOn": { "t": "global", "on": true },
+    "globalOff": { "t": "global", "on": false },
+    "sayParty": { "t": "say", "ch": "p", "id": 1, "text": "hi team" },
+    "sayGlobal": { "t": "say", "ch": "g", "id": 2, "text": "hello everyone" },
+    "adminBan": { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 24 },
+    "adminBanForever": { "t": "admin", "op": "ban", "name": "Griefer_1" },
+    "adminUnban": { "t": "admin", "op": "unban", "name": "Griefer_1" },
+    "adminKillOn": { "t": "admin", "op": "kill", "on": true },
+    "adminKillOff": { "t": "admin", "op": "kill", "on": false }
+  },
+  "serverToClient": {
+    "welcome": { "t": "welcome", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice" },
+    "msgParty": { "t": "msg", "ch": "p", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice", "text": "hi team", "ts": 1764633600000 },
+    "msgGlobal": { "t": "msg", "ch": "g", "uuid": "9f0e1d2c3b4a59687766554433221100", "name": "Bob_2", "text": "hello everyone", "ts": 1764633600500 },
+    "ack": { "t": "ack", "id": 1, "n": 1 },
+    "ackNobody": { "t": "ack", "id": 3, "n": 0 },
+    "errWithId": { "t": "err", "id": 2, "code": "link" },
+    "errNoId": { "t": "err", "code": "notowner" },
+    "adminReply": { "t": "admin", "ok": true, "text": "Banned Griefer_1 for 24 h." },
+    "adminRefused": { "t": "admin", "ok": false, "text": "No player named Griefer_1." }
+  },
+  "normalize": [
+    {
+      "about": "dashed or upper-case party UUIDs are normalized, invalid entries and duplicates dropped",
+      "input": { "t": "hello", "party": ["9F0E1D2C-3B4A-5968-7766-554433221100", "nope", "9f0e1d2c3b4a59687766554433221100"], "global": true },
+      "canonical": { "t": "hello", "party": ["9f0e1d2c3b4a59687766554433221100"], "global": true }
+    },
+    {
+      "about": "a hello without fields means an empty party and Global off",
+      "input": { "t": "hello" },
+      "canonical": { "t": "hello", "party": [], "global": false }
+    },
+    {
+      "about": "unknown fields are dropped",
+      "input": { "t": "say", "ch": "g", "id": 7, "text": "yo", "uuid": "00000000000000000000000000000000", "name": "Spoof" },
+      "canonical": { "t": "say", "ch": "g", "id": 7, "text": "yo" }
+    }
+  ],
+  "rejectedClientToServer": [
+    { "t": "say", "ch": "x", "id": 1, "text": "a" },
+    { "t": "say", "ch": "p", "id": 1.5, "text": "a" },
+    { "t": "say", "ch": "p", "id": -1, "text": "a" },
+    { "t": "say", "ch": "p", "id": 2147483648, "text": "a" },
+    { "t": "say", "ch": "p", "id": 1 },
+    { "t": "say", "ch": "p", "id": 1, "text": 5 },
+    { "t": "global" },
+    { "t": "global", "on": "yes" },
+    { "t": "party" },
+    { "t": "party", "m": "9f0e1d2c3b4a59687766554433221100" },
+    { "t": "hello", "party": "x" },
+    { "t": "hello", "global": 1 },
+    { "t": "admin", "op": "nuke" },
+    { "t": "admin", "op": "ban" },
+    { "t": "admin", "op": "ban", "name": "bad name!" },
+    { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 0 },
+    { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 8761 },
+    { "t": "admin", "op": "ban", "name": "Griefer_1", "hours": 1.5 },
+    { "t": "admin", "op": "unban" },
+    { "t": "admin", "op": "kill" },
+    { "t": "welcome", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice" },
+    { "t": "nope" },
+    { "x": 1 },
+    [1, 2],
+    "hello",
+    null,
+    42
+  ],
+  "errCodes": ["rate", "link", "filter", "banned", "off", "bad", "notowner", "offline-target"],
+  "closeCodes": {
+    "4001": "ticket expired: re-authenticate, then connect",
+    "4003": "banned, or the kill switch is on",
+    "4009": "replaced by a newer connection for the same UUID",
+    "1008": "sustained flood (more than 20 rate errors in 10 s)",
+    "1009": "frame over 1024 bytes"
+  },
+  "limits": {
+    "maxFrameBytes": 1024,
+    "maxPartyUuids": 20,
+    "maxTextChars": 100,
+    "maxBanHours": 8760
+  },
+  "http": {
+    "authStartResponse": { "nonce": "00112233445566778899aabbccddeeff00112233.1796256060000.eilS46LgrPrlNlP42bYDOS5k6gF0uxQIcCPSwUcj4CU", "exp": 1796256060000 },
+    "authFinishResponse": { "ticket": "eyJ2IjoxfQ.c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWZvci10aGUtZml4", "uuid": "6b8a5e1c2d3f4a5b9c8d7e6f5a4b3c2d", "name": "Alice", "exp": 1796299200000, "ttl": 43200000 },
+    "authFinishBanned": { "code": "banned" },
+    "authFinishRefused": { "code": "key" },
+    "statuses": {
+      "authFinish": { "200": "ticket issued: {ticket, uuid, name, exp, ttl}; ttl = ms the ticket has left", "400": "malformed request", "401": "proof refused: {code} is nonce, key-expired, key, sig or profile", "403": "banned", "503": "relay unavailable (no TOKEN_KEY, or the hub is unreachable)" },
+      "ws": { "101": "connected", "401": "missing, bad or expired ticket", "403": "banned or kill switch", "426": "not a WebSocket upgrade", "429": "more than 6 upgrades per minute for this UUID", "503": "relay unavailable" }
+    }
+  },
+  "cleaning": {
+    "about": "Message cleaning, shared by the relay's clean() (node) and the client's ChatLines (Java). Both channels, after NFKC: whitespace controls in 'spaces' become a space; every BMP code point in 'removedBmp' (the section sign, C0/C1 controls, lone surrogates, and every Default_Ignorable_Code_Point) and every code point above U+FFFF is removed (Minecraft 1.8.9 draws surrogates at width 0). Global only: then every code point outside 'globalAllow' is removed, before the link and word checks, and is not delivered. globalAllow is printable ASCII plus Latin-1 Supplement and Latin Extended-A, minus the section sign and U+00AD; every one of them has a nonzero width in the 1.8.9 font (assets/minecraft/font/glyph_sizes.bin from the 1.8.9 client jar, sha1 3870888a6c3d349d3771a3e9d16c9bf5e076b908). Ranges are inclusive hex. In vectors, party/global are the cleaned text (null = err bad) and check is the Global outcome (link, filter, bad, or null = delivered).",
+    "spaces": ["0009", "000A", "000B", "000C", "000D", "0085"],
+    "removedBmp": [
+      ["0000", "0008"], ["000E", "001F"], ["007F", "0084"], ["0086", "009F"], ["00A7", "00A7"], ["00AD", "00AD"],
+      ["034F", "034F"], ["061C", "061C"], ["115F", "1160"], ["17B4", "17B5"], ["180B", "180F"], ["200B", "200F"],
+      ["202A", "202E"], ["2060", "206F"], ["3164", "3164"], ["D800", "DFFF"], ["FE00", "FE0F"], ["FEFF", "FEFF"],
+      ["FFA0", "FFA0"], ["FFF0", "FFF8"]
+    ],
+    "globalAllow": [["0020", "007E"], ["00A1", "00A6"], ["00A8", "00AC"], ["00AE", "017F"]],
+    "vectors": [
+      { "about": "tag character in an invite", "input": "discord󠁁.gg/abc", "party": "discord.gg/abc", "global": "discord.gg/abc", "check": "link" },
+      { "about": "emoji in an invite", "input": "discord😀.gg/abc", "party": "discord.gg/abc", "global": "discord.gg/abc", "check": "link" },
+      { "about": "zero-width (1.8.9) unassigned BMP code point in an invite; Party keeps it", "input": "discord͸.gg/abc", "party": "discord͸.gg/abc", "global": "discord.gg/abc", "check": "link" },
+      { "about": "tag character in a filtered word", "input": "you f󠁁uck", "party": "you fuck", "global": "you fuck", "check": "filter" },
+      { "about": "emoji in a filtered word", "input": "you f😀uck", "party": "you fuck", "global": "you fuck", "check": "filter" },
+      { "about": "zero-width (1.8.9) letter U+0524 in a filtered word; Party keeps it", "input": "you fԤuck", "party": "you fԤuck", "global": "you fuck", "check": "filter" },
+      { "about": "Hangul filler (default-ignorable) in a filtered word", "input": "you fㅤuck", "party": "you fuck", "global": "you fuck", "check": "filter" },
+      { "about": "combining grapheme joiner (default-ignorable) in a filtered word", "input": "you f͏uck", "party": "you fuck", "global": "you fuck", "check": "filter" },
+      { "about": "tag character in an IP", "input": "10󠁁.0.0.1", "party": "10.0.0.1", "global": "10.0.0.1", "check": "link" },
+      { "about": "emoji in an IP", "input": "10😀.0.0.1", "party": "10.0.0.1", "global": "10.0.0.1", "check": "link" },
+      { "about": "zero-width (1.8.9) BMP code point in an IP", "input": "10͸.0.0.1", "party": "10͸.0.0.1", "global": "10.0.0.1", "check": "link" },
+      { "about": "tag character in a domain", "input": "example󠁁.com", "party": "example.com", "global": "example.com", "check": "link" },
+      { "about": "emoji in a domain", "input": "example😀.com", "party": "example.com", "global": "example.com", "check": "link" },
+      { "about": "zero-width (1.8.9) letter in a domain", "input": "exampleԤ.com", "party": "exampleԤ.com", "global": "example.com", "check": "link" },
+      { "about": "only invisible characters", "input": "󠁁😀", "party": null, "global": null, "check": "bad" },
+      { "about": "only zero-width (1.8.9) BMP code points", "input": "͸Ԥ", "party": "͸Ԥ", "global": null, "check": "bad" },
+      { "about": "Cyrillic: Party any script, Global Latin only", "input": "привет мир", "party": "привет мир", "global": null, "check": "bad" },
+      { "about": "Cyrillic next to Latin", "input": "gg привет", "party": "gg привет", "global": "gg", "check": null },
+      { "about": "CJK next to Latin; the space runs collapse after removal", "input": "你好 gg 中 wp", "party": "你好 gg 中 wp", "global": "gg wp", "check": null },
+      { "about": "a Cyrillic homoglyph in an invite is removed, the rest is still a link", "input": "ԁiscord.gg/x", "party": "ԁiscord.gg/x", "global": "iscord.gg/x", "check": "link" },
+      { "about": "accented Latin passes Global unchanged", "input": "café, ñandú, Łódź", "party": "café, ñandú, Łódź", "global": "café, ñandú, Łódź", "check": null },
+      { "about": "Latin Extended-A passes Global", "input": "gg Ā ő ž ¿", "party": "gg Ā ő ž ¿", "global": "gg Ā ő ž ¿", "check": null },
+      { "about": "an emoji between spaces leaves one space", "input": "a 😀 b", "party": "a b", "global": "a b", "check": null },
+      { "about": "a lone surrogate", "input": "a\ud800b", "party": "ab", "global": "ab", "check": null },
+      { "about": "soft hyphen", "input": "x­y", "party": "xy", "global": "xy", "check": null },
+      { "about": "NFKC composes e + acute", "input": "café", "party": "café", "global": "café", "check": null }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "cobblify-chat-worker",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Cobblify Chat relay: a Cloudflare Worker with one hibernating Hub Durable Object that routes party and global chat between Cobblify players.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "smoke": "node scripts/smoke.mjs",
+    "dev": "wrangler dev --local",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.102.0"
+  },
+  "dependencies": {
+    "obscenity": "^0.4.6"
+  }
+}

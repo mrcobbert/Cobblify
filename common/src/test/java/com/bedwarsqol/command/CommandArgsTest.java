@@ -6,10 +6,10 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
 /**
- * Pins the empty-token drop (F11). Vanilla and Forge split a typed command line on a single space, so
+ * Pins the empty-token drop (F11). A typed command line is split on a single space, so
  * {@code /cobblify mode  solo} reaches the handler as {@code ["mode", "", "solo"]} and the mode read
- * {@code args[1]} as the empty token ("Unknown mode ''"). Weave splits on {@code \s+} and never does,
- * so this runs before dispatch on both platforms and is a no-op on Lunar.
+ * {@code args[1]} as the empty token ("Unknown mode ''"). This runs before dispatch; a line split on
+ * {@code \s+} has nothing for it to do.
  */
 public class CommandArgsTest {
 

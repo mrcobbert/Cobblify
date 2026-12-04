@@ -1,26 +1,20 @@
-//! Java 8 for an instance Cobblify MADE (spec 1.5; existing instances keep Prism's own Java).
+//! Java 25 for Cobblify's Ornithe instance (`ornithe.rs`): Prism meta's `java25`, runtime
+//! `java-runtime-epsilon` ([`JAVA25`]). It is ALWAYS pinned ([`plan_pinned`],
+//! [`pin_strict`]): Prism's automatic Java could otherwise pick an installed 8, 17 or 21,
+//! which cannot load Argentum or Sarcio (class files for Java 25). No host search for it.
 //!
-//! The order (PLAN D):
-//!   1. Prism downloads Java itself when `AutomaticJavaSwitch` AND `AutomaticJavaDownload`
-//!      are on (`Application.cpp:741-754`: each defaults to on exactly when the global
-//!      `JavaPath` is absent or empty) -> nothing to do.
-//!   2. An installed Java 8 -> pin its java. macOS: `/usr/libexec/java_home -F -v 1.8 -a <arch>`
-//!      (`-F`: without it java_home silently falls back to a non-8 JVM); on Apple Silicon
-//!      x86_64 is also tried when Rosetta is present. Windows: the homes Java 8 installers
-//!      record in the registry and the vendors' default Program Files folders, each proven by
-//!      its `release` file (`java8_home`).
-//!   3. Prism's own `<JavaDir>/jre-legacy` already exists (Prism made it for another
-//!      instance) -> pin it, as Prism itself would reuse it.
-//!   4. Otherwise download Prism meta's `jre-legacy` for the arch into `<JavaDir>/jre-legacy`
-//!      and pin it. Integrity chain: `index.json` (TLS) gives `java8.json`'s sha256;
-//!      `java8.json` gives the runtime's checksum - an archive's own sha256 (Azul, arm64) or
-//!      a Mojang manifest's sha1 whose entries each carry a sha1 (x64). Everything is staged
-//!      under `<JavaDir>/.cobblify-jre-<random>/` and renamed into place once, never over an
-//!      existing folder; any failure removes the staging folder.
+//! The order: Prism's own `<JavaDir>/java-runtime-epsilon` (or one Cobblify downloaded
+//! before) already exists -> pin it; otherwise download it into that folder and pin it.
+//! Integrity chain: `index.json` (TLS) gives the `java25.json` list's sha256; the list gives
+//! the runtime's checksum - an archive's own sha256 or a Mojang manifest's sha1 whose entries
+//! each carry a sha1. Everything is staged under `<JavaDir>/.cobblify-jre-<random>/` and
+//! renamed into place once, never over an existing folder; any failure removes the staging
+//! folder.
 //!
-//! "Pin" = `OverrideJavaLocation=true` + `JavaPath=<java>` in the INSTANCE's `instance.cfg`.
-//! Prism's global settings are never written. The java pinned is `bin/java`, on Windows
-//! `bin\javaw.exe` (what Prism itself runs there, `JAVA_BIN`).
+//! "Pin" = `OverrideJavaLocation=true` + `JavaPath=<java>` (+ `IgnoreJavaCompatibility=true`)
+//! in the INSTANCE's `instance.cfg`. Prism's global settings are never written. The java
+//! pinned is `bin/java`, on Windows `bin\javaw.exe` (what Prism itself runs there,
+//! `JAVA_BIN`).
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -31,9 +25,27 @@ use sha2::{Digest, Sha256};
 use crate::prism;
 
 pub const INDEX_URL: &str = "https://meta.prismlauncher.org/v1/net.minecraft.java/index.json";
-pub const JAVA8_URL: &str = "https://meta.prismlauncher.org/v1/net.minecraft.java/java8.json";
-/// The runtime name Minecraft 1.8.9 asks for (`compatibleJavaName`), and Prism's folder name.
-pub const JRE_NAME: &str = "jre-legacy";
+pub const JAVA25_URL: &str = "https://meta.prismlauncher.org/v1/net.minecraft.java/java25.json";
+
+/// One of Prism meta's Java runtimes: its list (`version` in index.json, at `list_url`), the
+/// runtime `name` inside it (also Prism's folder name under `JavaDir`), and how it is named
+/// in messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Runtime {
+    pub version: &'static str,
+    pub list_url: &'static str,
+    pub name: &'static str,
+    pub label: &'static str,
+}
+
+/// The Ornithe instance's Java (`compatibleJavaName` of its Minecraft patch).
+pub const JAVA25: Runtime = Runtime {
+    version: "java25",
+    list_url: JAVA25_URL,
+    name: "java-runtime-epsilon",
+    label: "Java 25",
+};
+
 /// The largest single download accepted (the Mojang x64 runtime is ~171 MB in files).
 pub const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 /// The java Prism runs, inside a Java home: `bin/java`; Windows `bin/javaw.exe` (no console).
@@ -46,13 +58,6 @@ pub enum Arch {
 }
 
 impl Arch {
-    /// `java_home -a` names.
-    pub fn java_home_name(self) -> &'static str {
-        match self {
-            Arch::Arm64 => "arm64",
-            Arch::X64 => "x86_64",
-        }
-    }
     /// Prism meta's `runtimeOS` on this platform.
     pub fn runtime_os(self) -> &'static str {
         match (cfg!(windows), self) {
@@ -69,9 +74,6 @@ pub trait JavaEnv {
     fn arch(&self) -> Arch;
     /// x86_64 Java can run on this arm64 machine (Rosetta 2; Windows 11's x64 emulation).
     fn rosetta(&self) -> bool;
-    /// An installed Java 8 home for `arch`, or `None` (macOS `java_home -F -v 1.8 -a <arch>`;
-    /// Windows `host_java_home`).
-    fn java_home(&self, arch: Arch) -> Option<PathBuf>;
     /// One HTTPS GET, the whole body.
     fn fetch(&self, url: &str) -> Result<Vec<u8>, String>;
     /// Extracts a zip archive into `dest` (an existing empty folder), keeping unix modes.
@@ -82,11 +84,9 @@ pub trait JavaEnv {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
-    /// Prism will download Java 8 itself at the first launch.
-    PrismDownloads,
     /// Pin this `java` executable.
     Pin(PathBuf),
-    /// Download `jre-legacy`, then pin it.
+    /// Download the runtime, then pin it.
     Download,
 }
 
@@ -96,61 +96,60 @@ fn qt_bool(v: &str) -> bool {
     !(v.is_empty() || v == "0" || v.eq_ignore_ascii_case("false"))
 }
 
-/// Whether Prism's own automatic Java download is on (both switches; the default rule).
-pub fn prism_downloads_java(data: &Path) -> bool {
-    let cfg = prism::global_cfg(data);
-    let default_on = cfg.get("JavaPath").is_none_or(|p| p.trim().is_empty());
-    let switch = cfg
-        .get("AutomaticJavaSwitch")
-        .map(|v| qt_bool(v))
-        .unwrap_or(default_on);
-    let download = cfg
-        .get("AutomaticJavaDownload")
-        .map(|v| qt_bool(v))
-        .unwrap_or(default_on);
-    switch && download
+/// The java of an existing `<JavaDir>/<rt.name>`, as Cobblify lays it out (`JAVA_BIN` at the
+/// root) or as Prism does on macOS (the manifest's `jre.bundle/Contents/Home`, or any
+/// `<x>/Contents/Home` one folder down).
+pub fn existing_runtime_java(data: &Path, rt: &Runtime) -> Option<PathBuf> {
+    let dir = prism::java_dir(data).join(rt.name);
+    let flat = dir.join(JAVA_BIN);
+    if flat.is_file() {
+        return Some(flat);
+    }
+    if cfg!(windows) {
+        return None;
+    }
+    let mut subs: Vec<PathBuf> = fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    subs.sort();
+    subs.into_iter()
+        .map(|s| s.join("Contents/Home").join(JAVA_BIN))
+        .find(|java| java.is_file())
 }
 
-/// Prism's `jre-legacy` java, whether or not it exists.
-pub fn jre_legacy_java(data: &Path) -> PathBuf {
-    prism::java_dir(data).join(JRE_NAME).join(JAVA_BIN)
+/// The always-pinned order: an existing `<JavaDir>/<rt.name>` (Prism's own, or one Cobblify
+/// downloaded before) -> pin it; otherwise download it.
+pub fn plan_pinned(data: &Path, rt: &Runtime) -> Plan {
+    match existing_runtime_java(data, rt) {
+        Some(java) => Plan::Pin(java),
+        None => Plan::Download,
+    }
 }
 
-/// The order above, steps 1-3 decided; step 4 is `Plan::Download`.
-pub fn plan(env: &dyn JavaEnv, data: &Path) -> Plan {
-    if prism_downloads_java(data) {
-        return Plan::PrismDownloads;
-    }
-    let mut archs = vec![env.arch()];
-    if env.arch() == Arch::Arm64 && env.rosetta() {
-        archs.push(Arch::X64);
-    }
-    for arch in archs {
-        if let Some(home) = env.java_home(arch) {
-            let java = home.join(JAVA_BIN);
-            if java.is_file() {
-                return Plan::Pin(java);
-            }
-        }
-    }
-    let ours = jre_legacy_java(data);
-    if ours.is_file() {
-        return Plan::Pin(ours);
-    }
-    Plan::Download
-}
-
-/// Pins `java` to one instance (`instance.cfg`), keeping every other key Prism wrote.
-pub fn pin(instance_root: &Path, java: &Path) -> Result<(), String> {
+/// Pins `java` to one instance (`instance.cfg`), keeping every other key Prism wrote:
+/// `OverrideJavaLocation=true`, `JavaPath`, and `IgnoreJavaCompatibility=true` (Prism reads
+/// it only with the override on), so Prism's launch gate never refuses the pinned Java,
+/// whatever its profile says.
+pub fn pin_strict(instance_root: &Path, java: &Path) -> Result<(), String> {
     let cfg = instance_root.join(prism::INSTANCE_CFG);
     let current = prism::read_ini(&cfg).ok_or("Cannot read the instance's settings.")?;
     let java = java.to_string_lossy();
     if current.get("OverrideJavaLocation").is_some_and(|v| qt_bool(v))
         && current.get("JavaPath").map(String::as_str) == Some(java.as_ref())
+        && current.get("IgnoreJavaCompatibility").is_some_and(|v| qt_bool(v))
     {
         return Ok(());
     }
-    prism::set_ini_keys(&cfg, &[("OverrideJavaLocation", "true"), ("JavaPath", &java)])
+    prism::set_ini_keys(
+        &cfg,
+        &[
+            ("OverrideJavaLocation", "true"),
+            ("JavaPath", &java),
+            ("IgnoreJavaCompatibility", "true"),
+        ],
+    )
 }
 
 // ── the download ────────────────────────────────────────────────────────────────
@@ -188,9 +187,9 @@ fn fetch(env: &dyn JavaEnv, url: &str) -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
-/// The runtime entry of java8.json for this machine.
-fn pick_runtime(java8: &Value, env: &dyn JavaEnv) -> Result<Value, String> {
-    let runtimes = java8
+/// The runtime entry of the runtime list for this machine.
+fn pick_runtime(list: &Value, env: &dyn JavaEnv, rt: &Runtime) -> Result<Value, String> {
+    let runtimes = list
         .get("runtimes")
         .and_then(Value::as_array)
         .ok_or("Prism's Java list is malformed.")?;
@@ -199,7 +198,7 @@ fn pick_runtime(java8: &Value, env: &dyn JavaEnv) -> Result<Value, String> {
             .iter()
             .find(|r| {
                 r.get("runtimeOS").and_then(Value::as_str) == Some(os)
-                    && r.get("name").and_then(Value::as_str) == Some(JRE_NAME)
+                    && r.get("name").and_then(Value::as_str) == Some(rt.name)
             })
             .cloned()
     };
@@ -212,16 +211,18 @@ fn pick_runtime(java8: &Value, env: &dyn JavaEnv) -> Result<Value, String> {
         }
     }
     Err(if cfg!(windows) {
-        "Prism has no Java 8 for this PC.".to_string()
+        format!("Prism has no {} for this PC.", rt.label)
     } else {
-        "Prism has no Java 8 for this Mac.".to_string()
+        format!("Prism has no {} for this Mac.", rt.label)
     })
 }
 
-/// Downloads and installs `jre-legacy`; returns its `bin/java`. Leaves nothing behind on
-/// failure, and never replaces an existing `jre-legacy`.
-pub fn install_jre_legacy(env: &dyn JavaEnv, data: &Path) -> Result<PathBuf, String> {
-    // 1. index.json -> java8.json's sha256.
+/// Downloads and installs the runtime `rt` into `<JavaDir>/<rt.name>` (the folder Prism itself
+/// would use) through the same integrity chain; returns its java. Leaves nothing behind on
+/// failure, and never replaces an existing folder of that name.
+pub fn install_runtime(env: &dyn JavaEnv, data: &Path, rt: &Runtime) -> Result<PathBuf, String> {
+    let what = rt.label;
+    // 1. index.json -> the runtime list's sha256.
     let index: Value = serde_json::from_slice(&fetch(env, INDEX_URL)?)
         .map_err(|_| "Prism's Java index is malformed.".to_string())?;
     let expected = index
@@ -229,32 +230,35 @@ pub fn install_jre_legacy(env: &dyn JavaEnv, data: &Path) -> Result<PathBuf, Str
         .and_then(Value::as_array)
         .and_then(|vs| {
             vs.iter()
-                .find(|v| v.get("version").and_then(Value::as_str) == Some("java8"))
+                .find(|v| v.get("version").and_then(Value::as_str) == Some(rt.version))
         })
         .and_then(|v| v.get("sha256"))
         .and_then(Value::as_str)
-        .ok_or("Prism's Java index has no Java 8.")?
+        .ok_or_else(|| format!("Prism's Java index has no {what}."))?
         .to_string();
-    let java8_bytes = fetch(env, JAVA8_URL)?;
-    verify(&java8_bytes, "sha256", &expected, "Prism's Java 8 list")?;
-    let java8: Value = serde_json::from_slice(&java8_bytes)
-        .map_err(|_| "Prism's Java 8 list is malformed.".to_string())?;
-    let runtime = pick_runtime(&java8, env)?;
+    let list_bytes = fetch(env, rt.list_url)?;
+    verify(&list_bytes, "sha256", &expected, &format!("Prism's {what} list"))?;
+    let list: Value = serde_json::from_slice(&list_bytes)
+        .map_err(|_| format!("Prism's {what} list is malformed."))?;
+    let runtime = pick_runtime(&list, env, rt)?;
     let url = runtime
         .get("url")
         .and_then(Value::as_str)
-        .ok_or("Prism's Java 8 entry has no URL.")?;
-    let sum = runtime.get("checksum").ok_or("Prism's Java 8 entry has no checksum.")?;
+        .ok_or_else(|| format!("Prism's {what} entry has no URL."))?;
+    let sum = runtime.get("checksum").ok_or_else(|| format!("Prism's {what} entry has no checksum."))?;
     let sum_type = sum.get("type").and_then(Value::as_str).unwrap_or("");
     let sum_hash = sum.get("hash").and_then(Value::as_str).unwrap_or("");
     if sum_hash.is_empty() {
-        return Err("Prism's Java 8 entry has no checksum.".to_string());
+        return Err(format!("Prism's {what} entry has no checksum."));
     }
 
     let java_dir = prism::java_dir(data);
-    let dest = java_dir.join(JRE_NAME);
+    let dest = java_dir.join(rt.name);
     if fs::symlink_metadata(&dest).is_ok() {
-        return Err("Prism's Java folder already has a jre-legacy that Cobblify can't use.".into());
+        return Err(format!(
+            "Prism's Java folder already has a {} that Cobblify can't use.",
+            rt.name
+        ));
     }
     fs::create_dir_all(&java_dir)
         .map_err(|e| format!("Cannot create {}: {e}", java_dir.display()))?;
@@ -264,25 +268,25 @@ pub fn install_jre_legacy(env: &dyn JavaEnv, data: &Path) -> Result<PathBuf, Str
         let root = match runtime.get("downloadType").and_then(Value::as_str) {
             Some("archive") => {
                 let archive = fetch(env, url)?;
-                verify(&archive, sum_type, sum_hash, "The Java 8 download")?;
-                unpack_archive(env, &archive, &work)?
+                verify(&archive, sum_type, sum_hash, &format!("The {what} download"))?;
+                unpack_archive(env, &archive, &work, what)?
             }
             Some("manifest") => {
                 let manifest = fetch(env, url)?;
-                verify(&manifest, sum_type, sum_hash, "The Java 8 file list")?;
+                verify(&manifest, sum_type, sum_hash, &format!("The {what} file list"))?;
                 let root = work.join("jre");
-                install_manifest(env, &manifest, &root)?;
+                install_manifest(env, &manifest, &root, what)?;
                 root
             }
-            _ => return Err("Prism's Java 8 entry has an unknown download type.".to_string()),
+            _ => return Err(format!("Prism's {what} entry has an unknown download type.")),
         };
-        link_home(&root)?;
+        link_home(&root, what)?;
         set_exec_bits(&root)?;
         if !root.join(JAVA_BIN).is_file() {
-            return Err("The Java 8 download has no java.".to_string());
+            return Err(format!("The {what} download has no java."));
         }
         rename_settling(&root, &dest)
-            .map_err(|e| format!("Cannot put Java 8 in Prism's Java folder: {e}"))
+            .map_err(|e| format!("Cannot put {what} in Prism's Java folder: {e}"))
     })();
     remove_settling(&work);
     result?;
@@ -322,22 +326,22 @@ fn remove_settling(dir: &Path) {
 
 /// Writes the archive, extracts it, and strips its single top folder (as Prism's
 /// `ArchiveDownloadTask` does). Returns the stripped root, inside `work`.
-fn unpack_archive(env: &dyn JavaEnv, archive: &[u8], work: &Path) -> Result<PathBuf, String> {
+fn unpack_archive(env: &dyn JavaEnv, archive: &[u8], work: &Path, what: &str) -> Result<PathBuf, String> {
     let zip = work.join("archive.zip");
-    fs::write(&zip, archive).map_err(|e| format!("Cannot save the Java 8 download: {e}"))?;
+    fs::write(&zip, archive).map_err(|e| format!("Cannot save the {what} download: {e}"))?;
     let out = work.join("x");
-    fs::create_dir_all(&out).map_err(|e| format!("Cannot unpack Java 8: {e}"))?;
+    fs::create_dir_all(&out).map_err(|e| format!("Cannot unpack {what}: {e}"))?;
     env.unzip(&zip, &out)?;
     let _ = fs::remove_file(&zip);
     let tops: Vec<PathBuf> = fs::read_dir(&out)
-        .map_err(|e| format!("Cannot unpack Java 8: {e}"))?
+        .map_err(|e| format!("Cannot unpack {what}: {e}"))?
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.file_name().is_some_and(|n| n != "__MACOSX"))
         .collect();
     match tops.as_slice() {
         [single] if single.is_dir() => Ok(single.clone()),
-        _ => Err("The Java 8 download is not laid out as expected.".to_string()),
+        _ => Err(format!("The {what} download is not laid out as expected.")),
     }
 }
 
@@ -359,13 +363,13 @@ fn safe_relative(rel: &str) -> Option<PathBuf> {
 
 /// Mojang's runtime manifest: directories, files (raw download, size + sha1 checked), and
 /// links. Mirrors Prism's `ManifestDownloadTask`.
-fn install_manifest(env: &dyn JavaEnv, manifest: &[u8], root: &Path) -> Result<(), String> {
+fn install_manifest(env: &dyn JavaEnv, manifest: &[u8], root: &Path, what: &str) -> Result<(), String> {
     let manifest: Value =
-        serde_json::from_slice(manifest).map_err(|_| "The Java 8 file list is malformed.")?;
+        serde_json::from_slice(manifest).map_err(|_| format!("The {what} file list is malformed."))?;
     let files = manifest
         .get("files")
         .and_then(Value::as_object)
-        .ok_or("The Java 8 file list is malformed.")?;
+        .ok_or_else(|| format!("The {what} file list is malformed."))?;
     fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
     let mut entries: Vec<(&String, &Value)> = files.iter().collect();
     // Directories first, then files, then links; each in path order.
@@ -376,32 +380,32 @@ fn install_manifest(env: &dyn JavaEnv, manifest: &[u8], root: &Path) -> Result<(
     };
     entries.sort_by(|a, b| rank(a.1).cmp(&rank(b.1)).then(a.0.cmp(b.0)));
     for (rel, entry) in entries {
-        let rel_path = safe_relative(rel).ok_or("The Java 8 file list has an unsafe path.")?;
+        let rel_path = safe_relative(rel).ok_or_else(|| format!("The {what} file list has an unsafe path."))?;
         let path = root.join(&rel_path);
         match entry.get("type").and_then(Value::as_str) {
             Some("directory") => {
-                fs::create_dir_all(&path).map_err(|e| format!("Cannot unpack Java 8: {e}"))?;
+                fs::create_dir_all(&path).map_err(|e| format!("Cannot unpack {what}: {e}"))?;
             }
             Some("file") => {
                 let raw = entry
                     .get("downloads")
                     .and_then(|d| d.get("raw"))
-                    .ok_or("The Java 8 file list is malformed.")?;
+                    .ok_or_else(|| format!("The {what} file list is malformed."))?;
                 let url = raw.get("url").and_then(Value::as_str).unwrap_or("");
                 let sha1 = raw.get("sha1").and_then(Value::as_str).unwrap_or("");
                 let size = raw.get("size").and_then(Value::as_u64);
                 if sha1.is_empty() {
-                    return Err("The Java 8 file list is malformed.".to_string());
+                    return Err(format!("The {what} file list is malformed."));
                 }
                 let bytes = fetch(env, url)?;
                 if size.is_some_and(|s| s != bytes.len() as u64) {
-                    return Err("A Java 8 file has the wrong size.".to_string());
+                    return Err(format!("A {what} file has the wrong size."));
                 }
-                verify(&bytes, "sha1", sha1, "A Java 8 file")?;
+                verify(&bytes, "sha1", sha1, &format!("A {what} file"))?;
                 if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent).map_err(|e| format!("Cannot unpack Java 8: {e}"))?;
+                    fs::create_dir_all(parent).map_err(|e| format!("Cannot unpack {what}: {e}"))?;
                 }
-                fs::write(&path, &bytes).map_err(|e| format!("Cannot unpack Java 8: {e}"))?;
+                fs::write(&path, &bytes).map_err(|e| format!("Cannot unpack {what}: {e}"))?;
                 let exec = entry.get("executable").and_then(Value::as_bool) == Some(true);
                 set_mode(&path, if exec { 0o755 } else { 0o644 })?;
             }
@@ -413,14 +417,14 @@ fn install_manifest(env: &dyn JavaEnv, manifest: &[u8], root: &Path) -> Result<(
                     .unwrap_or(Path::new(""))
                     .join(target);
                 if target.is_empty() || Path::new(target).is_absolute() || !stays_inside(&resolved) {
-                    return Err("The Java 8 file list has an unsafe link.".to_string());
+                    return Err(format!("The {what} file list has an unsafe link."));
                 }
                 if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent).map_err(|e| format!("Cannot unpack Java 8: {e}"))?;
+                    fs::create_dir_all(parent).map_err(|e| format!("Cannot unpack {what}: {e}"))?;
                 }
                 symlink(Path::new(target), &path)?;
             }
-            _ => return Err("The Java 8 file list has an unknown entry.".to_string()),
+            _ => return Err(format!("The {what} file list has an unknown entry.")),
         }
     }
     Ok(())
@@ -449,7 +453,7 @@ fn stays_inside(path: &Path) -> bool {
 /// runtime's `Contents/Home` (at the root or one folder down) into the root. Relative
 /// targets, because the folder is renamed into place afterwards. (Windows runtimes are flat:
 /// `bin\javaw.exe` is already there.)
-fn link_home(root: &Path) -> Result<(), String> {
+fn link_home(root: &Path, what: &str) -> Result<(), String> {
     if root.join(JAVA_BIN).exists() {
         return Ok(());
     }
@@ -458,7 +462,7 @@ fn link_home(root: &Path) -> Result<(), String> {
         home_rel = Some(PathBuf::from("Contents/Home"));
     } else {
         let mut subs: Vec<PathBuf> = fs::read_dir(root)
-            .map_err(|e| format!("Cannot read the Java 8 folder: {e}"))?
+            .map_err(|e| format!("Cannot read the {what} folder: {e}"))?
             .flatten()
             .map(|e| e.path())
             .collect();
@@ -471,9 +475,9 @@ fn link_home(root: &Path) -> Result<(), String> {
             }
         }
     }
-    let home_rel = home_rel.ok_or("The Java 8 download has no java.")?;
+    let home_rel = home_rel.ok_or_else(|| format!("The {what} download has no java."))?;
     let mut items: Vec<_> = fs::read_dir(root.join(&home_rel))
-        .map_err(|e| format!("Cannot read the Java 8 folder: {e}"))?
+        .map_err(|e| format!("Cannot read the {what} folder: {e}"))?
         .flatten()
         .map(|e| e.file_name())
         .collect();
@@ -542,7 +546,7 @@ fn symlink(target: &Path, link: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn symlink(_target: &Path, _link: &Path) -> Result<(), String> {
-    Err("Java 8 links are not supported on this platform.".to_string())
+    Err("Java links are not supported on this platform.".to_string())
 }
 
 /// macOS's own unzip: keeps unix modes, adds no quarantine attribute.
@@ -558,17 +562,17 @@ pub fn ditto_unzip(zip: &Path, dest: &Path) -> Result<(), String> {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-            .map_err(|e| format!("Cannot unpack Java 8: {e}"))?;
+            .map_err(|e| format!("Cannot unpack Java: {e}"))?;
         if status.success() {
             Ok(())
         } else {
-            Err("Cannot unpack Java 8.".to_string())
+            Err("Cannot unpack Java.".to_string())
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (zip, dest);
-        Err("Unpacking Java 8 is only supported on macOS.".to_string())
+        Err("Unpacking Java is only supported on macOS.".to_string())
     }
 }
 
@@ -592,127 +596,6 @@ pub fn host_rosetta() -> bool {
     }
 }
 
-/// The vendors' default install parents under Program Files (one Java home per child).
-#[cfg_attr(not(windows), allow(dead_code))]
-const VENDOR_DIRS: &[&str] = &[
-    "Java",
-    "Eclipse Adoptium",
-    "Eclipse Foundation",
-    "AdoptOpenJDK",
-    "Zulu",
-    "Amazon Corretto",
-    "BellSoft",
-    "Microsoft",
-];
-
-/// The folders one level under each vendor parent in `program_files`, sorted.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn vendor_homes(program_files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for root in program_files {
-        for vendor in VENDOR_DIRS {
-            let mut homes: Vec<PathBuf> = fs::read_dir(root.join(vendor))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.is_dir())
-                .collect();
-            homes.sort();
-            out.extend(homes);
-        }
-    }
-    out
-}
-
-/// The first `candidates` home that is surely a Java 8 for `arch`: its `release` file says
-/// `JAVA_VERSION="1.8..."` and an `OS_ARCH` of that architecture, and `JAVA_BIN` exists.
-/// Nothing is run.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn java8_home(candidates: &[PathBuf], arch: Arch) -> Option<PathBuf> {
-    let arch_names: &[&str] = match arch {
-        Arch::X64 => &["amd64", "x86_64", "x64"],
-        Arch::Arm64 => &["aarch64", "arm64"],
-    };
-    candidates.iter().find(|home| {
-        let Ok(text) = fs::read_to_string(home.join("release")) else {
-            return false;
-        };
-        let value = |key: &str| {
-            text.lines()
-                .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
-                .map(|v| v.trim().trim_matches('"').to_string())
-        };
-        let java8 = value("JAVA_VERSION").is_some_and(|v| v.starts_with("1.8"));
-        let right_arch = value("OS_ARCH").is_some_and(|v| arch_names.iter().any(|a| v.eq_ignore_ascii_case(a)));
-        java8 && right_arch && home.join(JAVA_BIN).is_file()
-    })
-    .cloned()
-}
-
-/// Every Java home the registry records (64-bit view): Oracle's JavaSoft keys, the Adoptium
-/// family's MSI keys, Azul's Zulu key. Read-only.
-#[cfg(windows)]
-fn registry_java_homes() -> Vec<PathBuf> {
-    use crate::win_reg::{string, subkeys, HKEY_LOCAL_MACHINE as HKLM};
-    let mut out = Vec::new();
-    for kind in ["Java Runtime Environment", "Java Development Kit"] {
-        let base = format!(r"SOFTWARE\JavaSoft\{kind}");
-        for v in subkeys(HKLM, &base) {
-            if v.starts_with("1.8") {
-                out.extend(string(HKLM, &format!(r"{base}\{v}"), "JavaHome").map(PathBuf::from));
-            }
-        }
-    }
-    for vendor in ["Eclipse Adoptium", "Eclipse Foundation", "AdoptOpenJDK"] {
-        for kind in ["JRE", "JDK"] {
-            let base = format!(r"SOFTWARE\{vendor}\{kind}");
-            for v in subkeys(HKLM, &base) {
-                if v.starts_with("8.") || v.starts_with("1.8") {
-                    out.extend(string(HKLM, &format!(r"{base}\{v}\hotspot\MSI"), "Path").map(PathBuf::from));
-                }
-            }
-        }
-    }
-    out.extend(string(HKLM, r"SOFTWARE\Azul Systems\Zulu\zulu-8", "InstallationPath").map(PathBuf::from));
-    out
-}
-
-/// macOS: `/usr/libexec/java_home -F -v 1.8 -a <arch>`. Windows: the registry's Java homes,
-/// then the vendors' Program Files folders, the first proven Java 8 (`java8_home`).
-pub fn host_java_home(arch: Arch) -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        let mut candidates = registry_java_homes();
-        let program_files: Vec<PathBuf> = ["ProgramW6432", "ProgramFiles"]
-            .iter()
-            .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
-            .collect();
-        candidates.extend(vendor_homes(&program_files));
-        return java8_home(&candidates, arch);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let out = std::process::Command::new("/usr/libexec/java_home")
-            .args(["-F", "-v", "1.8", "-a", arch.java_home_name()])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let home = String::from_utf8(out.stdout).ok()?;
-        let home = home.trim();
-        (!home.is_empty()).then(|| PathBuf::from(home))
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = arch;
-        None
-    }
-}
-
 /// One HTTPS GET with the updater's client settings (bounded connect and per-read waits).
 /// Blocking: called from the setup run's own thread.
 pub fn host_fetch(url: &str) -> Result<Vec<u8>, String> {
@@ -723,13 +606,13 @@ pub fn host_fetch(url: &str) -> Result<Vec<u8>, String> {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(60))
             .build()
-            .map_err(|e| format!("Cannot download Java 8: {e}"))?;
+            .map_err(|e| format!("Download failed: {e}"))?;
         let response = client
             .get(&url)
             .send()
             .await
             .and_then(|r| r.error_for_status())
-            .map_err(|e| format!("Cannot download Java 8: {e}"))?;
+            .map_err(|e| format!("Download failed: {e}"))?;
         if response
             .content_length()
             .is_some_and(|n| n > MAX_DOWNLOAD as u64)
@@ -739,7 +622,7 @@ pub fn host_fetch(url: &str) -> Result<Vec<u8>, String> {
         let body = response
             .bytes()
             .await
-            .map_err(|e| format!("Cannot download Java 8: {e}"))?;
+            .map_err(|e| format!("Download failed: {e}"))?;
         Ok(body.to_vec())
     })
 }
@@ -798,14 +681,12 @@ pub(crate) mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    /// A machine with stubbed java_home and a local "network" (a URL -> bytes map).
+    /// A machine with a local "network" (a URL -> bytes map).
     pub(crate) struct Stub {
         pub arch: Arch,
         pub rosetta: bool,
-        pub homes: HashMap<&'static str, PathBuf>,
         pub net: HashMap<String, Vec<u8>>,
         pub fetched: Mutex<Vec<String>>,
-        pub asked: Mutex<Vec<Arch>>,
     }
 
     impl Stub {
@@ -813,10 +694,8 @@ pub(crate) mod tests {
             Stub {
                 arch,
                 rosetta: false,
-                homes: HashMap::new(),
                 net: HashMap::new(),
                 fetched: Mutex::new(Vec::new()),
-                asked: Mutex::new(Vec::new()),
             }
         }
     }
@@ -828,10 +707,6 @@ pub(crate) mod tests {
         fn rosetta(&self) -> bool {
             self.rosetta
         }
-        fn java_home(&self, arch: Arch) -> Option<PathBuf> {
-            self.asked.lock().unwrap().push(arch);
-            self.homes.get(arch.java_home_name()).cloned()
-        }
         fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
             self.fetched.lock().unwrap().push(url.to_string());
             self.net
@@ -841,20 +716,21 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) const ZIP_URL: &str = "https://fixture.invalid/zulu8-jre.zip";
+    pub(crate) const ZIP_URL: &str = "https://fixture.invalid/java25-jre.zip";
+    const EPSILON: &str = "java-runtime-epsilon";
 
     /// A zipped runtime shaped like Azul's: one top folder holding `Contents/Home/...`.
     #[cfg(target_os = "macos")]
     pub(crate) fn fixture_zip() -> Vec<u8> {
         let dir = tempfile::tempdir().unwrap();
-        let top = dir.path().join("zulu8.0-ca-jre8.0-macosx_aarch64");
+        let top = dir.path().join("zulu25-ca-jre25-macosx_aarch64");
         let home = top.join("Contents/Home");
         fs::create_dir_all(home.join("bin")).unwrap();
         fs::create_dir_all(home.join("lib")).unwrap();
         fs::write(home.join("bin/java"), b"#!/bin/sh\necho fixture java\n").unwrap();
         set_mode(&home.join("bin/java"), 0o644).unwrap(); // exec bits come from us
         fs::write(home.join("lib/rt.jar"), b"rt").unwrap();
-        fs::write(home.join("release"), b"JAVA_VERSION=\"1.8.0_504\"\n").unwrap();
+        fs::write(home.join("release"), b"JAVA_VERSION=\"25\"\n").unwrap();
         fs::write(top.join("Contents/Info.plist"), b"<plist/>").unwrap();
         let zip = dir.path().join("fixture.zip");
         let ok = std::process::Command::new("/usr/bin/ditto")
@@ -868,34 +744,47 @@ pub(crate) mod tests {
         fs::read(zip).unwrap()
     }
 
-    /// index.json -> java8.json -> the archive, every hash real; `archive_hash` overrides
-    /// the archive's checksum in java8.json (a wrong one must be refused).
+    /// index.json -> java25.json -> the archive, every hash real; `archive_hash` overrides
+    /// the archive's checksum in java25.json (a wrong one must be refused).
     pub(crate) fn serve_archive(net: &mut HashMap<String, Vec<u8>>, zip: Vec<u8>, archive_hash: Option<&str>) {
-        let java8 = serde_json::json!({
-            "formatVersion": 1, "name": "Java 8", "uid": "net.minecraft.java", "version": "java8",
+        let list = serde_json::json!({
+            "formatVersion": 1, "name": "Java 25", "uid": "net.minecraft.java", "version": "java25",
             "runtimes": [
-                {"name": "jre-legacy", "runtimeOS": Arch::X64.runtime_os(), "downloadType": "manifest",
+                {"name": EPSILON, "runtimeOS": Arch::X64.runtime_os(), "downloadType": "manifest",
                  "url": "https://fixture.invalid/manifest.json",
                  "checksum": {"type": "sha1", "hash": "0000"}},
-                {"name": "jre-legacy", "runtimeOS": Arch::Arm64.runtime_os(), "downloadType": "archive",
+                {"name": EPSILON, "runtimeOS": Arch::Arm64.runtime_os(), "downloadType": "archive",
                  "url": ZIP_URL,
                  "checksum": {"type": "sha256",
                               "hash": archive_hash.map(str::to_string).unwrap_or_else(|| sha256_hex(&zip))}}
             ]
         });
-        let java8 = serde_json::to_vec(&java8).unwrap();
+        let list = serde_json::to_vec(&list).unwrap();
         let index = serde_json::json!({"formatVersion": 1, "versions": [
             {"version": "java17", "sha256": "ffff"},
-            {"version": "java8", "sha256": sha256_hex(&java8)}]});
+            {"version": "java25", "sha256": sha256_hex(&list)}]});
         net.insert(INDEX_URL.into(), serde_json::to_vec(&index).unwrap());
-        net.insert(JAVA8_URL.into(), java8);
+        net.insert(JAVA25_URL.into(), list);
         net.insert(ZIP_URL.into(), zip);
     }
 
+    /// Serves a manifest runtime of `files` for x64 as java25's `java-runtime-epsilon`.
+    fn serve_manifest(env: &mut Stub, manifest: Vec<u8>, os: &str) {
+        let list = serde_json::to_vec(&serde_json::json!({"runtimes": [
+            {"name": EPSILON, "runtimeOS": os, "downloadType": "manifest",
+             "url": "https://fixture.invalid/manifest.json",
+             "checksum": {"type": "sha1", "hash": sha1_hex(&manifest)}}]})).unwrap();
+        let index = serde_json::to_vec(&serde_json::json!({"versions": [
+            {"version": "java25", "sha256": sha256_hex(&list)}]})).unwrap();
+        env.net.insert(INDEX_URL.into(), index);
+        env.net.insert(JAVA25_URL.into(), list);
+        env.net.insert("https://fixture.invalid/manifest.json".into(), manifest);
+    }
+
     fn instance(dir: &Path) -> PathBuf {
-        let root = dir.join("instances/Cobblify 1.8.9");
+        let root = dir.join("instances").join(crate::ornithe::NAME);
         fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("instance.cfg"), prism::made_instance_cfg()).unwrap();
+        fs::write(root.join("instance.cfg"), crate::ornithe::instance_cfg()).unwrap();
         root
     }
 
@@ -920,89 +809,34 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn prism_auto_download_follows_the_default_rule() {
-        let data = tempfile::tempdir().unwrap();
-        let d = data.path();
-        assert!(prism_downloads_java(d), "no cfg at all: both default on");
-        let cfg = |text: &str| fs::write(d.join("prismlauncher.cfg"), text).unwrap();
-        cfg("[General]\nJavaPath=\n");
-        assert!(prism_downloads_java(d), "empty JavaPath: on");
-        cfg("[General]\nJavaPath=/x/bin/java\n");
-        assert!(!prism_downloads_java(d), "a global JavaPath turns the defaults off");
-        cfg("[General]\nJavaPath=/x/bin/java\nAutomaticJavaSwitch=true\nAutomaticJavaDownload=true\n");
-        assert!(prism_downloads_java(d), "explicit on wins");
-        cfg("[General]\nAutomaticJavaSwitch=true\nAutomaticJavaDownload=false\n");
-        assert!(!prism_downloads_java(d), "switch without download is not a download");
-        cfg("[General]\nAutomaticJavaSwitch=false\n");
-        assert!(!prism_downloads_java(d), "download needs the switch too");
-    }
-
-    /// Step 1 wins over everything: nothing asked, nothing fetched.
-    #[test]
-    fn the_order_prism_first_then_java_home_then_jre_legacy_then_download() {
-        let data = tempfile::tempdir().unwrap();
-        let d = data.path();
-        let mut env = Stub::new(Arch::Arm64);
-        let jdk = tempfile::tempdir().unwrap();
-        fs::create_dir_all(jdk.path().join("bin")).unwrap();
-        fs::write(jdk.path().join(JAVA_BIN), b"").unwrap();
-        env.homes.insert("arm64", jdk.path().to_path_buf());
-
-        assert_eq!(plan(&env, d), Plan::PrismDownloads);
-        assert!(env.asked.lock().unwrap().is_empty(), "java_home not consulted");
-
-        auto_off(d);
-        assert_eq!(plan(&env, d), Plan::Pin(jdk.path().join(JAVA_BIN)));
-
-        // No arm64 Java 8: x86_64 only with Rosetta.
-        env.homes.clear();
-        env.homes.insert("x86_64", jdk.path().to_path_buf());
-        env.asked.lock().unwrap().clear();
-        assert_eq!(plan(&env, d), Plan::Download);
-        assert_eq!(*env.asked.lock().unwrap(), vec![Arch::Arm64]);
-        env.rosetta = true;
-        assert_eq!(plan(&env, d), Plan::Pin(jdk.path().join(JAVA_BIN)));
-
-        // Prism's own jre-legacy is reused before any download.
-        env.homes.clear();
-        let ours = jre_legacy_java(d);
-        fs::create_dir_all(ours.parent().unwrap()).unwrap();
-        fs::write(&ours, b"").unwrap();
-        assert_eq!(plan(&env, d), Plan::Pin(ours.clone()));
-        fs::remove_file(&ours).unwrap();
-        assert_eq!(plan(&env, d), Plan::Download);
-        assert!(env.fetched.lock().unwrap().is_empty(), "planning never touches the network");
-    }
-
-    #[test]
-    fn pin_writes_the_instance_cfg_only() {
+    fn the_pin_writes_the_instance_cfg_only() {
         let data = tempfile::tempdir().unwrap();
         auto_off(data.path());
         let global = fs::read(data.path().join("prismlauncher.cfg")).unwrap();
         let root = instance(data.path());
-        let java = data.path().join("java/jre-legacy/bin/java");
-        pin(&root, &java).unwrap();
+        let java = data.path().join("java").join(EPSILON).join("bin/java");
+        pin_strict(&root, &java).unwrap();
         let cfg = prism::read_ini(&root.join("instance.cfg")).unwrap();
         assert_eq!(cfg.get("OverrideJavaLocation").map(String::as_str), Some("true"));
         assert_eq!(cfg.get("JavaPath").map(PathBuf::from), Some(java.clone()));
-        assert_eq!(cfg.get("name").map(String::as_str), Some("Cobblify 1.8.9"));
+        assert_eq!(cfg.get("name").map(String::as_str), Some(crate::ornithe::NAME));
         assert!(cfg.get("AutomaticJava").is_none(), "AutomaticJava stays unset");
         assert_eq!(fs::read(data.path().join("prismlauncher.cfg")).unwrap(), global);
         // Idempotent.
         let before = fs::read(root.join("instance.cfg")).unwrap();
-        pin(&root, &java).unwrap();
+        pin_strict(&root, &java).unwrap();
         assert_eq!(fs::read(root.join("instance.cfg")).unwrap(), before);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_good_checksum_installs_jre_legacy_in_prisms_layout() {
+    fn a_good_checksum_installs_the_runtime_in_prisms_layout() {
         use std::os::unix::fs::PermissionsExt;
         let data = tempfile::tempdir().unwrap();
         let mut env = Stub::new(Arch::Arm64);
         serve_archive(&mut env.net, fixture_zip(), None);
-        let java = install_jre_legacy(&env, data.path()).unwrap();
-        let jre = data.path().join("java/jre-legacy");
+        let java = install_runtime(&env, data.path(), &JAVA25).unwrap();
+        let jre = data.path().join("java").join(EPSILON);
         assert_eq!(java, jre.join("bin/java"));
         assert!(java.is_file());
         // Prism's SymlinkTask layout: <jre>/bin -> Contents/Home/bin (relative).
@@ -1013,10 +847,10 @@ pub(crate) mod tests {
         assert_eq!(mode & 0o111, 0o111, "java is executable: {mode:o}");
         let left: Vec<_> = fs::read_dir(data.path().join("java")).unwrap().flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(left, vec!["jre-legacy".to_string()], "no staging left");
+        assert_eq!(left, vec![EPSILON.to_string()], "no staging left");
         assert_eq!(
             *env.fetched.lock().unwrap(),
-            vec![INDEX_URL.to_string(), JAVA8_URL.to_string(), ZIP_URL.to_string()]
+            vec![INDEX_URL.to_string(), JAVA25_URL.to_string(), ZIP_URL.to_string()]
         );
     }
 
@@ -1026,19 +860,19 @@ pub(crate) mod tests {
         let data = tempfile::tempdir().unwrap();
         let mut env = Stub::new(Arch::Arm64);
         serve_archive(&mut env.net, fixture_zip(), Some(&"0".repeat(64)));
-        let err = install_jre_legacy(&env, data.path()).unwrap_err();
+        let err = install_runtime(&env, data.path(), &JAVA25).unwrap_err();
         assert!(err.contains("checksum"), "{err}");
         let left: Vec<_> = fs::read_dir(data.path().join("java")).unwrap().flatten().collect();
         assert!(left.is_empty(), "nothing left behind: {left:?}");
     }
 
     #[test]
-    fn a_tampered_java8_list_is_refused_before_any_download() {
+    fn a_tampered_runtime_list_is_refused_before_any_download() {
         let data = tempfile::tempdir().unwrap();
         let mut env = Stub::new(Arch::Arm64);
         serve_archive(&mut env.net, b"zip".to_vec(), None);
-        env.net.get_mut(JAVA8_URL).unwrap().push(b' ');
-        let err = install_jre_legacy(&env, data.path()).unwrap_err();
+        env.net.get_mut(JAVA25_URL).unwrap().push(b' ');
+        let err = install_runtime(&env, data.path(), &JAVA25).unwrap_err();
         assert!(err.contains("checksum"), "{err}");
         assert_eq!(env.fetched.lock().unwrap().len(), 2, "the archive is never fetched");
         assert!(!data.path().join("java").exists());
@@ -1063,20 +897,12 @@ pub(crate) mod tests {
             "jre.bundle/Contents/Home/lib/jli": {"type": "link", "target": "../../MacOS/libjli.dylib"}
         }});
         let manifest = serde_json::to_vec(&manifest).unwrap();
-        let java8 = serde_json::to_vec(&serde_json::json!({"runtimes": [
-            {"name": "jre-legacy", "runtimeOS": "mac-os-x64", "downloadType": "manifest",
-             "url": "https://fixture.invalid/manifest.json",
-             "checksum": {"type": "sha1", "hash": sha1_hex(&manifest)}}]})).unwrap();
-        let index = serde_json::to_vec(&serde_json::json!({"versions": [
-            {"version": "java8", "sha256": sha256_hex(&java8)}]})).unwrap();
-        env.net.insert(INDEX_URL.into(), index);
-        env.net.insert(JAVA8_URL.into(), java8);
-        env.net.insert("https://fixture.invalid/manifest.json".into(), manifest);
+        serve_manifest(&mut env, manifest, "mac-os-x64");
         env.net.insert("https://fixture.invalid/java".into(), java_bytes.clone());
         env.net.insert("https://fixture.invalid/jli".into(), lib_bytes);
 
-        let java = install_jre_legacy(&env, data.path()).unwrap();
-        let jre = data.path().join("java/jre-legacy");
+        let java = install_runtime(&env, data.path(), &JAVA25).unwrap();
+        let jre = data.path().join("java").join(EPSILON);
         assert_eq!(fs::read(&java).unwrap(), java_bytes);
         assert_eq!(
             fs::read_link(jre.join("bin")).unwrap(),
@@ -1088,9 +914,84 @@ pub(crate) mod tests {
         // One wrong file hash refuses the whole runtime and leaves nothing.
         let data = tempfile::tempdir().unwrap();
         env.net.insert("https://fixture.invalid/java".into(), b"tampered".to_vec());
-        assert!(install_jre_legacy(&env, data.path()).is_err());
+        assert!(install_runtime(&env, data.path(), &JAVA25).is_err());
         let left: Vec<_> = fs::read_dir(data.path().join("java")).unwrap().flatten().collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Java 25 for the Ornithe instance: Prism meta's `java25` list (sha256 from index.json)
+    /// -> `java-runtime-epsilon` for this platform -> the Mojang manifest (sha1 per file),
+    /// installed where Prism keeps it: `<JavaDir>/java-runtime-epsilon`.
+    #[test]
+    fn java_25_installs_java_runtime_epsilon_through_the_same_chain() {
+        let data = tempfile::tempdir().unwrap();
+        let mut env = Stub::new(Arch::X64);
+        let java_bytes = b"java 25".to_vec();
+        let manifest = serde_json::to_vec(&serde_json::json!({"files": {
+            "bin": {"type": "directory"},
+            JAVA_BIN: {"type": "file", "executable": true, "downloads": {"raw": {
+                "url": "https://fixture.invalid/java25", "sha1": sha1_hex(&java_bytes),
+                "size": java_bytes.len()}}}
+        }})).unwrap();
+        let list = serde_json::to_vec(&serde_json::json!({"runtimes": [
+            {"name": "jre-legacy", "runtimeOS": Arch::X64.runtime_os(), "downloadType": "manifest",
+             "url": "https://fixture.invalid/wrong.json", "checksum": {"type": "sha1", "hash": "00"}},
+            {"name": "java-runtime-epsilon", "runtimeOS": Arch::X64.runtime_os(), "downloadType": "manifest",
+             "url": "https://fixture.invalid/m25.json",
+             "checksum": {"type": "sha1", "hash": sha1_hex(&manifest)}}]})).unwrap();
+        let index = serde_json::to_vec(&serde_json::json!({"versions": [
+            {"version": "java8", "sha256": "ffff"},
+            {"version": "java25", "sha256": sha256_hex(&list)}]})).unwrap();
+        env.net.insert(INDEX_URL.into(), index);
+        env.net.insert(JAVA25_URL.into(), list.clone());
+        env.net.insert("https://fixture.invalid/m25.json".into(), manifest);
+        env.net.insert("https://fixture.invalid/java25".into(), java_bytes.clone());
+
+        assert_eq!(plan_pinned(data.path(), &JAVA25), Plan::Download);
+        let java = install_runtime(&env, data.path(), &JAVA25).unwrap();
+        assert_eq!(java, data.path().join("java/java-runtime-epsilon").join(JAVA_BIN));
+        assert_eq!(fs::read(&java).unwrap(), java_bytes);
+        assert!(!data.path().join("java/jre-legacy").exists());
+        assert_eq!(plan_pinned(data.path(), &JAVA25), Plan::Pin(java), "reused next time");
+
+        // A tampered java25 list is refused before anything is downloaded.
+        let data = tempfile::tempdir().unwrap();
+        let mut tampered = list;
+        tampered.push(b' ');
+        env.net.insert(JAVA25_URL.into(), tampered);
+        let err = install_runtime(&env, data.path(), &JAVA25).unwrap_err();
+        assert!(err.contains("Java 25") && err.contains("checksum"), "{err}");
+        assert!(!data.path().join("java/java-runtime-epsilon").exists());
+    }
+
+    /// Always pinned: Prism's own automatic download (on by default) never stands in, and an
+    /// epsilon Prism made itself (macOS: `jre.bundle/Contents/Home`) is reused.
+    #[test]
+    fn java_25_is_always_pinned_and_reuses_prisms_own_epsilon() {
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(plan_pinned(data.path(), &JAVA25), Plan::Download, "Cobblify pins anyway");
+        let home = if cfg!(windows) {
+            data.path().join("java/java-runtime-epsilon")
+        } else {
+            data.path().join("java/java-runtime-epsilon/jre.bundle/Contents/Home")
+        };
+        fs::create_dir_all(home.join("bin")).unwrap();
+        fs::write(home.join(JAVA_BIN), b"").unwrap();
+        assert_eq!(plan_pinned(data.path(), &JAVA25), Plan::Pin(home.join(JAVA_BIN)));
+    }
+
+    /// The strict pin adds `IgnoreJavaCompatibility=true` beside the override and path.
+    #[test]
+    fn the_strict_pin_also_ignores_prisms_java_gate() {
+        let data = tempfile::tempdir().unwrap();
+        let root = instance(data.path());
+        let java = data.path().join("java/java-runtime-epsilon/bin/java");
+        pin_strict(&root, &java).unwrap();
+        let cfg = prism::read_ini(&root.join("instance.cfg")).unwrap();
+        assert_eq!(cfg.get("OverrideJavaLocation").map(String::as_str), Some("true"));
+        assert_eq!(cfg.get("IgnoreJavaCompatibility").map(String::as_str), Some("true"));
+        assert_eq!(cfg.get("JavaPath").map(PathBuf::from), Some(java));
+        assert_eq!(cfg.get("name").map(String::as_str), Some(crate::ornithe::NAME), "other keys kept");
     }
 
     /// Mojang's flat runtimes (Windows x64/x86, Linux): no links, `JAVA_BIN` already at the
@@ -1111,68 +1012,26 @@ pub(crate) mod tests {
             "lib": {"type": "directory"}
         }});
         let manifest = serde_json::to_vec(&manifest).unwrap();
-        let java8 = serde_json::to_vec(&serde_json::json!({"runtimes": [
-            {"name": "jre-legacy", "runtimeOS": Arch::X64.runtime_os(), "downloadType": "manifest",
-             "url": "https://fixture.invalid/manifest.json",
-             "checksum": {"type": "sha1", "hash": sha1_hex(&manifest)}}]})).unwrap();
-        let index = serde_json::to_vec(&serde_json::json!({"versions": [
-            {"version": "java8", "sha256": sha256_hex(&java8)}]})).unwrap();
-        env.net.insert(INDEX_URL.into(), index);
-        env.net.insert(JAVA8_URL.into(), java8);
-        env.net.insert("https://fixture.invalid/manifest.json".into(), manifest);
+        serve_manifest(&mut env, manifest, Arch::X64.runtime_os());
         env.net.insert("https://fixture.invalid/javaw".into(), java_bytes.clone());
         env.net.insert("https://fixture.invalid/dll".into(), dll_bytes.clone());
 
-        let java = install_jre_legacy(&env, data.path()).unwrap();
-        assert_eq!(java, data.path().join("java/jre-legacy").join(JAVA_BIN));
-        assert_eq!(java, jre_legacy_java(data.path()), "what the next plan reuses");
+        let java = install_runtime(&env, data.path(), &JAVA25).unwrap();
+        let jre = data.path().join("java").join(EPSILON);
+        assert_eq!(java, jre.join(JAVA_BIN));
+        assert_eq!(plan_pinned(data.path(), &JAVA25), Plan::Pin(java.clone()), "what the next plan reuses");
         assert_eq!(fs::read(&java).unwrap(), java_bytes);
-        assert_eq!(fs::read(data.path().join("java/jre-legacy/bin/java.dll")).unwrap(), dll_bytes);
-        assert!(data.path().join("java/jre-legacy/lib").is_dir());
+        assert_eq!(fs::read(jre.join("bin/java.dll")).unwrap(), dll_bytes);
+        assert!(jre.join("lib").is_dir());
 
         // A wrong size or a wrong hash refuses the whole runtime and leaves nothing.
         for bad in [b"MZ fixture javaw!".to_vec(), b"MZ fixture javaX".to_vec()] {
             let data = tempfile::tempdir().unwrap();
             env.net.insert("https://fixture.invalid/javaw".into(), bad);
-            assert!(install_jre_legacy(&env, data.path()).is_err());
+            assert!(install_runtime(&env, data.path(), &JAVA25).is_err());
             let left: Vec<_> = fs::read_dir(data.path().join("java")).unwrap().flatten().collect();
             assert!(left.is_empty(), "{left:?}");
         }
-    }
-
-    /// Windows' installed-Java lookup, proven by each home's `release` file (plan-1 B2: a
-    /// Temurin 8 in its default folder counts with no registry entry).
-    #[test]
-    fn an_installed_java_8_is_proven_by_its_release_file() {
-        let pf = tempfile::tempdir().unwrap();
-        let home = |rel: &str, release: Option<&str>, java: bool| {
-            let h = pf.path().join(rel);
-            fs::create_dir_all(h.join("bin")).unwrap();
-            if let Some(r) = release {
-                fs::write(h.join("release"), r).unwrap();
-            }
-            if java {
-                fs::write(h.join(JAVA_BIN), b"").unwrap();
-            }
-            h
-        };
-        let java11 = home("Eclipse Adoptium/jdk-11.0.20-hotspot", Some("JAVA_VERSION=\"11.0.20\"\nOS_ARCH=\"x86_64\"\n"), true);
-        let x86 = home("Java/jre1.8.0_381 (x86)", Some("JAVA_VERSION=\"1.8.0_381\"\nOS_ARCH=\"x86\"\n"), true);
-        let no_java = home("Zulu/zulu-8-broken", Some("JAVA_VERSION=\"1.8.0_402\"\nOS_ARCH=\"amd64\"\n"), false);
-        let no_release = home("Java/jre-unknown", None, true);
-        let temurin = home("Eclipse Adoptium/jre-8.0.402.6-hotspot", Some("IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_VERSION=\"1.8.0_402\"\nOS_ARCH=\"x86_64\"\n"), true);
-        let oracle = home("Java/jre1.8.0_381", Some("JAVA_VERSION=\"1.8.0_381\"\nOS_NAME=\"Windows\"\nOS_ARCH=\"amd64\"\n"), true);
-
-        let found = vendor_homes(&[pf.path().to_path_buf()]);
-        for h in [&java11, &x86, &no_java, &no_release, &temurin, &oracle] {
-            assert!(found.contains(h), "{} found by the folder scan", h.display());
-        }
-        assert_eq!(java8_home(&found, Arch::X64), Some(oracle.clone()), "the first proven one, in scan order");
-        assert_eq!(java8_home(&[java11.clone(), temurin.clone()], Arch::X64), Some(temurin.clone()));
-        assert_eq!(java8_home(&[java11.clone(), x86.clone(), no_java.clone(), no_release.clone()], Arch::X64), None);
-        assert_eq!(java8_home(&[oracle.clone()], Arch::X64), Some(oracle.clone()));
-        assert_eq!(java8_home(&[oracle], Arch::Arm64), None, "an x64 Java is not an arm64 one");
-        assert!(vendor_homes(&[pf.path().join("nowhere")]).is_empty());
     }
 
     /// Subagent review I2: a runtime folder held open for a moment (antivirus scanning a new
@@ -1183,7 +1042,7 @@ pub(crate) mod tests {
         let from = dir.path().join("staged");
         fs::create_dir_all(from.join("bin")).unwrap();
         fs::write(from.join("bin/x.dll"), b"dll").unwrap();
-        let to = dir.path().join("jre-legacy");
+        let to = dir.path().join(EPSILON);
         let held = fs::File::open(from.join("bin/x.dll")).unwrap();
         let release = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(700));
@@ -1217,13 +1076,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_existing_jre_legacy_is_never_replaced() {
+    fn an_existing_runtime_folder_is_never_replaced() {
         let data = tempfile::tempdir().unwrap();
-        fs::create_dir_all(data.path().join("java/jre-legacy")).unwrap();
+        fs::create_dir_all(data.path().join("java").join(EPSILON)).unwrap();
         let mut env = Stub::new(Arch::Arm64);
         serve_archive(&mut env.net, b"zip".to_vec(), None);
-        assert!(install_jre_legacy(&env, data.path()).is_err());
-        assert!(data.path().join("java/jre-legacy").is_dir());
+        assert!(install_runtime(&env, data.path(), &JAVA25).is_err());
+        assert!(data.path().join("java").join(EPSILON).is_dir());
     }
 
     #[test]

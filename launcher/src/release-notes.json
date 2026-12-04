@@ -1,12 +1,274 @@
 [
   {
+    "version": "0.19.0-dev.121",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Changed", [
+        "Prism with Cobblify's own instance is now the only setup. A first run shows one Set up Prism button, and a new instance starts with default settings.",
+        "Smaller launcher: the code for older setups is gone."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.120",
+    "channel": "dev",
+    "date": "2026-12-03",
+    "sections": [
+      ["New", [
+        "Own Nametag: your own name tag shows above your head in third person (F5), the same as other players see it. On by default; the switch is under Visuals."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.119",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["New", [
+        "/cp or /cg on its own switches your chat to that Cobblify channel, like /chat p: what you type goes there until you send the same command again. A tag above the chat box shows the channel."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.118",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["Fixed", [
+        "/cp and /cg sent in the first seconds after joining now say Cobblify Chat is still connecting, instead of offline."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.117",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["Fixed", [
+        "Cobblify Chat connects now: it no longer depends on the game's network library, which another mod in the pack replaces."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.116",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["Fixed", [
+        "Cobblify Chat signs in again: it now uses the chat key Mojang gives your account, so /cp and /cg no longer say offline."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.115",
+    "channel": "dev",
+    "date": "2026-12-02",
+    "sections": [
+      ["New", [
+        "Cobblify Chat: /cp sends a message to your Hypixel partymates who use Cobblify, and /cg sends one to every Cobblify player with Global Chat on. Neither is ever sent to Hypixel.",
+        "Settings has a new Cobblify Chat section: Party Chat is on and Global Chat is off to start."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.114",
+    "channel": "dev",
+    "date": "2026-12-01",
+    "sections": [
+      ["New", [
+        "Your Party in the overlay now comes straight from Hypixel: it shows your exact party in the lobby, the queue and in game, without typing /pl."
+      ]],
+      ["Changes", [
+        "Party chat is never slowed down by Cobblify: every press of the INC key sends, and typing while in /chat p goes straight out. All chat keeps its spacing.",
+        "Party Join Alert no longer counts your own partymates, so an enemy stack that lands at the same moment as you still alerts."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.113",
+    "channel": "dev",
+    "date": "2026-11-23",
+    "sections": [
+      ["Fixed", [
+        "Rewind export: another player's view stays selected for the whole clip, terrain gets its full time before each frame, a failed export shows Failed, and unfinished files are cleaned up."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.111",
+    "channel": "dev",
+    "date": "2026-11-22",
+    "sections": [
+      ["New", [
+        "Rewind: export part of a recorded game as an MP4 with sound. Press Export in the viewer's Esc menu or in the gallery, drag the handles on the bar to pick the range, then choose size, frame rate and quality."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.110",
+    "channel": "dev",
+    "date": "2026-11-22",
+    "sections": [
+      ["New", [
+        "Accent: pick any colour. The swatches are replaced by a colour square in Settings; click it for a picker, or type or paste a hex.",
+        "Block Overlay: its own colour with the same picker, an Opacity slider, and an In Game Only switch."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.108",
+    "channel": "dev",
+    "date": "2026-11-22",
+    "sections": [
+      ["Changes", [
+        "Split: CHECK now shows over the forge only. Nothing appears above your crosshair unless you have just respawned."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.107",
+    "channel": "dev",
+    "date": "2026-11-22",
+    "sections": [
+      ["New", [
+        "Split: Teammate Returning (off by default). A yellow CHECK shows over your forge and above your crosshair when a teammate who was away from base, or just respawned, is heading for the forge while you are at it. Turn it on under Split in Settings, Hypixel."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.106",
+    "channel": "dev",
+    "date": "2026-11-22",
+    "sections": [
+      ["New", [
+        "Split: if you die and a teammate dies after you, SPLIT also shows above your crosshair from the moment you respawn until they do. It is the Crosshair Cue switch under Split, on by default."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.105",
+    "channel": "dev",
+    "date": "2026-11-21",
+    "sections": [
+      ["New", [
+        "Split (Hypixel): when a teammate dies and will respawn, a red SPLIT countdown shows over your forge for 5 seconds. Only while you are near your base. On by default; turn it off in Settings, Hypixel."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.104",
+    "channel": "dev",
+    "date": "2026-11-19",
+    "sections": [
+      ["Fixes", [
+        "Rewind: the free camera now looks around by moving the mouse, as in game. Esc frees the cursor to use the bar, and a click on the world takes it back.",
+        "Rewind: Free camera is now the first entry in the camera menu."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.103",
+    "channel": "dev",
+    "date": "2026-11-19",
+    "sections": [
+      ["Fixes", [
+        "Rewind: the timeline bar is now at the bottom of the screen with the camera menu opening upward, and the play/pause symbol and the camera key's head and name are centred."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.102",
+    "channel": "dev",
+    "date": "2026-11-18",
+    "sections": [
+      ["New", [
+        "Rewind, your view like a live recording (Prism): games recorded with dev.100 or later now play back with your hand and swings, block breaking and placing, your own sounds, F5/F1/F3/Tab, inventory, chest and shop screens with the cursor, chat typing, your exact FOV and aim, and your Cobblify HUD as it looked in the game.",
+        "Rewind: watch from another player's view, and a Clean View Key hides the viewer bar."
+      ]],
+      ["Fixes", [
+        "Rewind: no more see-through armor stands or small dragons over chests and shopkeepers, and the hotbar no longer falls behind after buying from a shop."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.100",
+    "channel": "dev",
+    "date": "2026-11-18",
+    "sections": [
+      ["New", [
+        "Rewind recorder upgrade (Prism): new recordings also save what you did yourself: block breaking and placing, your own sounds, F5/F1/F3/Tab, inventory and chest screens with the cursor, chat typing, exact FOV, your skin, and what your Cobblify HUD showed. Watching looks the same as dev.96 for now; the next build uses the new data. Recordings made from this build on cannot be opened by dev.95 or dev.96."
+      ]],
+      ["Fixes", [
+        "Rewind: the last moment of a game now plays, old items no longer linger in the hotbar after a respawn, Watch Last Game shows with Record Games off, and Hypixel replay-viewer sessions are no longer kept as games."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.96",
+    "channel": "dev",
+    "date": "2026-11-18",
+    "sections": [
+      ["New", [
+        "Rewind, step 2 of 4 (Prism): watch your recorded games. Open Rewind from the title screen or the Esc menu, pick a game, and it plays back from your own view with your hand, hotbar and hearts. Pause, change speed, skip 5 seconds, jump between markers (bed breaks, final kills, your Marker Key) on the timeline, or switch to a free camera. Games recorded with dev.95 work."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.95",
+    "channel": "dev",
+    "date": "2026-11-17",
+    "sections": [
+      ["New", [
+        "Rewind, step 1 of 4 (Prism): Cobblify now records every game in the background. Nothing can be watched yet; watching comes in the next step. The last 10 games are kept in the Rewind folder. Settings > Hypixel > Rewind has Record Games, a Marker Key, and Open Folder."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.94",
+    "channel": "dev",
+    "date": "2026-11-17",
+    "sections": [
+      ["New", [
+        "Motion Blur (Prism): the world blurs along the direction you turn the camera. Your held item, the HUD and menus stay sharp. One Strength slider. Off by default. If you also use PolyBlur, turn one of them off."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.93",
+    "channel": "dev",
+    "date": "2026-11-16",
+    "sections": [
+      ["New", [
+        "Fullbright (Prism): full brightness with a fade and an optional toggle key. Off by default.",
+        "Item Physics (Prism): dropped items lie flat and tumble as they fall. Off by default.",
+        "1.7 Animations (Prism): Block Hit, Item Position, Smooth Sneak, Hearts and Red Armor. Off by default.",
+        "Particles (Prism): always show crits, hide your own potion swirls, hide block-break particles, and a 1x to 3x crit multiplier. Off by default."
+      ]],
+      ["Fixes", ["What's New on a dev build shows only what's new since the version you had."]]
+    ]
+  },
+  {
+    "version": "0.19.0",
+    "channel": "stable",
+    "date": "2026-11-12",
+    "sections": [
+      ["New", [
+        "Prism runs Cobblify on Ornithe with Java 25 and the Pylon, Argentum and Sarcio performance mods (plus Slipstream on macOS), in a new instance of its own.",
+        "Zoom (hold C) and No Hurt Cam on Prism.",
+        "Clutch Practice works on Prism too."
+      ]],
+      ["Fixes", ["Session Stats no longer reset when Hypixel moves you between servers."]]
+    ]
+  },
+  {
     "version": "0.18.2",
     "channel": "stable",
     "date": "2026-10-27",
     "sections": [["New", [
-      "Clutch Practice (Forge, singleplayer): throwable fireballs for pearl and fireball clutches, with unlimited items and a void reset.",
+      "Clutch Practice (singleplayer): throwable fireballs for pearl and fireball clutches, with unlimited items and a void reset.",
       "Bed Alert and BG Alert: a sound when a teammate or your party calls bed or bg in a Bed Wars game, each with its own sound.",
-      "Quit Lunar after launch: a launcher setting that closes Lunar's launcher once Cobblify loads in game. Off by default."
+      "Quit after launch: a launcher setting that closes the client's launcher once Cobblify loads in game. Off by default."
     ]]]
   },
   {
@@ -34,7 +296,7 @@
     "date": "2026-10-11",
     "sections": [
       ["New", [
-        "A new launcher, built like the in-game menu: one Launch button that remembers Lunar or Prism, and settings in a side sheet.",
+        "A new launcher, built like the in-game menu: one Launch button and settings in a side sheet.",
         "The stats board is drawn like Bed Wars' sidebar: one line per player, sized to your window.",
         "What's New shows the changes once after each update.",
         "The launcher follows the accent colour and font you picked in game.",
@@ -59,8 +321,8 @@
         "Keystrokes shows clicks per second for both mouse buttons."
       ]],
       ["Fixes", [
-        "On Lunar, Right Shift no longer opens and closes the menu at once.",
-        "Updates remove old Cobblify jars from Lunar and Prism."
+        "Right Shift no longer opens and closes the menu at once.",
+        "Updates remove old Cobblify jars."
       ]]
     ]
   },
@@ -68,7 +330,7 @@
     "version": "0.17.0-dev.32",
     "channel": "dev",
     "date": "2026-10-03",
-    "sections": [["Fixes", ["Lunar: the key that opens the settings sheet no longer closes it."]]]
+    "sections": [["Fixes", ["The key that opens the settings sheet no longer closes it."]]]
   },
   {
     "version": "0.16.2",

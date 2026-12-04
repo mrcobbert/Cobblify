@@ -16,7 +16,7 @@ public final class GuiTheme {
 
     /**
      * The selectable GUI accents, in the settings sheet's swatch order: twelve hue columns in a pale, a vivid and a
-     * deep row, then three neutrals. Each carries a stable lowercase {@code token} used for persistence
+     * deep row, then four neutrals. Each carries a stable lowercase {@code token} used for persistence
      * ({@code ClientSettings.guiAccent}), a sentence-case label and a base ARGB. Pale Blue is the default; the original
      * ten keep their tokens and colours.
      */
@@ -63,7 +63,9 @@ public final class GuiTheme {
         // neutrals
         WHITE("white", "White", 0xFFE6E6E6),
         SILVER("silver", "Silver", 0xFFB8B8B8),
-        GREY("grey", "Grey", 0xFF8A8A8A);
+        GREY("grey", "Grey", 0xFF8A8A8A),
+        // as dark as the deep row (luminance 0.14): light text on it, 3:1 on the sheet
+        DARK_GREY("dark-grey", "Dark Grey", 0xFF696969);
 
         private final String token;
         private final String label;
@@ -115,11 +117,40 @@ public final class GuiTheme {
     }
 
     /**
-     * Coerce an arbitrary token to a known accent token. Trims + lowercases; null, empty, and unknown all
-     * collapse to {@code "pale-blue"} (the default accent).
+     * Coerce a stored accent: a picked colour stays {@code #rrggbb}; a named token is trimmed and lowercased; null,
+     * empty and unknown all collapse to {@code "pale-blue"} (the default accent).
      */
     public static String normalizeToken(String token) {
-        return fromToken(token).token();
+        int rgb = hex(token);
+        return rgb >= 0 ? hexToken(rgb) : fromToken(token).token();
+    }
+
+    /**
+     * The opaque ARGB of a stored accent: a picked colour ({@code #rrggbb}), or one of the named accents an older
+     * settings file holds. Anything else is the default accent.
+     */
+    public static int color(String token) {
+        int rgb = hex(token);
+        return rgb >= 0 ? 0xFF000000 | rgb : fromToken(token).base();
+    }
+
+    /** How a picked accent is stored: {@code #rrggbb}, lower case. */
+    public static String hexToken(int rgb) {
+        return "#" + Integer.toHexString(0x1000000 | (rgb & 0xFFFFFF)).substring(1);
+    }
+
+    /** The RGB of a {@code #rrggbb} token, or -1 when {@code token} is not one. */
+    private static int hex(String token) {
+        if (token == null) return -1;
+        String t = token.trim();
+        if (t.length() != 7 || t.charAt(0) != '#') return -1;
+        int v = 0;
+        for (int i = 1; i < 7; i++) {
+            int d = Character.digit(t.charAt(i), 16);
+            if (d < 0) return -1;
+            v = (v << 4) | d;
+        }
+        return v;
     }
 
     /** Font tokens: the bundled Inter or Minecraft's own font (the default), for the settings menu and the HUD. */

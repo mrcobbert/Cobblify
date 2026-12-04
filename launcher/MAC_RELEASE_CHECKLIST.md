@@ -119,8 +119,6 @@ These environment secrets are configured:
 - `COBBLIFY_BACKEND_URL` - `https://bedwarsqol-stats.mrcobbert.workers.dev`
 - `COBBLIFY_BACKEND_TOKEN` - the new friends token
 - `COBBLIFY_UPDATE_URL` - `https://bedwarsqol-stats.mrcobbert.workers.dev`
-- `WEAVE_AGENT_PASSPHRASE` - the short password used to decrypt the pinned
-  Weave Loader Agent stored in the repository
 - `TAURI_SIGNING_PRIVATE_KEY` - the full encrypted private-key contents
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` - the key password
 - `TAURI_SIGNING_PUBLIC_KEY` - the public key value, not a file path
@@ -137,10 +135,6 @@ COBBLIFY_UPDATE_BUCKET=cobblify-launcher-updates
 
 The separate, manually started promotion workflow is the approval gate. A
 candidate build cannot publish a stable update by itself.
-
-The Weave Loader Agent is too large for a GitHub secret. Only its short
-decryption password is stored in GitHub; the repository contains the encrypted
-jar. Never commit the unencrypted jar.
 
 ## 6. Prepare release notes - complete
 
@@ -161,7 +155,7 @@ The verified Mac ZIP is in Downloads as
    through Finder.
 2. If macOS blocks it, use **System Settings**, **Privacy & Security**, then
    **Open Anyway**.
-3. Confirm the launcher starts and the bundled Forge and Lunar options install.
+3. Confirm the launcher starts and its Prism setup installs the Ornithe instance.
 4. Launch Minecraft and test one supported game mode.
 5. Confirm unsupported game modes do not show the launcher dashboard.
 6. If those checks pass, manually start `Promote Launcher Update` and enter the

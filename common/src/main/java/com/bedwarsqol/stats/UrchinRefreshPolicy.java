@@ -4,7 +4,7 @@ import java.util.Map;
 
 /**
  * Pure decision helpers for Urchin refresh scheduling and clear-generation safety, extracted from
- * {@link StatsCache} so they can be unit-tested headlessly (StatsCache pulls in Minecraft/Forge at
+ * {@link StatsCache} so they can be unit-tested headlessly (StatsCache pulls in Minecraft at
  * class-init). {@link StatsCache} calls these from its batch base-line merge and from
  * putResolved/mergeUrchin; keep the two in sync.
  */

@@ -153,8 +153,9 @@ public class OutgoingChatCoreTest {
 
     @Test
     public void reportLinesAfterTheFirstUseTheOldHalfSecondCadence() {
-        // Prime a prior send so the first report line actually has a gap to wait out.
-        core.acknowledgeDelivered(core.newRequest(OutgoingChatKind.INC, "/pc INC", ctx, 0L), 0L);
+        // Prime a prior send so the first report line actually has a gap to wait out (not a party
+        // send: those leave the gap clock alone).
+        core.acknowledgeDelivered(core.newRequest(OutgoingChatKind.AUTOGG, "gg", ctx, 0L), 0L);
         core.submitSweat(java.util.Arrays.asList("/pc one", "/pc two"), ctx, 0L);
 
         // The first line still pays the full gap.
@@ -234,11 +235,11 @@ public class OutgoingChatCoreTest {
     public void knownPartylessDropsIncButSparesPublicAndAutoGg() {
         OutgoingChatCore.LiveContext partyless =
                 new OutgoingChatCore.LiveContext(1, "hypixel.net", true, 0, false);
-        assertTrue(core.submitInc("/pc INC", partyless, 0L, 0L));
+        assertTrue(core.submitInc("/pc INC", partyless, 0L));
         assertNull(core.tick(partyless, 5000L, false, allOn).send);
         assertNull(core.queue().peekInc());
         assertFalse(core.isIncInFlight());
-        assertTrue(core.canSubmitInc(5000L, 2000L)); // cooldown not burnt
+        assertTrue(core.canSubmitInc(5000L)); // nothing left in flight
 
         // Non-party traffic is untouched by the gate.
         core.submit(OutgoingChatKind.AUTOGG, "gg", partyless, 5000L);
@@ -268,38 +269,41 @@ public class OutgoingChatCoreTest {
     }
 
     @Test
-    public void incCooldownOnlyBurnsOnDelivery() {
-        assertTrue(core.canSubmitInc(0L, 2000L));
-        assertTrue(core.submitInc("/pc INC", ctx, 0L, 2000L));
+    public void oneIncInFlightUntilDeliveredOrCancelled() {
+        assertTrue(core.canSubmitInc(0L));
+        assertTrue(core.submitInc("/pc INC", ctx, 0L));
         assertTrue(core.isIncInFlight());
-        assertFalse(core.canSubmitInc(100L, 2000L)); // in flight
+        assertFalse(core.canSubmitInc(100L)); // in flight
         // Cancel without delivery
         core.cancelKind(OutgoingChatKind.INC);
         assertFalse(core.isIncInFlight());
-        assertTrue(core.canSubmitInc(200L, 2000L)); // cooldown not burned
-        assertTrue(core.submitInc("/pc INC", ctx, 200L, 2000L));
+        assertTrue(core.canSubmitInc(200L)); // freed by the cancel
+        assertTrue(core.submitInc("/pc INC", ctx, 200L));
         OutgoingChatCore.Decision send = core.tick(ctx, 5000L, false, allOn);
         assertNotNull(send.send);
+        assertTrue("party chat goes unpaced", send.bypassPacing);
+        assertFalse(core.canSubmitInc(5000L)); // still in flight until delivered
         core.acknowledgeDelivered(send.send, 5000L);
-        assertFalse(core.canSubmitInc(5500L, 2000L));
-        assertTrue(core.canSubmitInc(7000L, 2000L));
+        assertTrue("no cooldown after delivery", core.canSubmitInc(5000L));
     }
 
     @Test
-    public void priorityManualBeatsIncBeatsAuto() {
+    public void manualAndIncInterruptAutoAndTheIncGoesFirst() {
         core.submitSweat("/pc s", ctx, 0L);
-        core.submitInc("/pc INC", ctx, 0L, 0L);
+        core.submitInc("/pc INC", ctx, 0L);
         // hold manual by priming gap
         core.acknowledgeDelivered(core.newRequest(OutgoingChatKind.MANUAL, "p", ctx, 0L), 100L);
         core.interceptPlayerSend("typed", ctx, 200L);
         // sweat interrupted by inc then manual
         assertNull(core.queue().peekAuto());
         assertEquals(OutgoingChatKind.MANUAL, core.queue().peekNext().kind);
+        // the INC is party chat: it goes ahead of the held typed line, unpaced, and leaves its gap alone
         OutgoingChatCore.Decision d = core.tick(ctx, 5000L, false, allOn);
-        assertEquals(OutgoingChatKind.MANUAL, d.send.kind);
+        assertEquals(OutgoingChatKind.INC, d.send.kind);
+        assertTrue(d.bypassPacing);
         core.acknowledgeDelivered(d.send, 5000L);
-        OutgoingChatCore.Decision d2 = core.tick(ctx, 5000L + OutgoingChatPolicy.MIN_GAP_MS, false, allOn);
-        assertEquals(OutgoingChatKind.INC, d2.send.kind);
+        OutgoingChatCore.Decision d2 = core.tick(ctx, 5000L, false, allOn);
+        assertEquals(OutgoingChatKind.MANUAL, d2.send.kind);
     }
 
     @Test
@@ -567,7 +571,7 @@ public class OutgoingChatCoreTest {
         core.acknowledgeDelivered(first.send, 100L);
 
         // INC displaces the queued second line: the report goes RETRYABLE and frees the AUTO slot.
-        assertTrue(core.submitInc("/pc INC", ctx, 200L, 0L));
+        assertTrue(core.submitInc("/pc INC", ctx, 200L));
         assertEquals(OutgoingChatCore.SweatFlight.RETRYABLE, core.sweatFlight());
         assertNotNull("the gg returns to the AUTO slot the report vacated", core.queue().peekAuto());
         assertEquals(OutgoingChatKind.AUTOGG, core.queue().peekAuto().kind);
@@ -576,10 +580,10 @@ public class OutgoingChatCoreTest {
         assertTrue(core.consumeSweatRetry(300L));
         assertEquals(OutgoingChatKind.SWEAT, core.queue().peekAuto().kind);
 
-        assertNull(core.tick(ctx, 500L, false, allOn).send);
-        OutgoingChatCore.Decision inc = core.tick(ctx, 2600L, false, allOn);
+        // The INC is party chat: it goes on the next tick, unpaced.
+        OutgoingChatCore.Decision inc = core.tick(ctx, 500L, false, allOn);
         assertEquals("/pc INC", inc.send.text);
-        core.acknowledgeDelivered(inc.send, 2600L);
+        core.acknowledgeDelivered(inc.send, 500L);
         OutgoingChatCore.Decision second = core.tick(ctx, 3100L, false, allOn);
         assertEquals("/pc s2", second.send.text);
         core.acknowledgeDelivered(second.send, 3100L);
@@ -646,5 +650,321 @@ public class OutgoingChatCoreTest {
                     wire.contains("gg"));
             assertNull("typed at " + typedAt + ": AUTO slot left occupied", core.queue().peekAuto());
         }
+    }
+
+    // ---- Phase 4 (A9): party chat without pacing ------------------------------------------
+
+    private static final String PARTY_LINE = "You are now in the PARTY channel";
+    private static final String ALL_LINE = "You are now in the ALL channel";
+
+    private OutgoingChatCore unpaced() {
+        return new OutgoingChatCore();
+    }
+
+    /** The INC key, spammed: one press per flush tick, every one goes out on its own tick. */
+    @Test
+    public void unpacedIncSpamSendsEveryPressOnItsOwnTick() {
+        core = unpaced();
+        int sent = 0;
+        long t = 1000L;
+        for (int press = 0; press < 5; press++, t += 50L) {
+            assertTrue("press " + press, core.canSubmitInc(t));
+            assertTrue("press " + press, core.submitInc("/pc INC", ctx, t));
+            OutgoingChatCore.Decision d = core.tick(ctx, t, false, allOn);
+            assertNotNull("press " + press + " waited", d.send);
+            assertEquals(OutgoingChatKind.INC, d.send.kind);
+            assertTrue(d.bypassPacing);
+            core.acknowledgeDelivered(d.send, t);
+            sent++;
+        }
+        assertEquals(5, sent);
+        // Still one queued INC at a time: a second press before the first is delivered waits.
+        assertTrue(core.submitInc("/pc INC", ctx, t));
+        assertFalse(core.canSubmitInc(t + 1L));
+        assertFalse(core.submitInc("/pc INC", ctx, t + 1L));
+        OutgoingChatCore.Decision d = core.tick(ctx, t + 1L, false, allOn);
+        core.acknowledgeDelivered(d.send, t + 1L);
+        // Party sends leave the gap clock alone (code review C2-I1): automation is paced from the last
+        // non-party send. There was none, so the gg goes on its next tick, paced as usual.
+        core.submit(OutgoingChatKind.AUTOGG, "gg", ctx, t + 2L);
+        OutgoingChatCore.Decision gg = core.tick(ctx, t + 2L, false, allOn);
+        assertNotNull("gg waited on the INCs", gg.send);
+        assertEquals("gg", gg.send.text);
+        assertFalse(gg.bypassPacing);
+    }
+
+
+    @Test
+    public void partyChannelTypedLineGoesOutAtOnceEvenRightAfterASend() {
+        core = unpaced();
+        core.observeChat(PARTY_LINE);
+        assertTrue(core.inPartyChannel());
+        OutgoingChatCore.InterceptResult a = core.interceptPlayerSend("a", ctx, 1000L);
+        assertEquals("a", a.decision.send.text);
+        assertTrue(a.decision.bypassPacing);
+        core.acknowledgeDelivered(a.decision.send, 1000L);
+        OutgoingChatCore.InterceptResult b = core.interceptPlayerSend("b", ctx, 1050L);
+        assertTrue(b.handled);
+        assertEquals("b", b.decision.send.text);
+        assertTrue(b.decision.bypassPacing);
+        assertTrue(b.decision.notices.isEmpty());
+        core.acknowledgeDelivered(b.decision.send, 1050L);
+        assertTrue(core.queue().isEmpty());
+        // A party line leaves the gap clock alone (code review C2-I1), but it is still the player
+        // typing: automation keeps its quiet window after it.
+        core.submit(OutgoingChatKind.AUTOGG, "gg", ctx, 1060L);
+        assertNull(core.tick(ctx, 1050L + OutgoingChatPolicy.QUIET_AFTER_MANUAL_MS - 1L, false, allOn).send);
+        assertNotNull(core.tick(ctx, 1050L + OutgoingChatPolicy.QUIET_AFTER_MANUAL_MS, false, allOn).send);
+    }
+
+    @Test
+    public void otherChannelTypedLinesArePacedAsToday() {
+        core = unpaced();
+        core.observeChat(PARTY_LINE);
+        core.observeChat(ALL_LINE);
+        assertFalse(core.inPartyChannel());
+        assertPaced("ALL channel");
+        core = unpaced();
+        core.observeChat(PARTY_LINE);
+        core.observeChat("You are now in the GUILD channel");
+        assertPaced("GUILD channel");
+        core = unpaced(); // never told: a new core is in no party channel
+        assertPaced("unknown channel");
+    }
+
+    /** "a" goes out, "b" right after is held, then drains at the gap: today's typed pacing. */
+    private void assertPaced(String why) {
+        OutgoingChatCore.InterceptResult a = core.interceptPlayerSend("a", ctx, 1000L);
+        assertEquals(why, "a", a.decision.send.text);
+        assertFalse(why, a.decision.bypassPacing);
+        core.acknowledgeDelivered(a.decision.send, 1000L);
+        OutgoingChatCore.InterceptResult b = core.interceptPlayerSend("b", ctx, 1100L);
+        assertTrue(why, b.handled);
+        assertNull(why, b.decision.send);
+        assertEquals(why, 1, core.queue().heldManualCount());
+        assertNull(why, core.tick(ctx, 1000L + OutgoingChatPolicy.MIN_GAP_MS - 1L, false, allOn).send);
+        OutgoingChatCore.Decision later = core.tick(ctx, 1000L + OutgoingChatPolicy.MIN_GAP_MS, false, allOn);
+        assertEquals(why, "b", later.send.text);
+        assertFalse(why, later.bypassPacing);
+    }
+
+    @Test
+    public void newConnectionAndRosterNotInPartyReturnToPaced() {
+        core = unpaced();
+        core.observeChat(PARTY_LINE);
+        core.resetChannel();
+        assertFalse(core.inPartyChannel());
+        core.resetChannel(); // idempotent
+        assertFalse(core.inPartyChannel());
+        assertPaced("after resetChannel");
+
+        core = unpaced();
+        core.observeChat(PARTY_LINE);
+        core.observeRoster(true); // in a party: no change
+        assertTrue(core.inPartyChannel());
+        core.observeRoster(false);
+        assertFalse(core.inPartyChannel());
+        core.observeRoster(false); // every ~5 s reply: idempotent
+        core.observeRoster(true); // a later in-party reply does not put us back in PARTY
+        assertFalse(core.inPartyChannel());
+        assertPaced("after roster says not in a party");
+    }
+
+    @Test
+    public void onlyHypixelsOwnChannelLineSwitchesToParty() {
+        core = unpaced();
+        String[] fakes = {
+                "Name: You are now in the PARTY channel",
+                "[MVP+] Name: You are now in the PARTY channel",
+                "Party > [MVP+] Name: You are now in the PARTY channel",
+                "Guild > Name: You are now in the PARTY channel",
+                "You are now in the PARTY channel, says Name",
+                "Name whispers: You are now in the PARTY channel",
+        };
+        for (String fake : fakes) {
+            core.observeChat(fake);
+            assertFalse(fake, core.inPartyChannel());
+        }
+        core.observeChat(null);
+        core.observeChat("");
+        assertFalse(core.inPartyChannel());
+        assertPaced("fake lines only");
+
+        core = unpaced();
+        core.observeChat("  you are now in the party channel  ");
+        assertTrue("case-insensitive, trimmed", core.inPartyChannel());
+        core.observeChat("[7.19] You are now in the ALL channel");
+        assertFalse("leading bracket stripped", core.inPartyChannel());
+        core.observeChat("[7.19] You are now in the PARTY channel");
+        assertTrue("leading bracket stripped", core.inPartyChannel());
+        core.observeChat("You are now in the SKYBLOCK CO-OP channel");
+        assertFalse("any other channel name is OTHER", core.inPartyChannel());
+    }
+
+    @Test
+    public void typedSlashCommandsStayUnpacedInEveryChannel() {
+        for (String channel : new String[] {null, PARTY_LINE, ALL_LINE}) {
+            core = unpaced();
+            if (channel != null) core.observeChat(channel);
+            closeGap(1000L);
+            OutgoingChatCore.InterceptResult r = core.interceptPlayerSend("/lobby", ctx, 1100L);
+            assertTrue(r.handled);
+            assertEquals("/lobby", r.decision.send.text);
+            assertTrue(r.decision.bypassPacing);
+        }
+    }
+
+    /** Lines held while paced still go first once the channel is PARTY: wire order is typing order. */
+    @Test
+    public void partyChannelLineGoesBehindLinesAlreadyHeld() {
+        core = unpaced();
+        OutgoingChatCore.InterceptResult a = core.interceptPlayerSend("a", ctx, 1000L);
+        core.acknowledgeDelivered(a.decision.send, 1000L);
+        assertNull(core.interceptPlayerSend("b", ctx, 1500L).decision.send);
+        assertNull(core.interceptPlayerSend("c", ctx, 1600L).decision.send);
+        assertEquals(2, core.queue().heldManualCount());
+
+        core.observeChat(PARTY_LINE);
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        OutgoingChatCore.InterceptResult d = core.interceptPlayerSend("d", ctx, 1700L);
+        assertTrue(d.handled);
+        assertTrue(d.decision.notices.isEmpty());
+        assertNotNull("the oldest held line goes now", d.decision.send);
+        assertTrue(d.decision.bypassPacing);
+        wire.add(d.decision.send.text);
+        core.acknowledgeDelivered(d.decision.send, 1700L);
+        for (long now = 1750L; !core.queue().isEmpty() && now < 2500L; now += 50L) {
+            OutgoingChatCore.Decision next = core.tick(ctx, now, false, allOn);
+            assertTrue(next.notices.isEmpty());
+            if (next.send == null) continue;
+            wire.add(next.send.text);
+            core.acknowledgeDelivered(next.send, now);
+        }
+        assertEquals(java.util.Arrays.asList("b", "c", "d"), wire);
+        assertTrue("drained without waiting for the 2.5 s gap", core.queue().isEmpty());
+    }
+
+    // ---- Code review round 1, I1: INC spam while a typed line is held ---------------------
+
+    /**
+     * One client tick as the runtime runs it: the INC key is offered first (a press is submitted only
+     * when {@code canSubmitInc} allows it), then the flush drains notices up to one wire send.
+     */
+    private void runtimeTick(long now, boolean pressInc, java.util.List<String> wire) {
+        if (pressInc && core.canSubmitInc(now)) {
+            assertTrue(core.submitInc("/pc INC", ctx, now));
+        }
+        for (int i = 0; i < 4; i++) {
+            OutgoingChatCore.Decision d = core.tick(ctx, now, false, allOn);
+            assertTrue("no held line is lost: " + d.notices, d.notices.isEmpty());
+            if (d.send == null) break;
+            wire.add(d.send.text + "@" + now + (d.bypassPacing ? "!" : ""));
+            core.acknowledgeDelivered(d.send, now);
+            break;
+        }
+    }
+
+    /** A typed line sent as the runtime sends it (intercept, then dispatch), recorded on {@code wire}. */
+    private void typed(String text, long now, java.util.List<String> wire) {
+        OutgoingChatCore.InterceptResult r = core.interceptPlayerSend(text, ctx, now);
+        assertTrue(r.decision.notices.isEmpty());
+        if (r.decision.send == null) return;
+        wire.add(r.decision.send.text + "@" + now + (r.decision.bypassPacing ? "!" : ""));
+        core.acknowledgeDelivered(r.decision.send, now);
+    }
+
+    /**
+     * The reviewer's scenario (team chat, not the PARTY channel): a typed line and an INC, a typed line
+     * 0.1 s later, then the INC key pressed on every tick for 2.3 s. Every press goes out on its own
+     * tick, ahead of the held lines; the held lines keep their order and their pacing, counted from the
+     * last typed line, since party sends leave the gap clock alone (code review C2-I1).
+     */
+    @Test
+    public void unpacedIncPressesGoOutOnTheirTickWhileTypedLinesAreHeld() {
+        core = unpaced();
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("go", 0L, wire);
+        runtimeTick(0L, true, wire);
+        assertEquals(java.util.Arrays.asList("go@0", "/pc INC@0!"), wire);
+        assertNull(core.interceptPlayerSend("a", ctx, 100L).decision.send);
+        assertNull(core.interceptPlayerSend("b", ctx, 120L).decision.send);
+        assertEquals(2, core.queue().heldManualCount());
+
+        int presses = 0;
+        long last = 0L;
+        for (long t = 150L; t <= 2450L; t += 50L) {
+            int before = wire.size();
+            runtimeTick(t, true, wire);
+            presses++;
+            assertEquals("press at " + t + " did not go out on its tick", before + 1, wire.size());
+            assertEquals("/pc INC@" + t + "!", wire.get(wire.size() - 1));
+            last = t;
+        }
+        assertEquals(47, presses);
+        assertEquals(2, core.queue().heldManualCount());
+
+        // The key is released: the held lines drain in typing order, paced from "go", not the INCs.
+        for (long t = last + 50L; t <= 2L * OutgoingChatPolicy.MIN_GAP_MS; t += 50L) {
+            runtimeTick(t, false, wire);
+        }
+        java.util.List<String> tail = wire.subList(wire.size() - 2, wire.size());
+        assertEquals(java.util.Arrays.asList(
+                "a@" + OutgoingChatPolicy.MIN_GAP_MS,
+                "b@" + 2L * OutgoingChatPolicy.MIN_GAP_MS), tail);
+        assertTrue(core.queue().isEmpty());
+    }
+
+    // ---- Code review round 2, I1: party sends leave all-chat pacing alone ------------------
+
+    private static int count(java.util.List<String> wire, String prefix) {
+        int n = 0;
+        for (String s : wire) if (s.startsWith(prefix)) n++;
+        return n;
+    }
+
+    /**
+     * The reviewer's round 2 scenario: K once a second for 15 s while a typed team-chat line is held.
+     * The line goes out when today's code would send it, 2.5 s after the last non-party send ("gl"),
+     * and is never timed out; every press still goes out on its own tick.
+     */
+    @Test
+    public void incPressedEverySecondForFifteenSecondsNeverHoldsBackATypedLine() {
+        core = unpaced();
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("gl", 0L, wire);
+        runtimeTick(0L, true, wire);
+        typed("rush mid", 100L, wire);
+        assertEquals(1, core.queue().heldManualCount());
+        for (long t = 150L; t <= 15_000L; t += 50L) {
+            boolean press = t % 1000L == 0L;
+            int before = wire.size();
+            runtimeTick(t, press, wire); // fails on any notice, a timeout included
+            if (press) assertEquals("/pc INC@" + t + "!", wire.get(before));
+        }
+        assertTrue(wire.contains("rush mid@" + OutgoingChatPolicy.MIN_GAP_MS));
+        assertEquals(1, count(wire, "rush mid@"));
+        assertEquals(16, count(wire, "/pc INC@"));
+        assertTrue(core.queue().isEmpty());
+
+        // Without "gl" there is no non-party send to wait on: the line is not held at all.
+        core = unpaced();
+        wire.clear();
+        runtimeTick(0L, true, wire);
+        typed("rush mid", 100L, wire);
+        assertEquals(java.util.Arrays.asList("/pc INC@0!", "rush mid@100"), wire);
+    }
+
+    /** A short burst of three presses 1 s apart does not delay the held line (it used to go at 5.5 s). */
+    @Test
+    public void threeIncPressesOneSecondApartDoNotDelayAHeldLine() {
+        core = unpaced();
+        java.util.List<String> wire = new java.util.ArrayList<String>();
+        typed("gl", 0L, wire);
+        typed("rush mid", 100L, wire);
+        for (long t = 150L; t <= 6_000L; t += 50L) {
+            runtimeTick(t, t == 1000L || t == 2000L || t == 3000L, wire);
+        }
+        assertEquals(java.util.Arrays.asList(
+                "gl@0", "/pc INC@1000!", "/pc INC@2000!", "rush mid@2500", "/pc INC@3000!"), wire);
     }
 }

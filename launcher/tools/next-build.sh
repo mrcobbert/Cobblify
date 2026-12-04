@@ -11,13 +11,12 @@
 #   - No updater: built with the three compile-time updater values unset, then
 #     checked with `strings` for the update host.
 #   - Only the launcher carries the prerelease version (0.18.0-next.N). The mod
-#     jars keep their release name and version: the launcher rejects a
+#     jar keeps its release name and version: the launcher rejects a
 #     prerelease jar name (resources.rs is_release_jar_name).
 #
-# The jars come from a vendor dir holding a released launcher's
-# Contents/Resources/resources: three jars plus its manifest.json. Every jar is
-# checked against that manifest, and the Weave agent also against the hash
-# pinned in .github/workflows/launcher-update.yml.
+# The jar comes from a vendor dir holding a released launcher's
+# Contents/Resources/resources: the Ornithe jar plus its manifest.json. The jar
+# is checked against that manifest.
 #
 # Usage: launcher/tools/next-build.sh <N> --vendor <dir> [--quarantine] [--replace]
 #   <N>           the build number: version 0.18.0-next.<N>
@@ -52,7 +51,7 @@ while [ $# -gt 0 ]; do
     --vendor) [ $# -ge 2 ] || die "--vendor needs a directory"; vendor=$2; shift 2 ;;
     --quarantine) quarantine=1; shift ;;
     --replace) replace=1; shift ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$n" ] || die "one build number only"; n=$1; shift ;;
   esac
@@ -74,30 +73,19 @@ COBBLIFY_APP_BUILD_DIR="launcher/src-tauri/target/release/bundle/macos"
 json_field() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || die "$1 has no $2"; }
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 
-# 1. The vendor jars are the released ones.
-step "checking vendor jars in $vendor"
+# 1. The vendor jar is the released one.
+step "checking the vendor jar in $vendor"
 vm="$vendor/manifest.json"
 [ -f "$vm" ] || die "$vm not found"
-mod_jar=$(json_field "$vm" mod_jar)
-agent_jar=$(json_field "$vm" agent_jar)
-forge_jar=$(json_field "$vm" forge_jar)
+ornithe_jar=$(json_field "$vm" ornithe_jar)
 mod_version=$(json_field "$vm" mod_version)
 printf '%s' "$mod_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
   || die "vendor mod_version '$mod_version' is not X.Y.Z; the launcher only accepts release-named jars"
-for pair in "mod_jar:mod_sha256" "agent_jar:agent_sha256" "forge_jar:forge_sha256"; do
-  name=$(json_field "$vm" "${pair%%:*}")
-  want=$(json_field "$vm" "${pair##*:}")
-  [ -f "$vendor/$name" ] || die "vendor jar $name missing"
-  got=$(sha "$vendor/$name")
-  [ "$got" = "$want" ] || die "$name sha256 $got does not match the vendor manifest ($want)"
-  check "$name matches the vendor manifest"
-done
-pinned=$(grep -Eo 'WEAVE_AGENT_SHA256: *[0-9a-f]{64}' "$repo_root/.github/workflows/launcher-update.yml" \
-  | awk '{print $2}' | sort -u)
-[ -n "$pinned" ] || die "no WEAVE_AGENT_SHA256 pinned in launcher-update.yml"
-[ "$(printf '%s\n' "$pinned" | wc -l | tr -d ' ')" = 1 ] || die "launcher-update.yml pins more than one agent hash"
-[ "$(sha "$vendor/$agent_jar")" = "$pinned" ] || die "$agent_jar does not match the hash pinned in launcher-update.yml"
-check "$agent_jar matches launcher-update.yml"
+[ -f "$vendor/$ornithe_jar" ] || die "vendor jar $ornithe_jar missing"
+want=$(json_field "$vm" ornithe_sha256)
+got=$(sha "$vendor/$ornithe_jar")
+[ "$got" = "$want" ] || die "$ornithe_jar sha256 $got does not match the vendor manifest ($want)"
+check "$ornithe_jar matches the vendor manifest"
 
 # 2. Build, blank, with no updater.
 step "building $NEXT_NAME $version (updater values unset)"
@@ -119,7 +107,7 @@ rm -rf "$stage_dir"
 mkdir -p "$stage_dir"
 ditto "$built" "$stage_dir/$COBBLIFY_APP_NAME"
 app="$stage_dir/$COBBLIFY_APP_NAME"
-cobblify_inject_app "$app" "$vendor/$mod_jar" "$vendor/$agent_jar" "$mod_version" "$vendor/$forge_jar"
+cobblify_inject_app "$app" "$vendor/$ornithe_jar" "$mod_version"
 cobblify_sign_app "$app"
 check "injected and ad-hoc signed"
 
@@ -138,14 +126,12 @@ verify_app() {
   grep -qF "$ALWAYS_PRESENT" <<<"$s" || die "$a: strings did not find $ALWAYS_PRESENT; the update-host check would prove nothing"
   if grep -Eqi "$UPDATE_HOST_PATTERN" <<<"$s"; then die "$a: binary contains an update host"; fi
   check "no update host in the binary"
-  local f want got
-  for f in mod_jar:mod_sha256 agent_jar:agent_sha256 forge_jar:forge_sha256; do
-    want=$(json_field "$vm" "${f##*:}")
-    [ "$(json_field "$res/manifest.json" "${f##*:}")" = "$want" ] || die "$a: manifest ${f##*:} differs from the vendor"
-    got=$(sha "$res/$(json_field "$res/manifest.json" "${f%%:*}")")
-    [ "$got" = "$want" ] || die "$a: bundled $(json_field "$res/manifest.json" "${f%%:*}") differs from the vendor"
-  done
-  check "bundled jars match the vendor manifest"
+  local want got
+  want=$(json_field "$vm" ornithe_sha256)
+  [ "$(json_field "$res/manifest.json" ornithe_sha256)" = "$want" ] || die "$a: manifest ornithe_sha256 differs from the vendor"
+  got=$(sha "$res/$(json_field "$res/manifest.json" ornithe_jar)")
+  [ "$got" = "$want" ] || die "$a: bundled $(json_field "$res/manifest.json" ornithe_jar) differs from the vendor"
+  check "the bundled jar matches the vendor manifest"
 }
 step "verifying the staged app"
 verify_app "$app"
