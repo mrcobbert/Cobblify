@@ -6,7 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** Keystrokes cap colours: Lunar's see-through idle caps (or none), today's solid accent when pressed, text by contrast. */
+/** Keystrokes cap colours: see-through black idle caps (or none), today's solid accent when pressed, text by contrast. */
 public class KeyCapStyleTest {
 
     private static final int PALE_BLUE = 0xFFC0DCFF;
@@ -50,6 +50,6 @@ public class KeyCapStyleTest {
         assertTrue(KeyCapStyle.shadow(0.49f, false));
         assertFalse(KeyCapStyle.shadow(0.5f, false));
         assertFalse(KeyCapStyle.shadow(1f, false));
-        assertFalse("Lunar caps: no shadow", KeyCapStyle.shadow(0f, true));
+        assertFalse("caps on a background: no shadow", KeyCapStyle.shadow(0f, true));
     }
 }

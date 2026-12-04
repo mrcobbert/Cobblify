@@ -9,12 +9,11 @@ import net.minecraft.util.IChatComponent;
  * mod's own output — most visibly the {@code /bw <player>} stats card, whose {@code Overall}/{@code
  * Modes} sub-headers read as lone usernames — would get a bogus FKDR/{@code [New]} bracket prepended.
  *
- * <p>A content-agnostic stamp is necessary because Weave routes <i>every</i> line through one
- * {@code ChatEvent.Received} hook on {@code GuiNewChat.printChatMessage…} — server broadcasts and the
- * mod's own {@code addChatMessage} calls alike — so there is otherwise no way to tell "a message we
- * authored" from "a message another player sent". (Forge only fires {@code ClientChatReceivedEvent}
- * for server packets, so it never mis-tags local lines; the stamp is harmless there and keeps both
- * trees identical.)
+ * <p>A content-agnostic stamp is the guard for any hook on {@code GuiNewChat.printChatMessage…}, which
+ * sees <i>every</i> line — server broadcasts and the mod's own {@code addChatMessage} calls alike — and
+ * so has no other way to tell "a message we authored" from "a message another player sent". The chat
+ * event ({@code ModEvents.CHAT}) fires for server packets only, so it never sees local lines; the stamp
+ * is harmless there.
  *
  * <p>The stamp is an empty sibling whose style carries a sentinel {@code insertion}. It used to be the
  * insertion of the line's own style, which vanilla types into the chat box on shift-click. An empty

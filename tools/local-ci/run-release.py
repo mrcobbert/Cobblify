@@ -105,7 +105,7 @@ def main():
     remote = command(['git', 'ls-remote', 'origin', f'refs/heads/{branch}'], cwd=ROOT, capture_output=True).stdout.split()
     if not remote or remote[0] != commit:
         raise RuntimeError('Push this exact commit before dispatch')
-    version = next(line.split('=', 1)[1] for line in (ROOT / 'gradle.properties').read_text().splitlines() if line.startswith('mod_version='))
+    version = next(line.split('=', 1)[1] for line in (ROOT / 'ornithe/gradle.properties').read_text().splitlines() if line.startswith('mod_version='))
     if options.publish_dev:
         # Every dev build says what it adds: without its own note, What's New on it would stay shut.
         runs = api(f'repos/{REPO}/actions/workflows/launcher-update.yml/runs?per_page=1')['workflow_runs']

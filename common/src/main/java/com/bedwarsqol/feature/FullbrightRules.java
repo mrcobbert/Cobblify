@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Fullbright, a Visuals module of the Ornithe build: the world drawn at full brightness. Off by default.
+ * Fullbright, a Visuals module: the world drawn at full brightness. Off by default.
  *
  * <p>A retained level 0..1 fades toward 1 (on) or 0 (off) at a fixed rate, so a toggle mid-fade reverses
  * from where the level is. Each lightmap texel is raised toward white by that level.

@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Posts {@link ModEvents#SERVER_CONNECT} when login succeeds and the connection switches to play,
- * the end of {@code handleLoginSuccess}, where FML starts its client handshake and fires
- * {@code ClientConnectedToServerEvent} (netty thread; the pipeline already has its packet handler).
+ * at the end of {@code handleLoginSuccess} (netty thread; the pipeline already has its packet
+ * handler).
  */
 @Mixin(NetHandlerLoginClient.class)
 public abstract class NetHandlerLoginClientMixin {

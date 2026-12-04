@@ -7,7 +7,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
-/** A module's editable state carries its Background switch; the 5-arg form (Forge, Lunar) means Background On. */
+/** A module's editable state carries its Background switch and a sub-pixel position. */
 public class HudModuleStateTest {
 
     private static void assertState(HudModuleState s, int x, int y, int anchor, float scale, boolean enabled,
@@ -21,15 +21,8 @@ public class HudModuleStateTest {
     }
 
     @Test
-    public void fiveArgStateHasBackgroundOn() {
-        HudModuleState s = new HudModuleState(3, 4, 2, 1.5f, true);
-        assertState(s, 3, 4, 2, 1.5f, true, true);
-        assertEquals(new HudModuleState(3, 4, 2, 1.5f, true, true), s);
-    }
-
-    @Test
     public void withBackgroundKeepsTheRest() {
-        HudModuleState s = new HudModuleState(3, 4, 2, 1.5f, true).withBackground(false);
+        HudModuleState s = new HudModuleState(3, 4, 2, 1.5f, true, true).withBackground(false);
         assertState(s, 3, 4, 2, 1.5f, true, false);
         assertState(s.withBackground(true), 3, 4, 2, 1.5f, true, true);
     }
@@ -62,7 +55,7 @@ public class HudModuleStateTest {
     public void exactPositionSplitsIntoTheRoundedIntAndAFraction() {
         float[] values = {2.5f, -2.5f, 0.5f, -0.5f, 1f / 3f, -1f / 3f, 4000.333f, 0f, 7f, -12.75f};
         for (float v : values) {
-            HudModuleState s = new HudModuleState(0, 0, -1, 1f, true).withExactPosition(v, -v, 4);
+            HudModuleState s = new HudModuleState(0, 0, -1, 1f, true, true).withExactPosition(v, -v, 4);
             assertEquals("x of " + v, v, s.x + s.fracX, SPLIT_EPS);
             assertEquals("y of " + -v, -v, s.y + s.fracY, SPLIT_EPS);
             assertEquals(v, s.exactX(), SPLIT_EPS);
@@ -81,7 +74,7 @@ public class HudModuleStateTest {
             for (int anchor = 0; anchor <= 8; anchor++) {
                 float exact = HudPlacement.exactStoredX(c[0], anchor, c[1], c[2]);
                 float exactY = HudPlacement.exactStoredY(c[0], anchor, c[1], c[2]);
-                HudModuleState s = new HudModuleState(0, 0, -1, 1f, true).withExactPosition(exact, exactY, anchor);
+                HudModuleState s = new HudModuleState(0, 0, -1, 1f, true, true).withExactPosition(exact, exactY, anchor);
                 assertEquals(HudPlacement.storedX(c[0], anchor, c[1], c[2]), s.x);
                 assertEquals(HudPlacement.storedY(c[0], anchor, c[1], c[2]), s.y);
             }
@@ -89,11 +82,8 @@ public class HudModuleStateTest {
     }
 
     @Test
-    public void olderConstructorsHaveNoFraction() {
-        HudModuleState five = new HudModuleState(3, 4, 2, 1.5f, true);
+    public void theSixArgConstructorHasNoFraction() {
         HudModuleState six = new HudModuleState(3, 4, 2, 1.5f, true, false);
-        assertEquals(0f, five.fracX, 0f);
-        assertEquals(0f, five.fracY, 0f);
         assertEquals(0f, six.fracX, 0f);
         assertEquals(0f, six.fracY, 0f);
         assertEquals(3f, six.exactX(), 0f);

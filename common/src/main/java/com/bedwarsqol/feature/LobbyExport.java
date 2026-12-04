@@ -26,8 +26,7 @@ import java.util.Map;
  * thread by {@code LobbySnapshot}), serializes it to the shared contract shape with Gson, and writes it
  * atomically (temp file + rename) on a background thread so the reader never sees a half-written file.
  *
- * <p>Platform-neutral by construction — no Minecraft/Forge/Weave types — so it lives in {@code common/}
- * and is compiled once for both trees. Fail-soft everywhere: a submit is a cheap store on the client
+ * <p>No Minecraft types, so it lives in {@code common/} and is unit-tested directly. Fail-soft everywhere: a submit is a cheap store on the client
  * thread, all disk work is swallowed on error, and the {@code seq} counter is bumped only when the
  * serialized body actually changed, so the launcher can cheaply detect real updates.
  *

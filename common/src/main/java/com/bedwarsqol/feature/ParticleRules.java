@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Particles, a Visuals module of the Ornithe build: off by default, with Always Crit and Hide Own Potion on, Hide
+ * Particles, a Visuals module: off by default, with Always Crit and Hide Own Potion on, Hide
  * Block Break off and a Multiplier of 2x for crit and sharpness particles.
  *
  * <p>Every decision the spawn-time hooks make. Each {@code on} argument is the row's

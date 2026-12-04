@@ -74,7 +74,7 @@ public final class NickUtils {
     /** Real Minecraft username shape — skips Hypixel's fake tab rows (team headers, info lines). */
     private static final Pattern MC_NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
 
-    // Immutable identity publication consumed by all Urchin transport/surfaces (both trees). A clean
+    // Immutable identity publication consumed by all Urchin transport/surfaces. A clean
     // scan replaces it; a tripped/empty scan, lost context, or a session transition publishes EMPTY.
     private static volatile IdentitySnapshot identitySnapshot = IdentitySnapshot.EMPTY;
     private static final java.util.concurrent.atomic.AtomicLong SCAN_GEN =
@@ -311,7 +311,7 @@ public final class NickUtils {
     }
 
     /**
-     * Log the rows that tripped an obfuscation window — Forge log only, never chat, and at most once
+     * Log the rows that tripped an obfuscation window — game log only, never chat, and at most once
      * per window per kind: "cold" (skins stripped, the whole pregame lobby) and "hot" (real skins under
      * wrong names, the transition). The hot dump records the UUID versions Hypixel uses there — the one
      * fact no public source documents.

@@ -27,7 +27,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * 1.7 Animations (Ornithe build): reads the module and its rows, gathers the game state the hooks need and feeds
+ * 1.7 Animations: reads the module and its rows, gathers the game state the hooks need and feeds
  * {@link OldAnimRules}. Render/client thread only. A swing started here only sets the local player's two swing
  * fields; nothing here sends anything or changes mining, item use or attacks.
  */

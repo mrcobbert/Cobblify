@@ -42,11 +42,11 @@ public class SettingsBindingsSplitTest {
     @Test
     public void ornitheListsSplit() {
         assertTrue(new SettingsBindings().has("split"));
-        assertTrue(SheetSchema.shows(new SettingsBindings(), "split"));
+        assertTrue(new SettingsBindings().has("split"));
         assertTrue(new SettingsBindings().has("splitHud"));
-        assertTrue(SheetSchema.shows(new SettingsBindings(), "splitHud"));
+        assertTrue(new SettingsBindings().has("splitHud"));
         assertTrue(new SettingsBindings().has("splitInbound"));
-        assertTrue(SheetSchema.shows(new SettingsBindings(), "splitInbound"));
+        assertTrue(new SettingsBindings().has("splitInbound"));
     }
 
     @Test

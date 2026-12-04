@@ -12,8 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Posts {@link ModEvents#CHAT} for every server chat packet, where Forge posts
- * {@code ClientChatReceivedEvent}: right after {@code checkThreadAndEnqueue}, so only on the client
+ * Posts {@link ModEvents#CHAT} for every server chat packet, right after {@code checkThreadAndEnqueue}, so only on the client
  * thread (that call throws on the netty thread after re-queueing the packet), before vanilla shows
  * it in chat or the action bar. Canceling the event skips vanilla's print. While a Rewind recording plays the post is
  * skipped ({@link ModEvents#post}), so recorded chat shows as vanilla prints it.

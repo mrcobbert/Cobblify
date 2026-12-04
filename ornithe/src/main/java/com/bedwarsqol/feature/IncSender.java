@@ -6,12 +6,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 
 /**
- * Sends {@code /pc INC} to party chat when the "Send /pc INC" key is pressed. Cooldown is based on
- * successful delivery acknowledgements from {@link OutgoingChat} — a cancelled/unsent queue entry
- * does not burn the cooldown.
+ * Sends {@code /pc INC} to party chat when the "Send /pc INC" key is pressed. One INC is queued at
+ * a time; the next press waits until {@link OutgoingChat} has delivered it (party chat has no
+ * cooldown).
  *
- * <p>Polled once per client tick (Ornithe has no key-input event); the binding's press count
- * carries every press since the last poll, so the result matches Forge's per-key-event check.
+ * <p>Polled once per client tick (there is no key-input event); the binding's press count
+ * carries every press since the last poll, so no press between two polls is lost.
  */
 public class IncSender {
 

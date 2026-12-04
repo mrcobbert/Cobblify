@@ -143,7 +143,7 @@ public class SessionChatLineTest {
 
     @Test
     public void winLinesSoloAndTeam() {
-        // Solo: the same VICTORY! header a solo winner sees (HM WIN_VICTORY); Lunar's solo-win miss must not recur.
+        // Solo: the same VICTORY! header a solo winner sees (HM WIN_VICTORY); a solo win must never be missed.
         assertEquals(Kind.WIN, parse("VICTORY!"));
         assertEquals(Kind.WIN, parse("You won!"));                                                // HM WIN_YOU_WON
         // Team roll-call (HM WIN_WINNERS_PREFIX / CR "Winners -")
@@ -178,7 +178,7 @@ public class SessionChatLineTest {
     /**
      * The current end-of-game block names the winning team as {@code <Team> - <names>}: a 2026 log
      * capture {@code "     Blue - FakeSlime, [VIP] Studying"} (emi-ran Bedwars-Overlay
-     * ParserTests.cs:203), Lunar's WIN/LOSS winner-row patterns (BedwarsUpdater), and the
+     * ParserTests.cs:203), another client's WIN/LOSS winner-row patterns (BedwarsUpdater), and the
      * HypixelRecreation GameEndListener. Copies are in the cycle's evidence folder.
      */
     @Test

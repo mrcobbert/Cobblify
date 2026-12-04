@@ -18,7 +18,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * The scoreboard, chat and tab list as HUD items: their state in {@link ClientSettings}, the one-time move of
  * the old Scoreboard Size and Tab List Size rows into the items' scales, and their {@link HudModules} entries.
- * The rows leaving the Ornithe sheet is pinned per tree by {@code PlatformSheetRowsTest}.
+ * The rows leaving the sheet is pinned by {@code SettingsSheetRowsTest}.
  */
 public class OverlayItemSettingsTest {
 
@@ -102,9 +102,9 @@ public class OverlayItemSettingsTest {
     public void getAndSetRoundTripTheThreeItems() {
         ClientSettings s = new ClientSettings();
         s.sanitize();
-        HudModuleState sb = new HudModuleState(6, 40, 0, 0.7f, false);
-        HudModuleState chat = new HudModuleState(-10, 0, 5, 1.5f, true);
-        HudModuleState tab = new HudModuleState(4, 4, 1, 1.25f, true);
+        HudModuleState sb = new HudModuleState(6, 40, 0, 0.7f, false, true);
+        HudModuleState chat = new HudModuleState(-10, 0, 5, 1.5f, true, true);
+        HudModuleState tab = new HudModuleState(4, 4, 1, 1.25f, true, true);
         HudModules.set(s, BedwarsHudRenderer.SCOREBOARD_HUD, sb);
         HudModules.set(s, BedwarsHudRenderer.CHAT_HUD, chat);
         HudModules.set(s, BedwarsHudRenderer.TAB_LIST_HUD, tab);
@@ -122,8 +122,8 @@ public class OverlayItemSettingsTest {
     public void chatAndTabListCannotBeHidden() {
         ClientSettings s = new ClientSettings();
         s.sanitize();
-        HudModules.set(s, BedwarsHudRenderer.CHAT_HUD, new HudModuleState(1, 2, 0, 1f, false));
-        HudModules.set(s, BedwarsHudRenderer.TAB_LIST_HUD, new HudModuleState(1, 2, 0, 1f, false));
+        HudModules.set(s, BedwarsHudRenderer.CHAT_HUD, new HudModuleState(1, 2, 0, 1f, false, true));
+        HudModules.set(s, BedwarsHudRenderer.TAB_LIST_HUD, new HudModuleState(1, 2, 0, 1f, false, true));
         assertTrue(HudModules.get(s, BedwarsHudRenderer.CHAT_HUD).enabled);
         assertTrue(HudModules.get(s, BedwarsHudRenderer.TAB_LIST_HUD).enabled);
         assertEquals(1, HudModules.get(s, BedwarsHudRenderer.CHAT_HUD).x);
@@ -136,7 +136,7 @@ public class OverlayItemSettingsTest {
             s.sanitize();
             s.setHudSize(size);
             for (String id : OVERLAYS) {
-                HudModules.set(s, id, new HudModuleState(5, 5, 0, 1.8f, true));
+                HudModules.set(s, id, new HudModuleState(5, 5, 0, 1.8f, true, true));
                 HudModuleState d = HudModules.defaults(s, id);
                 assertEquals(id, HudPlacement.AUTO, d.anchor);
                 assertEquals(id + " at HUD Size " + size, 1.0f, d.scale, 0f);
@@ -164,8 +164,8 @@ public class OverlayItemSettingsTest {
         s.sanitize();
         Map<String, HudModuleState> before = HudModules.snapshot(s);
         for (String id : OVERLAYS) assertTrue(id, before.containsKey(id));
-        HudModules.set(s, BedwarsHudRenderer.CHAT_HUD, new HudModuleState(3, -9, 6, 1.5f, true));
-        HudModules.set(s, BedwarsHudRenderer.SCOREBOARD_HUD, new HudModuleState(3, -9, 6, 0.5f, false));
+        HudModules.set(s, BedwarsHudRenderer.CHAT_HUD, new HudModuleState(3, -9, 6, 1.5f, true, true));
+        HudModules.set(s, BedwarsHudRenderer.SCOREBOARD_HUD, new HudModuleState(3, -9, 6, 0.5f, false, true));
         HudModules.restore(s, before);
         assertEquals(before, HudModules.snapshot(s));
         assertEquals(HudPlacement.AUTO, s.chatHudAnchor);

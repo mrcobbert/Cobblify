@@ -84,7 +84,7 @@ public class BedwarsHudRenderer {
     private static final float ARMOR_ICON_SIZE = 16f;
     private static final int TEXT_COLOR = 0xFFFFFFFF;
 
-    // Keystrokes: Lunar's caps (KeystrokesLayout): WASD, the mouse row and a spacebar, see-through idle caps while
+    // Keystrokes: 18 px caps (KeystrokesLayout): WASD, the mouse row and a spacebar, see-through idle caps while
     // its Background is on, none while it is off. A pressed cap takes the menu accent (KeyCapStyle) and fades back out
     // after release. Geometry is in local units, multiplied by the labels' own scale at draw time.
     private static final long KS_FADE_MS = 120L;
@@ -118,7 +118,7 @@ public class BedwarsHudRenderer {
     }
 
     // ----- HUD panel (every module with its Background switch on) -----
-    // Lunar's flat, square see-through panel behind a HUD element (no border, no corner radius).
+    // A flat, square see-through black panel behind a HUD element (no border, no corner radius).
     // Padding scales with the element so it stays proportionate.
     private static final int HUD_BG_FILL = HudBackground.FILL;
 
@@ -640,7 +640,7 @@ public class BedwarsHudRenderer {
     }
 
     /**
-     * Lunar's potion rows ({@link PotionRows}): icon, then the name with its level in white over the time in gray.
+     * Two-line potion rows ({@link PotionRows}): icon, then the name with its level in white over the time in gray.
      * Everything is laid out at the text's own scale, so the text always fits its box. A row with under 10 s left
      * blinks; the rows under it keep their place. The icon is the modern one once {@link EffectIconTextures} has it,
      * else the 1.8.9 one.
@@ -1234,7 +1234,7 @@ public class BedwarsHudRenderer {
         return source.timerValue(diamond);
     }
 
-    // ----- Height Limit (Lunar-style Map / Height Limit / Distance rows) -----
+    // ----- Height Limit (Map / Height Limit / Distance rows) -----
 
     /** Rows are Inter Regular like the Session Stats rows; labels in the accent, values white. */
     private static final BedwarsQolFont.Weight HEIGHT_ROW_WEIGHT = BedwarsQolFont.Weight.REGULAR;
@@ -1298,7 +1298,7 @@ public class BedwarsHudRenderer {
     }
 
     /**
-     * {@code Map: X} / {@code Height Limit: N} / {@code Distance: N}, the three rows of Lunar's Height
+     * {@code Map: X} / {@code Height Limit: N} / {@code Distance: N}, the three rows of the Height
      * Limit HUD. The limit is the highest Y a block can be placed at; Distance is how many blocks your
      * feet level sits below it. Unknown values (a map not yet in the table and not yet learned) read "?".
      */
@@ -1456,7 +1456,7 @@ public class BedwarsHudRenderer {
         }
     }
 
-    // ----- Session Stats (Lunar-style game + session tally) -----
+    // ----- Session Stats (game + session tally) -----
 
     private static HudBox sessionBox(Minecraft mc, ClientSettings cfg, boolean example, boolean all) {
         if (!all && !source.sessionVisible(cfg, example || editing)) return null;
@@ -1510,7 +1510,7 @@ public class BedwarsHudRenderer {
     };
 
     /**
-     * Lunar's Hypixel Bedwars panel, row for row: a SemiBold "Game" header over kills/finals/beds,
+     * The Session Stats panel, row for row: a SemiBold "Game" header over kills/finals/beds,
      * a SemiBold "Session" header over the four counter/ratio rows, a blank spacer, then winstreak,
      * games and the clock. Every row is one string at one size; drawSessionHud colours it.
      */
@@ -1683,7 +1683,7 @@ public class BedwarsHudRenderer {
     }
 
     /**
-     * Lunar's caps, in cap order: the fill per {@link KeyCapStyle}, then the label (or the space bar's line). Laid out
+     * The Keystrokes caps, in cap order: the fill per {@link KeyCapStyle}, then the label (or the space bar's line). Laid out
      * at the labels' own scale {@code e}, so they always fit their caps; labels shadowed only on bare, unpressed caps.
      */
     private static void drawKeystrokesHud(Minecraft mc, ClientSettings cfg, boolean example) {

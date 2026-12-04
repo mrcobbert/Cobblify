@@ -71,7 +71,7 @@ public class HudBackgroundTest {
     }
 
     @Test
-    public void fillIsLunarSeeThroughBlack() {
+    public void fillIsSeeThroughBlack() {
         assertEquals(0x6F000000, HudBackground.FILL);
         assertEquals(0x6F, HudBackground.FILL >>> 24);
         assertEquals(0, HudBackground.FILL & 0xFFFFFF);

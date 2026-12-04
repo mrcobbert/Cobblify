@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * 1.7 Animations, a Visuals module of the Ornithe build: off by default, with each of its rows (Block Hit, Item
+ * 1.7 Animations, a Visuals module: off by default, with each of its rows (Block Hit, Item
  * Position, Smooth Sneak, Hearts, Red Armor) on, so switching the module on gives every 1.7 animation.
  *
  * <p>Every number and decision of the module lives here; the Ornithe hooks only read the game state, ask these

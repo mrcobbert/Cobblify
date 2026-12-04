@@ -5,8 +5,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.io.File;
 
 /**
- * Where Cobblify keeps its files: Fabric's config directory, {@code <gameDir>/config}, the same place
- * Forge's {@code Loader.getConfigDir()} pointed at, so an existing {@code cobblify.json} carries over.
+ * Where Cobblify keeps its files: Fabric's config directory, {@code <gameDir>/config}, so a
+ * {@code cobblify.json} already in that folder is the one used.
  *
  * <p>The {@code cobblify.test.configDir} system property overrides it, so a test or harness can point
  * persistence at a temp directory and never touch the player's real files. Outside a running game

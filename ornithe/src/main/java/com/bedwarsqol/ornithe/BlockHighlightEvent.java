@@ -5,8 +5,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MovingObjectPosition;
 
 /**
- * Posted where vanilla draws the block selection outline (Forge's {@code DrawBlockHighlightEvent});
- * canceling skips the vanilla outline.
+ * Posted where vanilla draws the block selection outline, before it is drawn; canceling skips the
+ * vanilla outline.
  */
 public final class BlockHighlightEvent extends CancelableEvent {
 

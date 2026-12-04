@@ -5,7 +5,7 @@ import com.bedwarsqol.config.ClientSettings;
 /**
  * Which pregame-queue alerts the settings ask for. The queue has no toggle of its own: tag lines follow
  * Tag Utils' Chat Alert while Urchin is on, and nick lines follow Nick Utils' Nick Notify -
- * the same switches that cover the lobby and the game. Pure, so both trees share it.
+ * the same switches that cover the lobby and the game. Pure, so it is unit-tested directly.
  */
 public final class QueueAlertGate {
 

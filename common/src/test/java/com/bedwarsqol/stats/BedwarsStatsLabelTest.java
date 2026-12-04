@@ -84,7 +84,7 @@ public class BedwarsStatsLabelTest {
     /**
      * Vanilla 1.8.9 glyph advance widths (glyph + 1px spacing; space = 4) for every character the
      * brackets use, measured from the client jar's {@code assets/minecraft/textures/font/ascii.png}
-     * with {@code FontRenderer}'s rule (rightmost opaque column + 1). Custom fonts (Lunar) differ and
+     * with {@code FontRenderer}'s rule (rightmost opaque column + 1). Custom fonts differ and
      * are outside what this test can pin.
      */
     private static final Map<Character, Integer> VANILLA_WIDTH = new HashMap<Character, Integer>();

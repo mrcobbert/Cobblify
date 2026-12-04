@@ -1,22 +1,14 @@
 package com.bedwarsqol.gui.sheet;
 
 /**
- * The live settings behind the sheet, by schema id. Each tree implements it over its {@code ClientSettings}, and
- * lists only the modules and rows it has. Toggles and choices save at once; numbers save on {@link #save()}, so a
+ * The live settings behind the sheet, by schema id, implemented over {@code ClientSettings}; the sheet lists only
+ * the modules and rows it has. Toggles and choices save at once; numbers save on {@link #save()}, so a
  * slider drag writes the file once, when it ends.
  */
 public interface SheetValues {
 
-    /** Whether this platform has the module or row. */
+    /** Whether the sheet lists this module or row (or the footer's {@code SheetLayout.RESET_POSITIONS_ID}). */
     boolean has(String id);
-
-    /**
-     * Whether this platform lists a {@link SheetSchema#platformOnly platform-only} module or row. Off unless a tree
-     * overrides it, so a tree that accepts every schema id in {@link #has} still hides another platform's modules.
-     */
-    default boolean hasPlatformOnly(String id) {
-        return false;
-    }
 
     /** A module's on/off, or a toggle row's value. */
     boolean on(String id);

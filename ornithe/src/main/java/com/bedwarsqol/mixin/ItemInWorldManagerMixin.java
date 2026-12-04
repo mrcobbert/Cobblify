@@ -17,11 +17,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Clutch Practice's fire-charge throw, at the two server-side right-click paths where Forge fired
- * {@code PlayerInteractEvent}: {@code tryUseItem} (right click in the air; Forge fired it just
- * before this call) and {@code activateBlockOrUseItem} (right click on a block; Forge fired it after
- * the spectator branch). When the hook throws, the vanilla use is skipped, and on a block the
- * client gets the block re-sent, as Forge's canceled path did.
+ * Clutch Practice's fire-charge throw, at the two server-side right-click paths: {@code tryUseItem}
+ * (right click in the air; the hook runs just before this call) and {@code activateBlockOrUseItem}
+ * (right click on a block; the hook runs after the spectator branch). When the hook throws, the
+ * vanilla use is skipped, and on a block the client gets the block re-sent.
  */
 @Mixin(ItemInWorldManager.class)
 public abstract class ItemInWorldManagerMixin {

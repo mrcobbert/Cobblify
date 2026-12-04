@@ -44,9 +44,9 @@ import java.util.List;
  *       beneath you, puts you back on your last solid ground at full health.</li>
  * </ul>
  *
- * <p>Ornithe has no Forge event bus, so server-side mixins call the hooks below at the vanilla
- * positions Forge fired its events from: {@code ItemInWorldManagerMixin} (use item / use item on a
- * block) and {@code EntityPlayerMixin} (end of {@code onUpdate}). They do nothing until
+ * <p>Server-side mixins call the hooks below at the vanilla positions they belong to:
+ * {@code ItemInWorldManagerMixin} (use item / use item on a block) and {@code EntityPlayerMixin}
+ * (end of {@code onUpdate}). They do nothing until
  * {@link #enable()}.
  */
 public class ClutchPractice {
@@ -82,8 +82,7 @@ public class ClutchPractice {
     /**
      * A server-side right click (in the air or on a block). Returns true when the vanilla use must be
      * denied: the held item is a fire charge and Clutch Practice is active, so it throws a
-     * {@link ClutchFireball} instead (Forge: {@code PlayerInteractEvent} canceled, use item and use
-     * block DENY).
+     * {@link ClutchFireball} instead (the vanilla use item and use block are both skipped).
      */
     public boolean onInteract(World world, EntityPlayer player) {
         if (world == null || player == null || world.isRemote) return false;
@@ -106,8 +105,8 @@ public class ClutchPractice {
      * Blast at the fireball, the way Hypixel delivers it: a flat heart of damage, then the knockback
      * replaces the victim's motion and reaches the client as exactly one S12 (set). The S27 carries
      * no player motion, so the client never adds a second push on top. Blocks are our own vanilla
-     * ray-cast ({@link ClutchRules#blastBlocks}), not a vanilla {@code Explosion}, so no Forge event
-     * or vanilla entity damage is involved.
+     * ray-cast ({@link ClutchRules#blastBlocks}), not a vanilla {@code Explosion}, so no explosion
+     * event or vanilla entity damage is involved.
      */
     static void explode(ClutchFireball fireball) {
         World world = fireball.worldObj;
@@ -129,7 +128,7 @@ public class ClutchPractice {
             if (push == null) continue;
             // Damage first: its own velocity bookkeeping must not outlive the push set below. A plain
             // explosion source, not difficulty scaled: Hypixel takes a flat heart.
-            // Anonymous subclass: vanilla's DamageSource(String) is protected (Forge's access transformer opened it).
+            // Anonymous subclass: vanilla's DamageSource(String) is protected.
             entity.attackEntityFrom(new DamageSource("explosion") { }.setExplosion(),
                     ClutchRules.damage(Math.sqrt(dx * dx + dy * dy + dz * dz)));
             entity.motionX = push[0];
@@ -183,7 +182,7 @@ public class ClutchPractice {
         return id == null ? null : id.toString();
     }
 
-    /** End of a server-side {@code EntityPlayer.onUpdate} (Forge's {@code PlayerTickEvent} END, SERVER side). */
+    /** End of a server-side {@code EntityPlayer.onUpdate}: the player's tick, after vanilla's own update. */
     public void onPlayerTick(EntityPlayer tickingPlayer) {
         if (tickingPlayer == null || tickingPlayer.worldObj.isRemote || !active(tickingPlayer)) return;
         EntityPlayerMP player = (EntityPlayerMP) tickingPlayer;

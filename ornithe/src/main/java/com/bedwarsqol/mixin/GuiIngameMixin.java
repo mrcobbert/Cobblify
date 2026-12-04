@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * The vanilla sidebar scoreboard as a HUD item: drawn at the item's box (moved and scaled), with the red
- * score numbers hidden and their column trimmed, and the Background look (Lunar's see-through fill and no
+ * score numbers hidden and their column trimmed, and the Background look (see-through black fill and no
  * text shadow, or no fill and a shadow). The placement is normally applied around the call
  * ({@link GuiIngameOverlayScaleMixin}, for Argentum's Font Batching); the HEAD/RETURN pair here only
  * applies it when that wrapper is not active, e.g. another caller.

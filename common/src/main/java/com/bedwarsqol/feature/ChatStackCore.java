@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Pure rules for Stack Spam Messages: which lines may be stacked, when a repeat still counts, and
  * the newest-first list arithmetic that swaps a message's wrapped rows in place. No Minecraft types
- * — unit-tested directly; the Forge {@code GuiNewChatMixin} is the thin runtime wrapper.
+ * — unit-tested directly; {@code GuiNewChatMixin} is the thin runtime wrapper.
  *
  * <p>Vocabulary. A <b>blank</b> line is whitespace-only once formatting codes are stripped; the
  * Ignore Blank Lines toggle decides whether it is transparent to the stacker (neither a target nor a

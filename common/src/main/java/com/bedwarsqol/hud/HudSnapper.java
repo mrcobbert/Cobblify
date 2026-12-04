@@ -11,7 +11,7 @@ public final class HudSnapper {
 
     /**
      * Edit HUD's snap reach in screen pixels, the same at every GUI scale: close enough to catch a deliberate line-up,
-     * small enough that a box can sit a few pixels from an edge (Forge and Lunar keep their own 8).
+     * small enough that a box can sit a few pixels from an edge.
      */
     public static final float SNAP_DEVICE_PX = 4f;
 

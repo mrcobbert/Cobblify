@@ -334,7 +334,7 @@ public class QueuedWorkScanTest {
 
     /**
      * TASK 2026-12-02 S4 (PLAN rev 2 Amendment 8): within common code the only {@code Authorization} header is the
-     * certificate request in {@code MojangKeyClient} (the access token); in the Ornithe tree only {@code ChatSocket}
+     * certificate request in {@code MojangKeyClient} (the access token); in this tree only {@code ChatSocket}
      * sends one (the relay ticket). Raw sources: the header name is a string literal.
      */
     @Test

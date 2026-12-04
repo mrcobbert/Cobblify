@@ -1,7 +1,7 @@
 package com.bedwarsqol.hud;
 
 /**
- * Lunar's Keystrokes geometry, as the approved sandbox draws it: 18 px caps with 1 px gaps, WASD, the mouse row under
+ * The Keystrokes geometry, as the approved sandbox draws it: 18 px caps with 1 px gaps, WASD, the mouse row under
  * them and a 10 px space bar at the bottom; 56 x 67 module units (multiply by the draw scale).
  */
 public final class KeystrokesLayout {

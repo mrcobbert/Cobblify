@@ -10,8 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Posts {@link ModEvents#MOUSE} for each event of {@code runTick}'s in-game mouse loop, where Forge
- * posts {@code MouseEvent}: at the start of the loop body, the first {@code Mouse.getEventButton()}
+ * Posts {@link ModEvents#MOUSE} for each event of {@code runTick}'s in-game mouse loop: at the start of the loop body, the first {@code Mouse.getEventButton()}
  * call in {@code runTick} (right after {@code Mouse.next()}).
  */
 @Mixin(Minecraft.class)

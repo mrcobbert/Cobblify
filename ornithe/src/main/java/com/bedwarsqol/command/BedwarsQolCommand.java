@@ -76,7 +76,7 @@ public class BedwarsQolCommand extends CommandBase {
     public void processCommand(ICommandSender sender, String[] args) {
         // Guard the whole dispatch so a failing subcommand can never escape as an unhandled command.
         try {
-            // Vanilla/Forge split the typed line on a single space, so a doubled space arrives as an
+            // Vanilla splits the typed line on a single space, so a doubled space arrives as an
             // empty token and a subcommand would read it as its argument (F11).
             dispatch(sender, CommandArgs.dropEmpty(args));
         } catch (Throwable t) {

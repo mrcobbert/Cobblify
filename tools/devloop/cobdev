@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SHOTS = os.path.join(HOME, ".cache", "cobdev", "shots")
 REPORTS = os.path.join(HOME, ".cache", "cobdev", "smoke")
 LOCK = os.path.join(SHARED, "LOCK")
-# The Forge-era agent stays at SHARED/devagent.jar for branches that still run the Forge client.
+# The dev agent, built by `cobdev setup` and copied into every staged runtime.
 AGENT_JAR = os.path.join(SHARED, "agent", "devagent.jar")
 MODS = os.path.join(SHARED, "cache", "mods")
 KEEP_RUNTIMES = 3
@@ -748,7 +748,7 @@ def cmd_status(args):
     if os.path.exists(cur):
         s = source_of(os.path.realpath(cur))
         print("staged:  %s @ %s from %s (%s mode, %s)" % (s["branch"], s["commit"], s["worktree"],
-                                                         s.get("mode", "forge"), s["staged"]))
+                                                         s.get("mode", "unknown"), s["staged"]))
     else:
         print("staged:  nothing")
     st = api_quiet("/status")
@@ -759,7 +759,7 @@ def cmd_status(args):
         rel = os.path.relpath(st["classesDir"], SHARED + "/runtimes")
         if not rel.startswith("..") and os.path.exists(os.path.join(SHARED, "runtimes", rel.split(os.sep)[0])):
             s = source_of(os.path.join(SHARED, "runtimes", rel.split(os.sep)[0]))
-            print("running: %s @ %s from %s (%s mode)" % (s["branch"], s["commit"], s["worktree"], s.get("mode", "forge")))
+            print("running: %s @ %s from %s (%s mode)" % (s["branch"], s["commit"], s["worktree"], s.get("mode", "unknown")))
     print("game:    " + json.dumps({k: v for k, v in st.items() if k not in ("ok", "classesDir")}))
 
 
@@ -1689,7 +1689,7 @@ def ov_ready(s, cfg):
 
 
 def smoke_ov_scoreboard(s, cfg):
-    s.begin("OV-scoreboard", "scoreboard item: drawn at its box (3 placements), Lunar fill, numbers hidden")
+    s.begin("OV-scoreboard", "scoreboard item: drawn at its box (3 placements), see-through black fill, numbers hidden")
     if not ov_ready(s, cfg):
         return
     scene = OvScene(s, cfg)
@@ -1748,7 +1748,7 @@ def smoke_ov_scoreboard(s, cfg):
 
 
 def smoke_ov_tab(s, cfg):
-    s.begin("OV-tab", "tab list item: drawn at its box (3 placements) with the Lunar fills")
+    s.begin("OV-tab", "tab list item: drawn at its box (3 placements) with its see-through fills")
     if not ov_ready(s, cfg):
         return
     scene = OvScene(s, cfg)
@@ -3388,8 +3388,8 @@ def edithud_e0(s, hb, enabled):
 
 
 # ------------------------------------------------------------------- HUD look (HL, cycle 2026-11-14-hud-look)
-# Lunar see-through backgrounds with a per-item Background switch, potion rows with modern icons, Map Info labels in
-# the accent, Lunar Keystrokes caps, and the FPS / CPS / Ping modules. Boxes are found from frame diffs (no bridge
+# See-through black backgrounds (0x6F000000) with a per-item Background switch, potion rows with modern icons, Map Info labels in
+# the accent, the Keystrokes caps, and the FPS / CPS / Ping modules. Boxes are found from frame diffs (no bridge
 # change); every box below is (x0, y0, x1, y1) in screenshot px, both ends inclusive, as diff() reports them.
 
 HL_FILL_ALPHA = 0x6F                       # HudBackground.FILL = 0x6F000000
@@ -3886,7 +3886,7 @@ def hl_bg_checks(name, kind, backdrops, on, off, sf):
 
 def hl_bg(h):
     s = h.s
-    s.begin("HL-bg", "Background On: Lunar 0x6F panel; Off: no fill, content still drawn (per module)")
+    s.begin("HL-bg", "Background On: see-through 0x6F panel; Off: no fill, content still drawn (per module)")
     h.boxes = {}
     for g in h.groups:
         name, _, _, kind = g
@@ -3947,7 +3947,7 @@ def hl_blink_offsets():
 
 def hl_potion(h):
     s = h.s
-    s.begin("HL-potion", "Lunar potion rows: 20 px pitch, white name, gray m:ss, under 10 s blinks")
+    s.begin("HL-potion", "Potion rows: 20 px pitch, white name, gray m:ss, under 10 s blinks")
     g = HL_GROUPS[0]
     h.all_off()
     s.cmd("/effect @p clear")

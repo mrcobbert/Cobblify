@@ -11,8 +11,8 @@ import java.util.regex.Pattern;
  * match, while "BED", "bed!!" and "Bed?" do. Each call has its own sound so the player can tell which
  * call it was.
  *
- * <p>Platform-neutral: the trees decide who counts (typed teammate or party chat during an active Bed
- * Wars game) and play the notes; {@link TeamCallAlerts} debounces and times them.
+ * <p>The caller decides who counts (typed teammate or party chat during an active Bed Wars game) and
+ * plays the notes; {@link TeamCallAlerts} debounces and times them.
  */
 public enum TeamCall {
     /** A rising double pling, three ticks apart: the original Inc Alert sound. */

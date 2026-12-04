@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.entity.EntityLivingBase;
 
 /**
- * Particles (Ornithe build): reads the module and its rows for the spawn-time hooks and feeds
+ * Particles: reads the module and its rows for the spawn-time hooks and feeds
  * {@link ParticleRules}. Reads only; spawns nothing itself.
  */
 public final class ParticleOptions {

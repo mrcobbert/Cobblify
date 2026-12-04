@@ -49,8 +49,8 @@ public class SettingsBindingsTeamUpgradesTest {
     @Test
     public void ornitheListsTeamUpgradesAndItsLayoutRow() {
         SettingsBindings values = new SettingsBindings();
-        assertTrue(SheetSchema.shows(values, "teamUpgrades"));
-        assertTrue(SheetSchema.shows(values, "teamUpgradesLayout"));
+        assertTrue(values.has("teamUpgrades"));
+        assertTrue(values.has("teamUpgradesLayout"));
         assertArrayEquals(new String[]{"Compact", "Full"}, SheetSchema.row("teamUpgradesLayout").options());
     }
 
@@ -92,13 +92,13 @@ public class SettingsBindingsTeamUpgradesTest {
         assertEquals("Team Upgrades", HudModules.title(id));
 
         ClientSettings c = BedwarsQol.config;
-        HudModules.set(c, id, new HudModuleState(12, -7, 4, 1.25f, true));
+        HudModules.set(c, id, new HudModuleState(12, -7, 4, 1.25f, true, true));
         assertEquals(12, c.teamUpgradesHudX);
         assertEquals(-7, c.teamUpgradesHudY);
         assertEquals(4, c.teamUpgradesHudAnchor);
         assertEquals(1.25f, c.teamUpgradesHudScale, 0f);
         assertTrue(c.teamUpgradesEnabled);
-        assertEquals(new HudModuleState(12, -7, 4, 1.25f, true), HudModules.get(c, id));
+        assertEquals(new HudModuleState(12, -7, 4, 1.25f, true, true), HudModules.get(c, id));
         HudModuleState reset = HudModules.defaults(c, id);
         assertEquals(HudPlacement.AUTO, reset.anchor);
         assertTrue(reset.enabled);

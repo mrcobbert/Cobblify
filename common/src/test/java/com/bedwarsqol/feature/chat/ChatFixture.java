@@ -11,9 +11,8 @@ import java.nio.file.Files;
 
 /**
  * The wire fixture the relay Worker ships ({@code server/chat-worker/test/fixtures/frames.json}), shared by the node
- * tests and these Java tests (PLAN 2026-12-01 Amendment 21). Found by walking up from Gradle's working directory:
- * {@code ornithe/} and {@code lunar/} are one level below the repo root ({@code ../server/...}), the Forge build runs
- * in {@code versions/1.8.9-forge/}, two levels below.
+ * tests and these Java tests (PLAN 2026-12-01 Amendment 21). Found by walking up from Gradle's working directory,
+ * {@code ornithe/}, one level below the repo root ({@code ../server/...}).
  */
 public final class ChatFixture {
 

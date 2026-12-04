@@ -22,14 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * bypass pacing but still update send clocks. Party epoch only invalidates party-targeted sends.
  * Off Hypixel nothing is intercepted: typed chat goes straight through vanilla.
  *
- * <p>Ornithe only: party chat is unpaced ({@link OutgoingChatCore#setUnpacedPartyChat}). The INC key
- * goes out on the next flush with no cooldown, and typed lines skip the gap while Hypixel's channel
- * is PARTY. Normal chat and automation keep the pacing.
+ * <p>Party chat is unpaced: the INC key goes out on the next flush with no cooldown, and typed lines
+ * skip the gap while Hypixel's channel is PARTY. Normal chat and automation keep the pacing.
  */
 public final class OutgoingChat {
-
-    /** Forge/Lunar parity; unused here while the core's unpaced party chat is on. */
-    public static final long INC_COOLDOWN_MS = 2000L;
 
     private static final OutgoingChat INSTANCE = new OutgoingChat();
 
@@ -51,7 +47,6 @@ public final class OutgoingChat {
     };
 
     private OutgoingChat() {
-        core.setUnpacedPartyChat(true);
     }
 
     public boolean isPassthrough() {
@@ -83,7 +78,7 @@ public final class OutgoingChat {
     }
 
     public boolean canSubmitInc(long nowMs) {
-        return core.canSubmitInc(nowMs, INC_COOLDOWN_MS);
+        return core.canSubmitInc(nowMs);
     }
 
     // ---- feature submit APIs ------------------------------------------------
@@ -119,7 +114,7 @@ public final class OutgoingChat {
 
     public boolean submitInc(String text) {
         long now = System.currentTimeMillis();
-        if (!core.submitInc(text, liveContext(), now, INC_COOLDOWN_MS)) return false;
+        if (!core.submitInc(text, liveContext(), now)) return false;
         flush(now);
         return true;
     }

@@ -16,7 +16,7 @@ import java.nio.IntBuffer;
  * The sheet's {@link Canvas} on Minecraft's GL: everything is drawn in device pixels (the GUI matrix is undone),
  * every rect edge rounds to a whole pixel from its exact position, rects go out in one batch per run, and the clip
  * is a real stack. Text is Inter from {@link SheetGlyphs}, or with the Font setting Minecraft's own font through the
- * game's {@link FontRenderer} (resource packs included), at whole device pixels per font pixel. Identical in both trees.
+ * game's {@link FontRenderer} (resource packs included), at whole device pixels per font pixel.
  */
 public final class McCanvas implements Canvas {
 

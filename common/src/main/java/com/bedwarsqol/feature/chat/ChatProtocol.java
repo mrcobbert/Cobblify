@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  *   <li>Timestamps are epoch milliseconds.</li>
  * </ul>
  *
- * Gson 2.2.4 API only (the Forge and Lunar builds ship it).
+ * Gson 2.2.4 API only (the version Minecraft 1.8.9 ships).
  */
 public final class ChatProtocol {
 

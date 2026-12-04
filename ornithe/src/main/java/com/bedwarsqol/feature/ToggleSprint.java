@@ -8,7 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 
 /**
- * Toggle Sprint (Ornithe build), run at the end of every client tick: the "Toggle Sprint" key flips
+ * Toggle Sprint, run at the end of every client tick: the "Toggle Sprint" key flips
  * {@link ClientSettings#toggleSprintOn}, and while it is on the sprint key binding is held down, the
  * same state as the player holding it. Vanilla releases every key when a screen opens; this presses
  * it again once the screen closes, and releases it when the toggle goes off.

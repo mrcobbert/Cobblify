@@ -2,19 +2,15 @@ package com.bedwarsqol.gui.sheet;
 
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Everything the settings sheet lists: categories, modules, their rows and the Settings page sections, in the
- * approved prototype's order and copy ({@code CATS} in its {@code app.js}). A tree shows only the modules and rows
- * its {@link SheetValues} has, so Lunar's shorter list comes from the same table. Platform-only modules (Zoom and No
- * Hurt Cam, Ornithe) also need the tree to opt in ({@link SheetValues#hasPlatformOnly}); see {@link #shows}.
+ * approved prototype's order and copy ({@code CATS} in its {@code app.js}). The sheet shows the modules and rows its
+ * {@link SheetValues} has.
  */
 public final class SheetSchema {
 
@@ -187,7 +183,7 @@ public final class SheetSchema {
     /**
      * The module-level form of {@link #background}: a leaf module whose toggle is HUD item {@code hudItem}'s
      * Background, for the items with no on/off of their own to host a sub-row (the scoreboard, tab list and chat;
-     * a module's sub-rows are disabled while its toggle is off). Platform-only like the rows ({@link #platformOnly}).
+     * a module's sub-rows are disabled while its toggle is off).
      */
     private static Module backgroundModule(String id, String name, String hudItem, String desc, String kw) {
         Module m = new Module(id, name, desc, kw);
@@ -205,8 +201,7 @@ public final class SheetSchema {
 
     /**
      * A "Background" toggle row for HUD item {@code hudItem} (a {@code HudModules} id or one of
-     * {@code HudBackground.OVERLAY_IDS}). It is platform-only (see {@link #platformOnly}): Forge's {@code has}
-     * accepts every schema id, so a shared module's Background row would otherwise appear there.
+     * {@code HudBackground.OVERLAY_IDS}).
      */
     private static Row background(String id, String hudItem, String desc) {
         Row r = toggle(id, "Background", desc);
@@ -217,15 +212,6 @@ public final class SheetSchema {
     public static final List<Category> CATS;
     private static final Map<String, Row> ROWS = new LinkedHashMap<String, Row>();
     private static final Map<String, Module> MODULES = new LinkedHashMap<String, Module>();
-    /**
-     * Modules only some platforms have: a tree whose {@link SheetValues#has} accepts every schema id (Forge's does)
-     * still lists these only if it opts in. Zoom, No Hurt Cam, Dynamic FOV, Toggle Sprint, Team Upgrades, the FPS,
-     * CPS and Ping HUD modules, the Fullbright, Item Physics, 1.7 Animations, Particles, Motion Blur and Own
-     * Nametag Visuals modules, Rewind and Cobblify Chat are the Ornithe build's; Lunar has its own.
-     */
-    private static final Set<String> PLATFORM_ONLY = new HashSet<String>(Arrays.asList("zoom", "noHurtCam", "toggleSprint", "dynamicFov",
-            "teamUpgrades", "fps", "cps", "ping", "fullbright", "itemPhysics", "oldAnimations", "particles",
-            "motionBlur", "ownNametag", "rewind", "cobblifyChat"));
 
     static {
         Row sessionKey = dependsOn(new Row("sessionKey", Kind.KEY, "Key", "The key you hold", null),
@@ -337,12 +323,8 @@ public final class SheetSchema {
                 module("chatCopy", "Copy Chat", "Right-click a message to copy it", "clipboard"),
                 module("chatLong", "Longer Messages", "256-character chat on Hypixel", "length limit"),
                 backgroundModule("chatBg", "Chat Background", "chat", "Fill behind chat lines", "transparent opacity box"),
-                // Lunar has no Chat Notifications module, so there Inc, Bed and BG Alert are modules of their own.
-                module("incAlert", "Inc Alert", "Sound when a teammate says inc", "sound incoming"),
-                module("bedAlert", "Bed Alert", "Sound when a teammate says bed", "sound ping"),
-                module("bgAlert", "BG Alert", "Sound when a teammate says bg", "sound ping"),
                 module("incKey", "Send INC Keybind", "Sends /pc INC; bind in Controls", "incoming party"),
-                // Ornithe only: /cp and /cg over Cobblify's own relay, never through Hypixel.
+                // /cp and /cg over Cobblify's own relay, never through Hypixel.
                 module("cobblifyChat", "Cobblify Chat", "Chat with other Cobblify players", "relay cp cg",
                         toggle("chatParty", "Party Chat", "/cp to partymates who use Cobblify", "party cp"),
                         toggle("chatGlobal", "Global Chat", "/cg to every Cobblify player with it on",
@@ -375,12 +357,10 @@ public final class SheetSchema {
                         new Row("rewindMarkerKey", Kind.KEY, "Marker Key", "Mark a moment in the game", "bookmark"),
                         new Row("rewindCleanKey", Kind.KEY, "Clean View Key", "Hide the HUD while watching", null),
                         rewindOpenFolder)));
-        // The Settings page is one headerless section: the HUD sizes, then this menu's size and accent.
+        // The Settings page is one headerless section: the HUD size, then this menu's size, font and accent.
         cats.add(new Category("settings", "Settings", new Module[0], new Section[]{
                 new Section(null,
                         seg("hudSize", "HUD Size", "Size of every HUD module", "scale", "Small", "Medium", "Large"),
-                        seg("sbSize", "Scoreboard Size", "Size of the sidebar scoreboard", "sidebar", "Small", "Medium", "Large"),
-                        seg("tabSize", "Tab List Size", "Size of the player list", "players", "Small", "Medium", "Large"),
                         seg("guiSize", "GUI Size", "Size of this menu", "menu scale", "Small", "Medium", "Large"),
                         seg("font", "Font", "Text in this menu and the HUD", "minecraft typeface text", "Minecraft", "Modern"),
                         color("accent", "Accent", "Colour for on and selected", "colour color theme highlight hex"))}));
@@ -398,28 +378,12 @@ public final class SheetSchema {
         return ROWS.get(id);
     }
 
-    /**
-     * Whether {@code id} is a platform-only module, a row of one, a Background row (see {@link #background}) or a
-     * Background module (see {@link #backgroundModule}).
-     */
-    public static boolean platformOnly(String id) {
-        Row r = ROWS.get(id);
-        if (r != null && r.hudItem != null) return true;
-        Module m = r != null ? r.module : MODULES.get(id);
-        return m != null && (PLATFORM_ONLY.contains(m.id) || m.hudItem != null);
-    }
-
     /** The HUD item Background row or module {@code id} switches, or null if it is neither. */
     public static String hudItem(String id) {
         Row r = ROWS.get(id);
         if (r != null) return r.hudItem;
         Module m = MODULES.get(id);
         return m == null ? null : m.hudItem;
-    }
-
-    /** Whether the sheet lists module or row {@code id} on the platform behind {@code values}. */
-    public static boolean shows(SheetValues values, String id) {
-        return values.has(id) && (!platformOnly(id) || values.hasPlatformOnly(id));
     }
 
     public static Module module(String id) {

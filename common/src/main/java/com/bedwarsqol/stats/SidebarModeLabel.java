@@ -7,8 +7,7 @@ package com.bedwarsqol.stats;
  * not — so dream variants ("Rush Doubles", "Ultimate 4v4v4v4") and formats with no stats block of
  * their own ("4v4", "Castle") stay {@link BedwarsMode#UNKNOWN} and fall back to overall stats.
  *
- * <p>Platform-neutral: both the Forge and Lunar {@code BedwarsModeDetector} copies and
- * {@code LobbyExport} call in here, so the rule exists once.
+ * <p>{@code BedwarsModeDetector} and {@code LobbyExport} both call in here, so the rule exists once.
  */
 public final class SidebarModeLabel {
 

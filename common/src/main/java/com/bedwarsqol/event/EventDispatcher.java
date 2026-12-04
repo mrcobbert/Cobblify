@@ -7,8 +7,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * A minimal synchronous event bus for one event type, for platforms without Forge's. It keeps the
- * Forge semantics the features depend on:
+ * A minimal synchronous event bus for one event type. It keeps the semantics the features depend on:
  * <ul>
  *   <li>listeners run by {@link EventPriority}, highest first, and in registration order within a
  *       priority;</li>

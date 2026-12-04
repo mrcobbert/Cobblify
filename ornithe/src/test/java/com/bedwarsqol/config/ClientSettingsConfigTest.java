@@ -41,10 +41,10 @@ public class ClientSettingsConfigTest {
         assertFalse("the legacy moduleTheme key is gone", out.contains("moduleTheme"));
     }
 
-    // Config from a build that still had the anticheat module + Urchin fusion toggle.
+    // Config from a build that still had the anticheat module, the Urchin fusion toggle or Chat Heads.
     private static final String ANTICHEAT_JSON = "{\"anticheat\":true,\"acAntiKb\":false,"
             + "\"acThroughWall\":true,\"acAutoblock\":false,\"acEating\":true,\"acNoSlow\":false,"
-            + "\"urchinAcFusion\":true,\"guiSize\":1,\"autoGg\":true}";
+            + "\"urchinAcFusion\":true,\"chatPlayerHeads\":true,\"guiSize\":1,\"autoGg\":true}";
 
     // settingsVersion v1: right-anchored HUDs shipped at X = +5 (5 GUI px off the right edge).
 
@@ -104,6 +104,19 @@ public class ClientSettingsConfigTest {
         assertFalse("anticheat key is gone", out.contains("anticheat"));
         assertFalse("per-check keys are gone", out.contains("acAntiKb"));
         assertFalse("fusion key is gone", out.contains("urchinAcFusion"));
+        assertFalse("the removed Chat Heads key is gone", out.contains("chatPlayerHeads"));
+    }
+
+    /** The Players page and its hotkey were removed (0.16.3): a saved hotkey is ignored and drops on save. */
+    @Test
+    public void removedPlayersHotkeyDrops() {
+        ClientSettings old = GSON.fromJson("{\"playersKeyCode\":25,\"settingsKeyCode\":34,\"guiSize\":1}",
+                ClientSettings.class);
+        old.sanitize();
+        assertEquals("unrelated key survives", 34, old.settingsKeyCode);
+        assertEquals("unrelated setting survives", 1, old.guiSize);
+        String out = GSON.toJson(old);
+        assertFalse("the removed Players key is gone", out.contains("playersKeyCode"));
     }
 
     // Backend resolution (backendTarget()): the test classpath carries a canary
@@ -259,7 +272,7 @@ public class ClientSettingsConfigTest {
         assertEquals("an unreadable key code resets to unbound", 0, bad.sessionStatsKeyCode);
     }
 
-    /** Rewind (Ornithe build): a config saved before it loads with Rewind and Record Games on and both keys unbound. */
+    /** Rewind: a config saved before it loads with Rewind and Record Games on and both keys unbound. */
     @Test
     public void rewindDefaultsForAConfigSavedBeforeIt() {
         ClientSettings old = GSON.fromJson("{\"guiSize\":1,\"autoGg\":true,\"sessionStatsKeyCode\":50}", ClientSettings.class);

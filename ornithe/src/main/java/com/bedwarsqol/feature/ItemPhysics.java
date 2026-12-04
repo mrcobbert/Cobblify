@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Item Physics (Ornithe build): the module switch and the world lookups behind
+ * Item Physics: the module switch and the world lookups behind
  * {@link ItemPhysicsRules#surfaceShift}. Render thread only; reads the world, changes nothing in it.
  */
 public final class ItemPhysics {

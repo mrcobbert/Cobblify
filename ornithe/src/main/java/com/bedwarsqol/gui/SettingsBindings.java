@@ -27,11 +27,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The settings sheet's rows on this platform, read from and written to {@link ClientSettings}. Every write saves.
- * The Ornithe tree has every module in {@link SheetSchema} except Lunar's top-level Inc, Bed and BG Alert, and it is
- * the platform that lists the platform-only Zoom, No Hurt Cam, Toggle Sprint, Dynamic FOV, Team Upgrades, FPS, CPS,
- * Ping, Fullbright, Item Physics, 1.7 Animations, Particles, Motion Blur, Rewind, Cobblify Chat and the per-item
- * Background rows, which read and write their HUD item ({@link SheetSchema#hudItem}) through {@link HudModules}.
+ * The settings sheet's rows, read from and written to {@link ClientSettings}. Every write saves. It has every module
+ * and row in {@link SheetSchema}, and the footer's Reset Positions; the per-item Background rows read and write their
+ * HUD item ({@link SheetSchema#hudItem}) through {@link HudModules}.
  */
 final class SettingsBindings implements SheetValues {
 
@@ -105,33 +103,12 @@ final class SettingsBindings implements SheetValues {
     }
 
     /**
-     * Every schema id but Lunar's top-level alerts, and the Scoreboard Size and Tab List Size rows: here the
-     * scoreboard and tab list are HUD items, sized with Edit HUD's corner resize.
+     * Every schema module and row, and the footer's Reset Positions. The scoreboard and tab list are HUD items, sized
+     * with Edit HUD's corner resize, so the Settings page has no size rows for them.
      */
     @Override
     public boolean has(String id) {
-        return !"incAlert".equals(id) && !"bedAlert".equals(id) && !"bgAlert".equals(id)
-                && !"sbSize".equals(id) && !"tabSize".equals(id)
-                && (SheetSchema.module(id) != null || SheetSchema.row(id) != null);
-    }
-
-    @Override
-    public boolean hasPlatformOnly(String id) {
-        return "zoom".equals(id) || "noHurtCam".equals(id) || "toggleSprint".equals(id) || "dynamicFov".equals(id)
-                || "teamUpgrades".equals(id) || "teamUpgradesLayout".equals(id)
-                || "fps".equals(id) || "cps".equals(id) || "ping".equals(id)
-                || "fpsBrackets".equals(id) || "cpsBrackets".equals(id) || "pingBrackets".equals(id)
-                || "fpsLabel".equals(id) || "cpsLabel".equals(id) || "pingLabel".equals(id)
-                || "fullbright".equals(id) || "itemPhysics".equals(id) || "oldAnimations".equals(id) || "particles".equals(id)
-                || "oaBlockHit".equals(id) || "oaItemPosition".equals(id) || "oaSmoothSneak".equals(id)
-                || "oaHearts".equals(id) || "oaRedArmor".equals(id)
-                || "ptAlwaysCrit".equals(id) || "ptHideOwnPotion".equals(id) || "ptHideBlockBreak".equals(id)
-                || "ptMultiplier".equals(id)
-                || "motionBlur".equals(id) || "mbStrength".equals(id) || "ownNametag".equals(id)
-                || "rewind".equals(id) || "rewindRecord".equals(id) || "rewindMarkerKey".equals(id)
-                || "rewindCleanKey".equals(id) || "rewindOpenFolder".equals(id)
-                || "cobblifyChat".equals(id) || "chatParty".equals(id) || "chatGlobal".equals(id)
-                || SheetSchema.hudItem(id) != null || SheetLayout.RESET_POSITIONS_ID.equals(id);
+        return SheetSchema.module(id) != null || SheetSchema.row(id) != null || SheetLayout.RESET_POSITIONS_ID.equals(id);
     }
 
     @Override

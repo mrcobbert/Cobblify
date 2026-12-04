@@ -22,7 +22,7 @@ import net.minecraft.world.WorldSettings;
  * on every tick, also during a catch-up, so straight play and a seek reach the same step distance; a new world
  * (S01/S07) and a fresh connection start it again, like the new player entity live.
  *
- * <p>Ornithe only. Client thread; does nothing when no recording plays and never sends.
+ * <p>Client thread; does nothing when no recording plays and never sends.
  */
 public final class StepSoundPart implements PlaybackPart {
 

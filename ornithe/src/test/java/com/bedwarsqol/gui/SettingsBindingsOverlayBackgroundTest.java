@@ -55,7 +55,7 @@ public class SettingsBindingsOverlayBackgroundTest {
     public void onByDefaultAlsoForAConfigSavedBeforeTheSetting() {
         SettingsBindings values = new SettingsBindings();
         for (String[] s : SWITCHES) {
-            assertTrue(s[0], SheetSchema.shows(values, s[0]));
+            assertTrue(s[0], values.has(s[0]));
             assertTrue(s[0], values.on(s[0]));
             assertTrue(s[1], HudModules.get(BedwarsQol.config, s[1]).background);
         }

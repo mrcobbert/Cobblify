@@ -87,7 +87,7 @@ public class ChatSpliceTest {
 
     /**
      * A name that already starts its own leaf is spliced in front of that leaf whole — the component
-     * is never rebuilt, because Lunar's copy-on-add path can lose styling while converting one.
+     * is never rebuilt, because a chat that copies lines on add can lose styling while converting one.
      */
     @Test
     public void keepsTheLeafIntactWhenTheNameAlreadyStartsIt() {
@@ -151,7 +151,7 @@ public class ChatSpliceTest {
     /**
      * The real placement contract: the bracket goes ahead of the rank the name wears, so the line reads
      * {@code "[1.25] [MVP+] Notch"} rather than {@code "[MVP+] [1.25] Notch"}. The already-separated
-     * name component must survive untouched — Lunar's copy-on-add path loses styling on replacements.
+     * name component must survive untouched — a chat that copies lines on add loses styling on replacements.
      */
     @Test
     public void splicesAheadOfTheRankTheNameWears() {

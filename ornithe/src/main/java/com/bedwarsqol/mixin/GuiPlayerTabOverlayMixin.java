@@ -41,7 +41,7 @@ import java.util.Map;
 /**
  * Keeps Minecraft's default tab player list, but adds client tweaks on top of it:
  *   - The tab list item: the whole vanilla list drawn at the item's box (moved and scaled; vanilla's top
- *     centre until moved), with the Background look (Lunar's fills, or none).
+ *     centre until moved), with the Background look (see-through black fills, or none).
  *   - Hide Header/Footer: suppresses the server-sent text above/below the list.
  *   - BedWars stats overlay, drawn inline on the vanilla list.
  *

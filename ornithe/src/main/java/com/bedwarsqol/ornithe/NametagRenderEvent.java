@@ -3,8 +3,7 @@ package com.bedwarsqol.ornithe;
 import net.minecraft.entity.EntityLivingBase;
 
 /**
- * Posted after a living entity's name tag pass, whether or not vanilla drew a name (Forge's
- * {@code RenderLivingEvent.Specials.Post}).
+ * Posted after a living entity's name tag pass, whether or not vanilla drew a name.
  */
 public final class NametagRenderEvent {
 

@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Client commands: a chat submit naming one of Cobblify's commands runs it locally and never reaches
- * the server. Same position as Forge's {@code ClientCommandHandler} call: after the line is added
- * to the sent-message history, before {@code EntityPlayerSP.sendChatMessage}.
+ * the server. It runs after the line is added to the sent-message history, before
+ * {@code EntityPlayerSP.sendChatMessage}.
  */
 @Mixin(GuiScreen.class)
 public abstract class GuiScreenCommandMixin {

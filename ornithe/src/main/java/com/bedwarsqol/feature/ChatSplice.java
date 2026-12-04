@@ -18,8 +18,7 @@ import java.util.List;
  * <p><b>Why it is its own class.</b> A {@code /party list} roster line carries several named players
  * and needs one holder in front of each, so placement is driven per-name rather than per-line.
  * Splitting it out also keeps the pure name-location rules ({@link #locateName}, {@link #rankStart},
- * {@link #blankBrackets}) unit-testable without Minecraft, and {@link ChatNameTags} differs between
- * the Forge and Lunar trees while this does not.
+ * {@link #blankBrackets}) unit-testable without Minecraft.
  */
 public final class ChatSplice {
 
@@ -75,7 +74,7 @@ public final class ChatSplice {
     private static void insertSplitting(List<IChatComponent> sibs, int i, ChatComponentText leaf, int k,
                                         ChatComponentText holder) {
         // The common Hypixel shape gives the sender its own styled leaf. Keep that exact object so
-        // Lunar's copy-on-add path cannot lose styling while converting a replacement component.
+        // a chat that copies lines on add cannot lose styling while converting a replacement component.
         if (k == 0) {
             sibs.add(i, holder);
             return;

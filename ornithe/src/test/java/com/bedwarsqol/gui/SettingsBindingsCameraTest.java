@@ -18,7 +18,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The Ornithe sheet lists Zoom and No Hurt Cam (Forge and Lunar do not; see SheetPlatformOnlyTest), backed by
+ * The sheet lists Zoom and No Hurt Cam (see SheetModulesTest), backed by
  * {@link ClientSettings}: Zoom on and No Hurt Cam off by default, also for a config saved before they existed.
  */
 public class SettingsBindingsCameraTest {
@@ -43,13 +43,10 @@ public class SettingsBindingsCameraTest {
     }
 
     @Test
-    public void ornitheListsZoomAndNoHurtCam() {
+    public void theSheetListsZoomAndNoHurtCam() {
         SettingsBindings values = new SettingsBindings();
-        assertTrue(SheetSchema.shows(values, "zoom"));
-        assertTrue(SheetSchema.shows(values, "noHurtCam"));
-        // opting in does not reach other modules or rows
-        assertFalse(values.hasPlatformOnly("noEsc"));
-        assertFalse(values.hasPlatformOnly("incAlert"));
+        assertTrue(values.has("zoom"));
+        assertTrue(values.has("noHurtCam"));
     }
 
     @Test
@@ -90,7 +87,7 @@ public class SettingsBindingsCameraTest {
     @Test
     public void dynamicFovIsListedOnByDefaultAndWritesTheSetting() {
         SettingsBindings values = new SettingsBindings();
-        assertTrue(SheetSchema.shows(values, "dynamicFov"));
+        assertTrue(values.has("dynamicFov"));
         assertTrue(new ClientSettings().dynamicFov);
         assertTrue(new Gson().fromJson("{\"suppressEscMenu\":true}", ClientSettings.class).dynamicFov);
         assertTrue(values.on("dynamicFov"));
@@ -102,7 +99,7 @@ public class SettingsBindingsCameraTest {
     @Test
     public void ownNametagIsListedOnByDefaultAndWritesTheSetting() {
         SettingsBindings values = new SettingsBindings();
-        assertTrue(SheetSchema.shows(values, "ownNametag"));
+        assertTrue(values.has("ownNametag"));
         assertTrue(new ClientSettings().ownNametag);
         assertTrue(new Gson().fromJson("{\"suppressEscMenu\":true}", ClientSettings.class).ownNametag);
         assertTrue(values.on("ownNametag"));

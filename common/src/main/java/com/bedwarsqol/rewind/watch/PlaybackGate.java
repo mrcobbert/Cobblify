@@ -11,10 +11,9 @@ import java.util.Set;
 /**
  * Rewind's isolation gate (PLAN section 5): while a recording plays, Cobblify's own features must not react.
  *
- * <p><b>Muted (layer 3).</b> Every Ornithe {@code ModEvents} post goes through one helper that skips posting while
+ * <p><b>Muted (layer 3).</b> Every {@code ModEvents} post goes through one helper that skips posting while
  * {@link #muted()}, every direct mixin hook into a feature returns early, and R1's recorder ignores everything. The
- * gate lives at the Ornithe posting sites, not in the shared {@code EventDispatcher}, so Lunar and Forge never see
- * it (nothing there enters it).
+ * gate lives at the posting sites, not in {@code EventDispatcher}, so the dispatcher stays a plain bus.
  *
  * <p><b>One lifetime rule for work that crosses a thread (layer 4).</b> The epoch grows by one at every entry and
  * every exit. Feature work that leaves the thread it started on carries a {@link Ticket} taken <i>where the work is
