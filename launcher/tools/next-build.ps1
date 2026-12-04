@@ -122,10 +122,12 @@ Check 'built'
 Step 'staging'
 $stage = Join-Path $launcher "src-tauri\target\next\$version"
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-[void](New-Item -ItemType Directory -Path (Join-Path $stage 'resources'))
+[void](New-Item -ItemType Directory -Path $stage)
 Copy-Item -LiteralPath $builtExe -Destination (Join-Path $stage $exeName)
-foreach ($pair in $pairs) { Copy-Item -LiteralPath (Join-Path $Vendor (Field $manifest $pair[0])) -Destination (Join-Path $stage 'resources') }
-Copy-Item -LiteralPath $vm -Destination (Join-Path $stage 'resources\manifest.json')
+# The release workflow's own writer stages the jar and writes the manifest the launcher reads
+# (exactly ornithe_jar, ornithe_sha256, mod_version), whatever extra keys the vendor manifest has.
+& node (Join-Path $launcher 'tools\stage-update-resources.mjs') (Join-Path $stage 'resources') (Join-Path $Vendor (Field $manifest 'ornithe_jar')) $modVersion
+if ($LASTEXITCODE -ne 0) { Die 'staging the resources failed' }
 Check 'staged'
 
 # 4. Verify what will be handed over.
@@ -147,7 +149,12 @@ function Verify-Build([string]$dir) {
   }
   Check 'no update host in the exe'
   $res = Join-Path $dir 'resources'
-  if ((Sha (Join-Path $res 'manifest.json')) -ne (Sha $vm)) { Die "${dir}: resources\manifest.json differs from the vendor manifest" }
+  $staged = Get-Content -LiteralPath (Join-Path $res 'manifest.json') -Raw | ConvertFrom-Json
+  $keys = (@($staged.PSObject.Properties.Name) | Sort-Object) -join ','
+  if ($keys -ne 'mod_version,ornithe_jar,ornithe_sha256') { Die "${dir}: resources\manifest.json keys are '$keys', not exactly mod_version, ornithe_jar, ornithe_sha256" }
+  foreach ($k in 'mod_version', 'ornithe_jar', 'ornithe_sha256') {
+    if ((Field $staged $k) -ne (Field $manifest $k)) { Die "${dir}: resources\manifest.json $k differs from the vendor manifest" }
+  }
   $jars = @(Get-ChildItem -LiteralPath $res -File -Filter '*.jar')
   if ($jars.Count -ne 1) { Die "${dir}: resources holds $($jars.Count) jar(s), expected exactly 1" }
   foreach ($pair in $pairs) {
