@@ -576,6 +576,56 @@ pub(crate) mod tests {
         }
     }
 
+    /// Not a unit test: launcher/tools/test-injection.sh runs it with `--ignored --exact`
+    /// to put the real reader on the resources directory the shell injection wrote, so a
+    /// bundle the packaging accepts but the launcher refuses cannot pass that script.
+    ///
+    /// `COBBLIFY_VERIFY_RESOURCES_DIR` names the directory. `COBBLIFY_VERIFY_EXPECT` is `ok`
+    /// (the default: `verify` and the jar's own check both succeed, and the version and jar
+    /// name match `COBBLIFY_VERIFY_VERSION` / `COBBLIFY_VERIFY_JAR` when set) or `refused`
+    /// (`verify` fails, with `COBBLIFY_VERIFY_ERROR` in the message when set).
+    #[test]
+    #[ignore = "run by launcher/tools/test-injection.sh with COBBLIFY_VERIFY_RESOURCES_DIR set"]
+    fn verifies_the_directory_named_by_env() {
+        let dir = std::env::var_os("COBBLIFY_VERIFY_RESOURCES_DIR")
+            .expect("COBBLIFY_VERIFY_RESOURCES_DIR must name the injected resources directory");
+        let dir = Path::new(&dir);
+        let want = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
+        match want("COBBLIFY_VERIFY_EXPECT").as_deref().unwrap_or("ok") {
+            "ok" => {
+                let res = verify(dir)
+                    .unwrap_or_else(|e| panic!("the reader refused {}: {e}", dir.display()));
+                let jar = res
+                    .ornithe
+                    .unwrap_or_else(|e| panic!("the reader refused the injected jar: {e}"));
+                if let Some(v) = want("COBBLIFY_VERIFY_VERSION") {
+                    assert_eq!(res.manifest.mod_version, v);
+                }
+                if let Some(name) = want("COBBLIFY_VERIFY_JAR") {
+                    assert_eq!(jar.name, name);
+                }
+                assert_eq!(jar.src, dir.join(&jar.name));
+                println!(
+                    "verified {} at {} (mod_version {})",
+                    jar.name,
+                    dir.display(),
+                    res.manifest.mod_version
+                );
+            }
+            "refused" => {
+                let err = match verify(dir) {
+                    Ok(res) => panic!("the reader ACCEPTED {}: {res:?}", dir.display()),
+                    Err(e) => e,
+                };
+                if let Some(needle) = want("COBBLIFY_VERIFY_ERROR") {
+                    assert!(err.contains(&needle), "expected {needle:?} in: {err}");
+                }
+                println!("refused {}: {err}", dir.display());
+            }
+            other => panic!("COBBLIFY_VERIFY_EXPECT must be ok or refused, not {other:?}"),
+        }
+    }
+
     /// The whole point of the split: the error a friend actually reaches on a partial
     /// download carries no internal detail in a release build.
     #[test]

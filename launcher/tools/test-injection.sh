@@ -7,9 +7,11 @@
 # Ornithe jar it creates in a temp directory. No token, no Gradle build, nothing
 # written outside $tmpd.
 #
-# It needs one real artifact: a built, blank Cobblify Launcher.app, because the
-# expected-layout list and the Rust-side resource lookup are only meaningful
-# against a real bundle. Build it with:
+# Sections 0 and 0b need no launcher build: 0b runs the launcher's own resource
+# reader (resources::verify, via cargo test) on a hand-made bundle it injects.
+# The rest needs one real artifact: a built, blank Cobblify Launcher.app, because
+# the expected-layout list, signing and the archive are only meaningful against a
+# real bundle. Build it with:
 #   cd launcher && npm run tauri build -- --bundles app
 #
 # Usage: launcher/tools/test-injection.sh
@@ -71,13 +73,56 @@ case "$COBBLIFY_APP_RESOURCES" in
   *) fail "the injection writes $COBBLIFY_APP_RESOURCES, not Contents/Resources/resources" ;;
 esac
 
+# The fixture every later section injects. It must be release-shaped
+# (<prefix>-<major>.<minor>.<patch>.jar): section 0b proves the launcher reads it.
+version="9.9.9"
+ornithe_jar="$tmpd/Cobblify-1.8.9-ornithe-$version.jar"
+printf 'fake ornithe jar, not a real build\n' > "$ornithe_jar"
+
+# Section 0b needs no launcher build either: resources::verify reads only the
+# resources directory, so a hand-made .app tree is enough to run it.
+echo "== 0b. the launcher's own resource reader accepts what the injection wrote =="
+# The reader is resources::verify itself, run through an #[ignore]d test in
+# resources.rs that verifies the directory named by COBBLIFY_VERIFY_RESOURCES_DIR.
+# The shell checks above and below cannot stand in for it: they accept names the
+# reader refuses.
+reader_test="resources::tests::verifies_the_directory_named_by_env"
+run_reader() { # <what> <resources dir> [VAR=value...]
+  local what=$1 dir=$2 log="$tmpd/reader.log"; shift 2
+  if ! env COBBLIFY_VERIFY_RESOURCES_DIR="$dir" "$@" \
+      cargo test --locked --manifest-path "$repo_root/launcher/src-tauri/Cargo.toml" \
+      "$reader_test" -- --ignored --exact --nocapture > "$log" 2>&1; then
+    tail -n 30 "$log" >&2
+    fail "$what"
+  fi
+  # --exact with a stale name runs nothing and still exits 0.
+  grep -q '^test result: ok\. 1 passed' "$log" \
+    || { tail -n 30 "$log" >&2; fail "$what - $reader_test did not run exactly once"; }
+  ok "$what ($(grep -E '^(verified|refused) ' "$log" | head -n 1))"
+}
+
+reader_app="$tmpd/reader/$COBBLIFY_APP_NAME"
+mkdir -p "$reader_app/$COBBLIFY_APP_RESOURCES"
+cobblify_inject_app "$reader_app" "$ornithe_jar" "$version"
+run_reader "resources::verify accepts the injected bundle" \
+  "$reader_app/$COBBLIFY_APP_RESOURCES" COBBLIFY_VERIFY_EXPECT=ok \
+  COBBLIFY_VERIFY_VERSION="$version" COBBLIFY_VERIFY_JAR="$(basename "$ornithe_jar")"
+
+# Control: a name the shell injection accepts but the reader refuses must fail
+# the reader, or passing it above proves nothing.
+mkdir "$tmpd/badname"
+bad_jar="$tmpd/badname/Cobblify-1.8.9-ornithe-9.9.9-test.jar"
+printf 'fake ornithe jar, not a real build\n' > "$bad_jar"
+bad_app="$tmpd/reader-bad/$COBBLIFY_APP_NAME"
+mkdir -p "$bad_app/$COBBLIFY_APP_RESOURCES"
+cobblify_inject_app "$bad_app" "$bad_jar" "9.9.9-test"
+run_reader "control: resources::verify refuses a jar not named <prefix>-<major>.<minor>.<patch>.jar" \
+  "$bad_app/$COBBLIFY_APP_RESOURCES" COBBLIFY_VERIFY_EXPECT=refused \
+  COBBLIFY_VERIFY_ERROR="<prefix>-<major>.<minor>.<patch>.jar"
+
 app_src="$repo_root/$COBBLIFY_APP_BUILD_DIR/$COBBLIFY_APP_NAME"
 [ -d "$app_src" ] || die "no launcher build at $app_src
 Build it first: cd \"$repo_root/launcher\" && npm run tauri build -- --bundles app"
-
-version="9.9.9-test"
-ornithe_jar="$tmpd/Cobblify-1.8.9-ornithe-$version.jar"
-printf 'fake ornithe jar, not a real build\n' > "$ornithe_jar"
 
 echo "== 1. the build output is blank =="
 cobblify_assert_blank_app "$app_src"
