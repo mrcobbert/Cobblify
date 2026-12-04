@@ -12,16 +12,14 @@ import { CONNECTION_COPY } from "./connection-view.js";
  * One client (acceptance A7): Cobblify runs in Prism only. Every home, setup, settings and error state the window
  * can reach is built from the models and drawn by the real home component; none of them offers a client chooser
  * (no Choose Your Setup, no client menu, no Add) or names any client but Prism. A status carrying a target of
- * another kind (the backend may still report one) changes nothing.
+ * another kind (the backend sends none) changes nothing.
  *
  * "Names no other client" is checked by shape, not by spelling other clients' names here (this file would then
  * carry them itself): every capitalised word the window can draw is one of UI_WORDS, the only "<name> Launcher" or
- * "<name> Client" is Prism's, and the mod loader's word never reaches the copy. The repository's word check (the
- * phase's grep over launcher/src, then A2) covers the names themselves, in the release notes too.
+ * "<name> Client" is Prism's. The repository's word check (A2) covers the names themselves, in the release notes
+ * too.
  */
 
-/** The mod loader's name, which is also the backend's wire kind for Prism: never copy the player reads. */
-const LOADER_WORD = /forge/i;
 const CHOOSER_WORDS = /choose|client|\badd\b/i;
 /** Every capitalised word any reachable state draws (text, aria-label, title). A new one fails here on purpose. */
 const UI_WORDS = new Set([
@@ -37,7 +35,7 @@ function onlyPrismNamed(text, label) {
   for (const [, name] of text.matchAll(/\b(\w+) (?:Launcher|Client)\b/g)) assert.equal(name, "Prism", label);
 }
 
-const prism = (o = {}) => ({ kind: "forge", state: "absent", message: "", installed: true, set_up: false, ...o });
+const prism = (o = {}) => ({ kind: "prism", state: "absent", message: "", installed: true, set_up: false, ...o });
 /** A target of a kind the window does not know: whatever it says, the window ignores it. */
 const other = (o = {}) => ({ kind: "other", state: "ready", message: "", installed: true, set_up: true, ...o });
 const ready = prism({ state: "ready", set_up: true, message: "Prism 1.8.9" });
@@ -58,10 +56,10 @@ const STATUSES = {
 
 const LAUNCHES = [
   {},
-  { kind: "forge", phase: "loading", busy: true },
-  ...["forge_fired", "forge_downloading", "forge_attached", "forge_discovered", "forge_mixing", "forge_settled"].map((stage) => ({ kind: "forge", phase: "loading", stage })),
-  { kind: "forge", phase: "loading", stage: "forge_fired", waiting: true },
-  { kind: "forge", phase: "done", stage: "forge_settled", active: true, inGame: true },
+  { kind: "prism", phase: "loading", busy: true },
+  ...["prism_fired", "prism_downloading", "prism_attached", "prism_discovered", "prism_mixing", "prism_settled"].map((stage) => ({ kind: "prism", phase: "loading", stage })),
+  { kind: "prism", phase: "loading", stage: "prism_fired", waiting: true },
+  { kind: "prism", phase: "done", stage: "prism_settled", active: true, inGame: true },
   { outcome: "not_started" },
   { outcome: "not_loaded" },
   { prefError: "The previous launch may still be starting - try again in a moment." },
@@ -79,7 +77,7 @@ const UPDATES = [
   { state: "error" },
 ];
 
-const snap = (check, o = {}) => ({ gen: 1, kind: "forge", check, phase: "running", ...o });
+const snap = (check, o = {}) => ({ gen: 1, kind: "prism", check, phase: "running", ...o });
 const SETUPS = [
   ...[0, 1, 2, 3, 4, 5].map((c) => snap(c)),
   snap(3, { label: "making_instance" }),
@@ -126,7 +124,6 @@ test("no home or settings model offers a client chooser or names another client"
     assert.deepEqual(Object.keys(sheet).sort(), ["autoUpdate", "dev", "locked", "overlay", "prism", "reason", "version"], label);
     for (const m of [home, sheet]) {
       const json = JSON.stringify(m);
-      assert.doesNotMatch(json, LOADER_WORD, label);
       assert.doesNotMatch(json, CHOOSER_WORDS, label);
       onlyPrismNamed(json, label);
       for (const w of capitalised(json)) assert.ok(UI_WORDS.has(w), `${label}: "${w}"`);
@@ -135,7 +132,7 @@ test("no home or settings model offers a client chooser or names another client"
 });
 
 test("a target of any other kind changes nothing: the window follows Prism alone", () => {
-  const strip = (status) => ({ ...status, targets: status.targets.filter((t) => t.kind === "forge") });
+  const strip = (status) => ({ ...status, targets: status.targets.filter((t) => t.kind === "prism") });
   for (const name of ["readyBesideOther", "otherReadyPrismNot", "otherBlockedPrismReady"]) {
     const status = STATUSES[name];
     for (const launch of LAUNCHES) {
@@ -160,17 +157,14 @@ test("the connection screens' copy names only Prism", () => {
     "Minecraft", "Prism", "Quit", "Ready", "Returning", "Running", "Session",
   ]);
   for (const text of copy) {
-    assert.doesNotMatch(text, LOADER_WORD, text);
     for (const w of capitalised(text)) assert.ok(words.has(w), `${text}: "${w}"`);
   }
 });
 
-test("What's New and the release history never name the mod loader", () => {
+test("What's New and the release history name no launcher or client but Prism", () => {
   const notes = JSON.parse(readFileSync(new URL("./release-notes.json", import.meta.url), "utf8"));
   for (const n of notes) {
     const text = n.sections.flatMap(([h, items]) => [h, ...items]).join("\n");
-    // Lower-case "forge" is Bed Wars' resource generator ("over your forge"); the mod loader is always capitalised.
-    assert.doesNotMatch(text, /Forge/, n.version);
     onlyPrismNamed(text, n.version);
   }
 });
@@ -221,7 +215,6 @@ test("every reachable state draws no chooser and no other client, with Settings 
     }
     assert.ok(app.querySelector("#sheet").classList.contains("open"), `${label}: Settings stays open`);
     const text = drawn();
-    assert.doesNotMatch(text, LOADER_WORD, label);
     assert.doesNotMatch(text, /Choose|Add\b/, label);
     onlyPrismNamed(text, label);
     for (const w of capitalised(text)) assert.ok(UI_WORDS.has(w), `${label}: "${w}" is not a word this window draws`);

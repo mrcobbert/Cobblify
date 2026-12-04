@@ -6,19 +6,19 @@ import { ISSUE } from "./setup-view.js";
 const tgt = (kind, state, message, extra = {}) =>
   Object.assign({ kind, state, message, installed: true, set_up: state === "ready" }, extra);
 
-const FORGE_READY = tgt("forge", "ready", "Prism 1.8.9");
-const FORGE_ERROR = tgt("forge", "error", "Setup failed.", {
+const PRISM_READY = tgt("prism", "ready", "Prism 1.8.9");
+const PRISM_ERROR = tgt("prism", "error", "Setup failed.", {
   issue: ISSUE.SETUP_ERROR,
   detail: "Cannot create mods: permission denied.",
 });
 // Not set up: Prism is offered as is (Cobblify makes its own instance).
-const FORGE_SETUP = tgt("forge", "absent", "Set up Prism.");
+const PRISM_SETUP = tgt("prism", "absent", "Set up Prism.");
 // Set up before with other pins: the visible new setup.
-const FORGE_NEW_SETUP = tgt("forge", "absent", "Prism needs a new setup.", {
+const PRISM_NEW_SETUP = tgt("prism", "absent", "Prism needs a new setup.", {
   issue: ISSUE.PRISM_NEW_SETUP,
   set_up: true,
 });
-const FORGE_NO_PRISM = tgt("forge", "absent", "Prism Launcher is not installed.", {
+const PRISM_MISSING = tgt("prism", "absent", "Prism Launcher is not installed.", {
   issue: ISSUE.MISSING_LAUNCHER,
   installed: false,
 });
@@ -28,32 +28,32 @@ export const PREVIEW_STATUS = {
     state: "blocked",
     message: "Setup needed.",
     mod_version: "0.9.0",
-    targets: [FORGE_SETUP],
+    targets: [PRISM_SETUP],
   },
   prismNoInstances: {
     state: "blocked",
     message: "Install Prism Launcher to set up Prism.",
     mod_version: "0.9.0",
-    targets: [FORGE_NO_PRISM],
+    targets: [PRISM_MISSING],
   },
   prismNewSetup: {
     state: "blocked",
     message: "Prism needs a new setup.",
     mod_version: "0.9.0",
-    targets: [FORGE_NEW_SETUP],
+    targets: [PRISM_NEW_SETUP],
   },
-  forgeReady: {
+  prismReady: {
     state: "ready",
     message:
       "Cobblify v0.9.0 ready for Prism 1.8.9 - Right Shift for settings in game",
     mod_version: "0.9.0",
-    targets: [FORGE_READY],
+    targets: [PRISM_READY],
   },
-  forgeError: {
+  prismError: {
     state: "error",
     message: "Setup failed.",
     mod_version: "0.9.0",
-    targets: [FORGE_ERROR],
+    targets: [PRISM_ERROR],
   },
   bundleError: {
     state: "error",
@@ -67,8 +67,8 @@ export const PREVIEW_SETUP_KEYS = [
   "prismSetup",
   "prismNoInstances",
   "prismNewSetup",
-  "forgeReady",
-  "forgeError",
+  "prismReady",
+  "prismError",
   "bundleError",
 ];
 
@@ -76,14 +76,13 @@ export const PREVIEW_SETUP_LABELS = {
   prismSetup: "Set up Prism",
   prismNoInstances: "No Prism",
   prismNewSetup: "Prism new setup",
-  forgeReady: "Prism ready",
-  forgeError: "Prism error",
+  prismReady: "Prism ready",
+  prismError: "Prism error",
   bundleError: "Bundle error",
 };
 
 export const PREVIEW_STATUS_ALIASES = {
-  ready: "forgeReady",
-  forge: "prismSetup",
+  ready: "prismReady",
   error: "bundleError",
   prismIncompatible: "prismNewSetup",
 };
@@ -91,12 +90,12 @@ export const PREVIEW_STATUS_ALIASES = {
 /** A key it doesn't know (an older preview link) opens the ready Prism home. */
 export function resolvePreviewStatus(key) {
   const canonical = PREVIEW_STATUS_ALIASES[key] ?? key;
-  return PREVIEW_STATUS[canonical] ?? PREVIEW_STATUS.forgeReady;
+  return PREVIEW_STATUS[canonical] ?? PREVIEW_STATUS.prismReady;
 }
 
 const TOP_LEVEL_STATES = new Set(["ready", "blocked", "error"]);
 const TOP_LEVEL_KEYS = new Set(["state", "message", "mod_version", "targets", "rev"]);
-const TARGET_KINDS = new Set(["forge"]);
+const TARGET_KINDS = new Set(["prism"]);
 const TARGET_STATES = new Set(["ready", "blocked", "absent", "error"]);
 /** `TargetStatus`'s serialized fields; `issue` and `detail` are omitted when empty. */
 const TARGET_KEYS = new Set(["kind", "state", "issue", "message", "detail", "installed", "set_up"]);

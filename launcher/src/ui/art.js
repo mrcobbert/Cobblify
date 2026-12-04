@@ -64,8 +64,7 @@ export const ART = {
   gear: ["..##..##..", "..######..", "##########", "####..####", ".##....##.", ".##....##.", "####..####", "##########", "..######..", "..##..##.."],
 };
 
-/** The client Cobblify runs in, by UI id. The backend calls Prism's target "forge". */
+/** The client Cobblify runs in, by UI id; the backend's kind for it is the same, "prism". */
 export const CL = {
-  prism: { name: "Prism Launcher", short: "Prism", kind: "forge", art: ART.prism },
+  prism: { name: "Prism Launcher", short: "Prism", kind: "prism", art: ART.prism },
 };
-export const uiId = (kind) => (kind === "forge" ? "prism" : kind);

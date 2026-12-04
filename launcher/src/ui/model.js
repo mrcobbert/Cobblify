@@ -9,10 +9,10 @@
  * - Home: Launch, the launch phases and outcomes.
  */
 import { targetOf } from "../setup-view.js";
-import { CL, uiId } from "./art.js";
+import { CL } from "./art.js";
 
 /** Backend progress stages (progress.rs) -> the prototype's launch phases, in order. */
-const STAGE_INDEX = { forge_fired: 0, forge_attached: 1, forge_discovered: 2, forge_mixing: 3, forge_settled: 4 };
+const STAGE_INDEX = { prism_fired: 0, prism_attached: 1, prism_discovered: 2, prism_mixing: 3, prism_settled: 4 };
 const PHASE_PCT = [10, 35, 60, 85];
 
 /** The six setup checks, read out to screen readers. */
@@ -31,7 +31,7 @@ const LONG = { making_instance: "Making a 1.8.9 instance", java: "Downloading Ja
  * error, and Cobblify waits as long as Prism runs.
  */
 export function launchHero(stage, waiting = false) {
-  if (stage === "forge_downloading") return { kind: "prog", label: "Downloading Minecraft", pct: 22 };
+  if (stage === "prism_downloading") return { kind: "prog", label: "Downloading Minecraft", pct: 22 };
   const i = Math.min(3, STAGE_INDEX[stage] ?? 0);
   if (waiting && i === 0) return { kind: "prog", label: `Waiting for ${CL.prism.short}`, pct: PHASE_PCT[0] };
   const labels = ["Opening Prism", "Starting Minecraft", "Loading mods", "Adding Cobblify"];
@@ -127,7 +127,7 @@ function setupView(snap, stuckAt) {
   const stuck = stuckAt != null && stuckAt === check;
   if (snap.stop === "signin") {
     return {
-      hero: { kind: "slim", label: `Sign in to ${name}`, pct: setupPct(check), open: { label: "Open", id: uiId(snap.kind) } },
+      hero: { kind: "slim", label: `Sign in to ${name}`, pct: setupPct(check), open: { label: "Open", id: snap.kind } },
       island: { built },
       said: "Sign in to Prism. Prism has no Microsoft account on this computer yet.",
     };

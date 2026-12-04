@@ -19,7 +19,7 @@ try {
    let reads=0;
    window.__islandTargets=[];window.__hiddenFixture=scenario.startsWith('hidden');
    if(window.__hiddenFixture)Object.defineProperty(document,'hidden',{configurable:true,get:()=>window.__hiddenFixture});
-   const ready={state:'ready',message:'',mod_version:'0.18.1',rev:1,targets:[{kind:'forge',state:'ready',message:'Prism 1.8.9',installed:true,set_up:true}]};
+   const ready={state:'ready',message:'',mod_version:'0.18.1',rev:1,targets:[{kind:'prism',state:'ready',message:'Prism 1.8.9',installed:true,set_up:true}]};
    const prefs={autoUpdateEnabled:false,autoUpdatePrompted:true,updateChannel:'dev',health:'valid'},current={state:'current',currentVersion:'0.18.1',critical:false};
    window.__TAURI__={core:{invoke:async command=>{
     if(command==='status'||command==='refresh_setup'){if(scenario==='error-then-ready' && reads++===0)throw new Error('fixture detection failure');await new Promise(r=>setTimeout(r,50));return ready;}

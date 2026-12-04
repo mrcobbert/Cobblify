@@ -1,7 +1,7 @@
 //! Stepped launch progress read from the game's log (Fabric's `latest.log` in the Ornithe
 //! instance), and the launch's verdict when Cobblify does not load. The stages are cosmetic
 //! and fail-soft: every advance is tied to a real milestone line, and the IO layer (in
-//! `main.rs` / `launch_watch.rs`) swallows any error into the "fired" baseline rather than
+//! `main.rs` / `launch_watch.rs`) swallows any error into the `prism_fired` baseline rather than
 //! surfacing it. This module holds the pure, unit-tested core: line parsing, and the verdict
 //! over one poll's facts with the clock passed in.
 
@@ -116,20 +116,20 @@ fn stage(stage: &'static str, percent: u8) -> Progress {
 }
 
 /// A Cobblify-made Prism instance's first launch: Prism is downloading Minecraft and the
-/// loader (the phase after "fired", until the game's log appears).
-pub fn progress_forge_downloading() -> Progress {
-    stage("forge_downloading", 22)
+/// loader (the phase after `prism_fired`, until the game's log appears).
+pub fn progress_prism_downloading() -> Progress {
+    stage("prism_downloading", 22)
 }
 
 /// Map a milestone (plus whether the log has gone quiet after Cobblify's ready line) to the
 /// bar state. `settled` is only ever true once that line is in.
-pub fn progress_for_forge(milestone: Milestone, settled: bool) -> Progress {
+pub fn progress_for_prism(milestone: Milestone, settled: bool) -> Progress {
     match milestone {
-        Milestone::Fired => stage("forge_fired", 10),
-        Milestone::Attached => stage("forge_attached", 35),
-        Milestone::Discovered => stage("forge_discovered", 60),
-        Milestone::Mixing if settled => stage("forge_settled", 100),
-        Milestone::Mixing => stage("forge_mixing", 85),
+        Milestone::Fired => stage("prism_fired", 10),
+        Milestone::Attached => stage("prism_attached", 35),
+        Milestone::Discovered => stage("prism_discovered", 60),
+        Milestone::Mixing if settled => stage("prism_settled", 100),
+        Milestone::Mixing => stage("prism_mixing", 85),
     }
 }
 
@@ -281,13 +281,13 @@ mod tests {
         assert_eq!(milestone_from_fabric_log(listed), Milestone::Discovered);
         assert_eq!(milestone_from_fabric_log(FABRIC_RUN), Milestone::Mixing);
         assert_eq!(milestone_from_fabric_log("[x] [main/INFO]: Loading 0 mods:\n"), Milestone::Fired);
-        // FML's lines mean nothing on the Ornithe path.
+        // Another loader's start line means nothing: only Fabric's own lines count.
         assert_eq!(
-            milestone_from_fabric_log("Forge Mod Loader version 11.15.1.2318 for Minecraft 1.8.9 loading\n"),
+            milestone_from_fabric_log("[12:00:00] [main/INFO]: Loading Minecraft 1.8.9 with Example Loader 1.0\n"),
             Milestone::Fired
         );
         assert!(fabric_lists_cobblify(FABRIC_RUN) == Some(true));
-        assert_eq!(progress_for_forge(Milestone::Mixing, true).stage, "forge_settled");
+        assert_eq!(progress_for_prism(Milestone::Mixing, true).stage, "prism_settled");
     }
 
     // ── the launch verdict ─────────────────────────────────────────────────────
@@ -302,7 +302,7 @@ mod tests {
         t0() + Duration::from_secs(secs)
     }
 
-    fn forge<'a>(text: Option<&'a str>, modified: SystemTime, jvm: GameJvm) -> Facts<'a> {
+    fn poll<'a>(text: Option<&'a str>, modified: SystemTime, jvm: GameJvm) -> Facts<'a> {
         Facts {
             log: text.map(|text| LoaderLog { text, modified }),
             jvm,
@@ -323,16 +323,16 @@ mod tests {
         // A list still being written (no line after it yet) is not decided.
         let cut = &without[..without.find("[12:00:02]").unwrap()];
         assert_eq!(fabric_lists_cobblify(cut), None);
-        assert_eq!(w.observe(&forge(Some(cut), at(40), alive(10)), at(40)), None);
+        assert_eq!(w.observe(&poll(Some(cut), at(40), alive(10)), at(40)), None);
         assert_eq!(fabric_lists_cobblify(&without), Some(false));
-        assert_eq!(w.observe(&forge(Some(&without), at(41), alive(10)), at(41)), Some(Outcome::NotLoaded));
-        let mut loaded = forge(Some(&without), at(41), alive(10));
+        assert_eq!(w.observe(&poll(Some(&without), at(41), alive(10)), at(41)), Some(Outcome::NotLoaded));
+        let mut loaded = poll(Some(&without), at(41), alive(10));
         loaded.loaded = true;
         assert_eq!(w.observe(&loaded, at(42)), Some(Outcome::NotLoaded));
 
         // Listed: no verdict from the list; Cobblify's lobby.json decides.
         let mut ok = LoadWatch::default();
-        assert_eq!(ok.observe(&forge(Some(FABRIC_RUN), at(40), alive(10)), at(100)), None);
+        assert_eq!(ok.observe(&poll(Some(FABRIC_RUN), at(40), alive(10)), at(100)), None);
     }
 
     /// (f) runs from the log's LAST change: a log still being written holds it off.
@@ -340,9 +340,9 @@ mod tests {
     fn the_ceiling_restarts_while_the_log_changes() {
         let log = "[12:00:00] [main/INFO]: Loading Minecraft 1.8.9 with Fabric Loader 0.20.1\n";
         let mut w = LoadWatch::default();
-        assert_eq!(w.observe(&forge(Some(log), at(100), alive(0)), at(200)), None);
-        assert_eq!(w.observe(&forge(Some(log), at(200), alive(0)), at(319)), None);
-        assert_eq!(w.observe(&forge(Some(log), at(200), alive(0)), at(320)), Some(Outcome::NotLoaded));
+        assert_eq!(w.observe(&poll(Some(log), at(100), alive(0)), at(200)), None);
+        assert_eq!(w.observe(&poll(Some(log), at(200), alive(0)), at(319)), None);
+        assert_eq!(w.observe(&poll(Some(log), at(200), alive(0)), at(320)), Some(Outcome::NotLoaded));
     }
 
     // ── the verdict's timers on the Prism path (Fabric's log) ───────────────────
@@ -355,12 +355,12 @@ mod tests {
     #[test]
     fn a_fresh_lobby_json_from_the_prism_game_is_loaded_and_latches() {
         let mut w = LoadWatch::default();
-        let mut facts = forge(Some(FABRIC_RUN), at(5), alive(0));
+        let mut facts = poll(Some(FABRIC_RUN), at(5), alive(0));
         facts.loaded = true;
         assert_eq!(w.observe(&facts, at(5)), None);
         assert!(w.decided());
         // Nothing later can turn a loaded launch into "didn't load": not an exit, not silence.
-        let later = forge(Some("x"), at(5), GameJvm::Exited);
+        let later = poll(Some("x"), at(5), GameJvm::Exited);
         assert_eq!(w.observe(&later, at(1000)), None);
     }
 
@@ -370,10 +370,10 @@ mod tests {
     fn a_live_prism_game_with_no_loader_log_did_not_load() {
         let mut w = LoadWatch::default();
         // Before the JVM exists (a first launch downloading) nothing runs.
-        assert_eq!(w.observe(&forge(None, at(0), GameJvm::NotSeen), at(500)), None);
-        assert_eq!(w.observe(&forge(None, at(0), alive(500)), at(619)), None);
+        assert_eq!(w.observe(&poll(None, at(0), GameJvm::NotSeen), at(500)), None);
+        assert_eq!(w.observe(&poll(None, at(0), alive(500)), at(619)), None);
         assert_eq!(
-            w.observe(&forge(None, at(0), alive(500)), at(620)),
+            w.observe(&poll(None, at(0), alive(500)), at(620)),
             Some(Outcome::NotLoaded)
         );
     }
@@ -383,9 +383,9 @@ mod tests {
     fn a_prism_game_that_dies_before_loading_did_not_load() {
         let mut w = LoadWatch::default();
         let log = "[12:00:00] [main/INFO]: Loading Minecraft 1.8.9 with Fabric Loader 0.20.1\n";
-        assert_eq!(w.observe(&forge(Some(log), at(2), GameJvm::Exited), at(3)), Some(Outcome::NotLoaded));
+        assert_eq!(w.observe(&poll(Some(log), at(2), GameJvm::Exited), at(3)), Some(Outcome::NotLoaded));
         let mut no_log = LoadWatch::default();
-        assert_eq!(no_log.observe(&forge(None, at(0), GameJvm::Exited), at(3)), Some(Outcome::NotLoaded));
+        assert_eq!(no_log.observe(&poll(None, at(0), GameJvm::Exited), at(3)), Some(Outcome::NotLoaded));
     }
 
     /// (f): Cobblify's ready line but no lobby.json - a mod that starts and never ticks.
@@ -393,10 +393,10 @@ mod tests {
     #[test]
     fn a_ready_line_without_a_tick_hits_the_ceiling() {
         let mut w = LoadWatch::default();
-        assert_eq!(w.observe(&forge(Some(FABRIC_MIXED), at(15), alive(0)), at(16)), None);
-        assert_eq!(w.observe(&forge(Some(FABRIC_MIXED), at(15), alive(0)), at(134)), None);
+        assert_eq!(w.observe(&poll(Some(FABRIC_MIXED), at(15), alive(0)), at(16)), None);
+        assert_eq!(w.observe(&poll(Some(FABRIC_MIXED), at(15), alive(0)), at(134)), None);
         assert_eq!(
-            w.observe(&forge(Some(FABRIC_MIXED), at(15), alive(0)), at(135)),
+            w.observe(&poll(Some(FABRIC_MIXED), at(15), alive(0)), at(135)),
             Some(Outcome::NotLoaded)
         );
     }
@@ -424,28 +424,28 @@ mod tests {
 
     #[test]
     fn the_prism_bar_is_stepped_and_settles_only_once_cobblify_is_ready() {
-        assert_eq!(progress_for_forge(Milestone::Fired, false).percent, 10);
-        assert_eq!(progress_for_forge(Milestone::Attached, false).percent, 35);
-        assert_eq!(progress_for_forge(Milestone::Discovered, false).percent, 60);
-        assert_eq!(progress_for_forge(Milestone::Mixing, false).percent, 85);
-        assert_eq!(progress_for_forge(Milestone::Mixing, false).stage, "forge_mixing");
+        assert_eq!(progress_for_prism(Milestone::Fired, false).percent, 10);
+        assert_eq!(progress_for_prism(Milestone::Attached, false).percent, 35);
+        assert_eq!(progress_for_prism(Milestone::Discovered, false).percent, 60);
+        assert_eq!(progress_for_prism(Milestone::Mixing, false).percent, 85);
+        assert_eq!(progress_for_prism(Milestone::Mixing, false).stage, "prism_mixing");
         // settled=true only reaches 100 once Cobblify's ready line is in.
-        assert_eq!(progress_for_forge(Milestone::Mixing, true).percent, 100);
-        assert_eq!(progress_for_forge(Milestone::Mixing, true).stage, "forge_settled");
+        assert_eq!(progress_for_prism(Milestone::Mixing, true).percent, 100);
+        assert_eq!(progress_for_prism(Milestone::Mixing, true).stage, "prism_settled");
         // settled has no effect on earlier stages.
-        assert_eq!(progress_for_forge(Milestone::Discovered, true).percent, 60);
+        assert_eq!(progress_for_prism(Milestone::Discovered, true).percent, 60);
     }
 
     #[test]
     fn outcomes_serialize_as_snake_case_and_are_absent_on_plain_progress() {
         assert_eq!(serde_json::to_value(Outcome::NotLoaded).unwrap(), "not_loaded");
         assert_eq!(serde_json::to_value(Outcome::NotStarted).unwrap(), "not_started");
-        let plain = serde_json::to_value(progress_for_forge(Milestone::Fired, false)).unwrap();
+        let plain = serde_json::to_value(progress_for_prism(Milestone::Fired, false)).unwrap();
         assert!(plain.get("outcome").is_none());
-        let mut ended = progress_for_forge(Milestone::Mixing, false);
+        let mut ended = progress_for_prism(Milestone::Mixing, false);
         ended.outcome = Some(Outcome::NotLoaded);
         assert_eq!(serde_json::to_value(ended).unwrap()["outcome"], "not_loaded");
-        let dl = progress_forge_downloading();
-        assert_eq!((dl.stage, dl.percent), ("forge_downloading", 22));
+        let dl = progress_prism_downloading();
+        assert_eq!((dl.stage, dl.percent), ("prism_downloading", 22));
     }
 }

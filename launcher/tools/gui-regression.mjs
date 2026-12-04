@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE
   ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const base = process.argv[2] || "http://127.0.0.1:1440/";
-const url = (font) => `${base.replace(/\/$/, "")}/?state=forgeReady&update=currentDev&font=${font}`;
+const url = (font) => `${base.replace(/\/$/, "")}/?state=prismReady&update=currentDev&font=${font}`;
 const browser = await chromium.launch({
   headless: true,
   ...(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {}),
@@ -114,7 +114,7 @@ try {
   // is pending. The ordinary browser fixture saves immediately and misses it.
   await saving.addInitScript(() => {
     const prefs = { autoUpdateEnabled: true, autoUpdatePrompted: true, updateChannel: "stable", health: "valid" };
-    const ready = { state: "ready", message: "", mod_version: "0.18.1", rev: 1, targets: [{ kind: "forge", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }] };
+    const ready = { state: "ready", message: "", mod_version: "0.18.1", rev: 1, targets: [{ kind: "prism", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }] };
     window.__TAURI__ = {
       core: { invoke: async (command, args) => {
         if (command === "set_update_channel") {

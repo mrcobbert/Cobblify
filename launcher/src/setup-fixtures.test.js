@@ -25,7 +25,7 @@ test("preview aliases resolve to backend-shaped fixtures", () => {
 });
 
 test("the shape check refuses a field the backend never sends", () => {
-  const ready = PREVIEW_STATUS.forgeReady;
+  const ready = PREVIEW_STATUS.prismReady;
   for (const extra of [{ candidates: [] }, { action: "none" }, { has_setup_folder: false }, { instances: [] }]) {
     const target = { ...ready.targets[0], ...extra };
     assert.throws(() => assertBackendShapedStatus({ ...ready, targets: [target] }), /never sends/);
@@ -33,16 +33,14 @@ test("the shape check refuses a field the backend never sends", () => {
   assert.throws(() => assertBackendShapedStatus({ ...ready, extra: 1 }), /never sends/);
   assert.throws(() => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], kind: "other" }] }), /kind/);
   assert.throws(
-    () => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], issue: "missing_bundled_forge_jar" }] }),
+    () => assertBackendShapedStatus({ ...ready, targets: [{ ...ready.targets[0], issue: "missing_bundled_jar" }] }),
     /issue/,
   );
 });
 
 test("preview fixtures never reference removed launcher paths", () => {
   const blob = JSON.stringify(PREVIEW_STATUS);
-  assert.doesNotMatch(blob, /CurseForge/i);
   assert.doesNotMatch(blob, /Chosen folder/i);
-  assert.doesNotMatch(blob, /curseforge/i);
   assert.doesNotMatch(blob, /\/Users\//);
   assert.doesNotMatch(blob, /"path"/);
   assert.doesNotMatch(blob, /"compat"/);
@@ -57,24 +55,20 @@ test("every preview-bar setup key has a human label", () => {
 });
 
 test("prism setup ships no instance pick: Cobblify makes its own instance", () => {
-  const setup = PREVIEW_STATUS.prismSetup.targets.find((t) => t.kind === "forge");
+  const setup = PREVIEW_STATUS.prismSetup.targets.find((t) => t.kind === "prism");
   assert.equal("issue" in setup, false);
   assert.equal(setup.installed, true);
   assert.equal(setup.set_up, false);
 });
 
 test("prism missing vs needing a new setup use distinct issue codes", () => {
-  const missing = PREVIEW_STATUS.prismNoInstances.targets.find((t) => t.kind === "forge");
-  const renew = PREVIEW_STATUS.prismNewSetup.targets.find((t) => t.kind === "forge");
+  const missing = PREVIEW_STATUS.prismNoInstances.targets.find((t) => t.kind === "prism");
+  const renew = PREVIEW_STATUS.prismNewSetup.targets.find((t) => t.kind === "prism");
   assert.equal(missing.issue, ISSUE.MISSING_LAUNCHER);
   assert.equal(renew.issue, ISSUE.PRISM_NEW_SETUP);
   assert.equal(renew.set_up, true);
   assert.equal(renew.message, "Prism needs a new setup.");
   assert.equal(missing.installed, false);
-});
-
-test("no fixture speaks of Forge any more", () => {
-  assert.doesNotMatch(JSON.stringify(PREVIEW_STATUS), /Forge/);
 });
 
 test("aggregated fixtures match backend aggregation semantics", () => {
@@ -89,8 +83,8 @@ test("aggregated fixtures match backend aggregation semantics", () => {
 
 test("every preview status is Prism's alone, and an unknown key opens the ready Prism home", () => {
   for (const key of PREVIEW_SETUP_KEYS) {
-    for (const t of PREVIEW_STATUS[key].targets) assert.equal(t.kind, "forge", key);
+    for (const t of PREVIEW_STATUS[key].targets) assert.equal(t.kind, "prism", key);
   }
-  assert.equal(resolvePreviewStatus("noSuchState"), PREVIEW_STATUS.forgeReady);
-  assert.equal(resolvePreviewStatus(null), PREVIEW_STATUS.forgeReady);
+  assert.equal(resolvePreviewStatus("noSuchState"), PREVIEW_STATUS.prismReady);
+  assert.equal(resolvePreviewStatus(null), PREVIEW_STATUS.prismReady);
 });

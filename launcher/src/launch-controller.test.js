@@ -18,7 +18,7 @@ const baseHandlers = {
     useExternalOverlay: true,
     health: "valid",
   }),
-  [CMD.launchProgress]: () => ({ stage: "forge_fired" }),
+  [CMD.launchProgress]: () => ({ stage: "prism_fired" }),
   [CMD.lobbyState]: () => ({ kind: "unavailable" }),
 };
 
@@ -56,7 +56,7 @@ test("indeterminate disables launch and keeps try-again guidance", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
     [CMD.setUseExternalOverlay]: () => ({ status: "indeterminate" }),
-    [CMD.launchForge]: () => {
+    [CMD.launchPrism]: () => {
       launches += 1;
       return { status: "rejected", code: "busy" };
     },
@@ -67,7 +67,7 @@ test("indeterminate disables launch and keeps try-again guidance", async () => {
   const st = ctrl.getState();
   assert.equal(st.prefUncertain, true);
   assert.match(st.prefError, /Try again/i);
-  await ctrl.launch("forge", { onLaunchReply: () => assert.fail("no launch while uncertain"), onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply: () => assert.fail("no launch while uncertain"), onProgressStart() {} });
   assert.equal(launches, 0);
 });
 
@@ -113,7 +113,7 @@ test("stale async preference refresh is discarded", async () => {
 test("preexisting_game invokes hook without active outcome", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "preexisting_game",
       preferences: { useExternalOverlay: true, health: "valid" },
     }),
@@ -121,7 +121,7 @@ test("preexisting_game invokes hook without active outcome", async () => {
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   let seen = null;
-  await ctrl.launch("forge", {
+  await ctrl.launch("prism", {
     onLaunchReply: (reply) => {
       seen = reply;
     },
@@ -134,7 +134,7 @@ test("preexisting_game invokes hook without active outcome", async () => {
 test("launched records generation and active outcome", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "launched",
       generation: 7,
       outcome: { useExternalOverlay: true, action: "game_launch_requested" },
@@ -143,7 +143,7 @@ test("launched records generation and active outcome", async () => {
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   let progressStarts = 0;
-  await ctrl.launch("forge", {
+  await ctrl.launch("prism", {
     onLaunchReply: () => {},
     onProgressStart: () => {
       progressStarts += 1;
@@ -167,7 +167,7 @@ test("launch blocked while preference invalid", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", {
+  await ctrl.launch("prism", {
     onLaunchReply: () => assert.fail("should not launch"),
     onProgressStart: () => {},
   });
@@ -187,7 +187,7 @@ test("launch blocked while preference save is pending", async () => {
   await ctrl.refreshPreferences();
   const save = ctrl.setOverlay(false);
   assert.equal(ctrl.getState().prefSaving, true);
-  await ctrl.launch("forge", {
+  await ctrl.launch("prism", {
     onLaunchReply: () => assert.fail("launch must not start during save"),
     onProgressStart: () => {},
   });
@@ -202,7 +202,7 @@ test("active session blocks second launch invoke", async () => {
   let launchCalls = 0;
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => {
+    [CMD.launchPrism]: () => {
       launchCalls += 1;
       return {
         status: "launched",
@@ -213,11 +213,11 @@ test("active session blocks second launch invoke", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply: () => {}, onProgressStart: () => {} });
+  await ctrl.launch("prism", { onLaunchReply: () => {}, onProgressStart: () => {} });
   assert.equal(launchCalls, 1);
   const st = ctrl.getState();
   assert.equal(st.activeOutcome?.action, "game_launch_requested");
-  await ctrl.launch("forge", { onLaunchReply: () => assert.fail("second launch"), onProgressStart: () => {} });
+  await ctrl.launch("prism", { onLaunchReply: () => assert.fail("second launch"), onProgressStart: () => {} });
   assert.equal(launchCalls, 1);
 });
 
@@ -228,7 +228,7 @@ test("an in-flight launch is in the loading phase, owned by its kind", async () 
       useExternalOverlay: true,
       health: "valid",
     }),
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "launched",
       generation: 3,
       outcome: { useExternalOverlay: true, action: "game_launch_requested" },
@@ -236,10 +236,10 @@ test("an in-flight launch is in the loading phase, owned by its kind", async () 
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply: () => {}, onProgressStart: () => {} });
+  await ctrl.launch("prism", { onLaunchReply: () => {}, onProgressStart: () => {} });
   const st = ctrl.getState();
   assert.equal(st.launchPhase, "loading");
-  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchKind, "prism");
 });
 
 test("the manual shell copy avoids Hypixel before live", () => {
@@ -261,30 +261,30 @@ test("a launch owns the session from the click to the reset", async () => {
   let release;
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => new Promise((resolve) => (release = () => resolve(launchedReply(4)))),
+    [CMD.launchPrism]: () => new Promise((resolve) => (release = () => resolve(launchedReply(4)))),
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   assert.equal(ctrl.getState().launchKind, null);
 
   // From the click, before the backend has even answered.
-  const pending = ctrl.launch("forge", noHooks);
+  const pending = ctrl.launch("prism", noHooks);
   let st = ctrl.getState();
-  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchKind, "prism");
   assert.equal(st.launchPhase, "loading");
   assert.equal(st.launchBusy, true);
 
   release();
   await pending;
   st = ctrl.getState();
-  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchKind, "prism");
   assert.equal(st.launchPhase, "loading");
   assert.equal(st.launchBusy, false);
 
   // Settled in game: still the launch's, no longer loading.
   ctrl.settleLaunchPhase();
   st = ctrl.getState();
-  assert.equal(st.launchKind, "forge");
+  assert.equal(st.launchKind, "prism");
   assert.equal(st.launchPhase, "done");
 
   // The session ends: idle, launchable again.
@@ -303,23 +303,23 @@ test("a launch that never dispatches gives the row back at once", async () => {
     preexisting_game: { status: "preexisting_game" },
   };
   for (const [name, reply] of Object.entries(replies)) {
-    const invoke = fakeInvoke({ ...baseHandlers, [CMD.launchForge]: () => reply });
+    const invoke = fakeInvoke({ ...baseHandlers, [CMD.launchPrism]: () => reply });
     const ctrl = createLaunchController(invoke);
     await ctrl.refreshPreferences();
-    await ctrl.launch("forge", noHooks);
+    await ctrl.launch("prism", noHooks);
     assert.equal(ctrl.getState().launchKind, null, name);
     assert.equal(ctrl.getState().launchPhase, "idle", name);
   }
   // A thrown invoke is the same story.
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => {
+    [CMD.launchPrism]: () => {
       throw new Error("ipc down");
     },
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", noHooks);
+  await ctrl.launch("prism", noHooks);
   assert.equal(ctrl.getState().launchKind, null);
   assert.equal(ctrl.getState().launchPhase, "idle");
 });
@@ -327,7 +327,7 @@ test("a launch that never dispatches gives the row back at once", async () => {
 test("settleLaunchPhase reaches done for a direct launch", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "launched",
       generation: 9,
       outcome: {
@@ -338,7 +338,7 @@ test("settleLaunchPhase reaches done for a direct launch", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchPhase, "loading");
   ctrl.settleLaunchPhase();
   assert.equal(ctrl.getState().launchPhase, "done");
@@ -347,11 +347,11 @@ test("settleLaunchPhase reaches done for a direct launch", async () => {
 test("busy launch rejection returns typed reply without active outcome", async () => {
   const invoke = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => ({ status: "rejected", code: "busy", message: "busy" }),
+    [CMD.launchPrism]: () => ({ status: "rejected", code: "busy", message: "busy" }),
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", {
+  await ctrl.launch("prism", {
     onLaunchReply: () => {},
     onProgressStart: () => {},
   });
@@ -368,12 +368,12 @@ test("save completion survives rejected launch attempt", async () => {
       new Promise((resolve) => {
         resolveSave = () => resolve({ status: "saved", useExternalOverlay: false });
       }),
-    [CMD.launchForge]: () => ({ status: "rejected", code: "busy", message: "busy" }),
+    [CMD.launchPrism]: () => ({ status: "rejected", code: "busy", message: "busy" }),
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
   const save = ctrl.setOverlay(false);
-  await ctrl.launch("forge", {
+  await ctrl.launch("prism", {
     onLaunchReply: () => {},
     onProgressStart: () => {},
   });
@@ -452,7 +452,7 @@ test("saves are rejected at the controller during launch and active session", as
       saves += 1;
       return { status: "saved", useExternalOverlay: false };
     },
-    [CMD.launchForge]: () =>
+    [CMD.launchPrism]: () =>
       new Promise((resolve) => {
         resolveLaunch = () =>
           resolve({
@@ -467,7 +467,7 @@ test("saves are rejected at the controller during launch and active session", as
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  const launching = ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  const launching = ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   // Mid-launch: a programmatic/stale change event mutates nothing.
   await ctrl.setOverlay(false);
   assert.equal(saves, 0);
@@ -482,7 +482,7 @@ test("saves are rejected at the controller during launch and active session", as
 test("launch_cooldown surfaces the backend message on the rejection surface", async () => {
   const withMessage = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "rejected",
       code: "launch_cooldown",
       message: "The previous launch may still be starting - try again in 24s.",
@@ -490,7 +490,7 @@ test("launch_cooldown surfaces the backend message on the rejection surface", as
   });
   const ctrl = createLaunchController(withMessage);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.activeOutcome, null);
   assert.equal(st.launchPhase, "idle");
@@ -500,11 +500,11 @@ test("launch_cooldown surfaces the backend message on the rejection surface", as
 test("a message-less launch_cooldown falls back to honest copy, not the raw code", async () => {
   const bare = fakeInvoke({
     ...baseHandlers,
-    [CMD.launchForge]: () => ({ status: "rejected", code: "launch_cooldown" }),
+    [CMD.launchPrism]: () => ({ status: "rejected", code: "launch_cooldown" }),
   });
   const ctrl = createLaunchController(bare);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   const { prefError } = ctrl.getState();
   assert.equal(
     prefError,
@@ -516,7 +516,7 @@ test("a message-less launch_cooldown falls back to honest copy, not the raw code
 test("stale_preference resynchronizes the overlay choice", async () => {
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "rejected",
       code: "stale_preference",
       preferences: { useExternalOverlay: false, health: "valid" },
@@ -524,7 +524,7 @@ test("stale_preference resynchronizes the overlay choice", async () => {
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.confirmedOverlay, false);
 });
@@ -532,7 +532,7 @@ test("stale_preference resynchronizes the overlay choice", async () => {
 test("invalidateSession orphans stale callbacks and reset restores idle home", async () => {
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "launched",
       generation: 5,
       outcome: {
@@ -543,7 +543,7 @@ test("invalidateSession orphans stale callbacks and reset restores idle home", a
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchGen, 5);
   ctrl.invalidateSession();
   const st = ctrl.getState();
@@ -563,7 +563,7 @@ test("a stale lobby poll callback after invalidateSession is dropped", async () 
   let resolvePoll;
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "launched",
       generation: 6,
       outcome: {
@@ -578,7 +578,7 @@ test("a stale lobby poll callback after invalidateSession is dropped", async () 
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   ctrl.bumpPollGen();
   let delivered = 0;
   const pending = ctrl.pollLobbyOnce({
@@ -597,7 +597,7 @@ test("a second launch after reset uses the fresh backend generation", async () =
   let generation = 5;
   const invoke = fakeInvoke({
     ...twoKeyHandlers,
-    [CMD.launchForge]: () => ({
+    [CMD.launchPrism]: () => ({
       status: "launched",
       generation,
       outcome: {
@@ -608,12 +608,12 @@ test("a second launch after reset uses the fresh backend generation", async () =
   });
   const ctrl = createLaunchController(invoke);
   await ctrl.refreshPreferences();
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   assert.equal(ctrl.getState().launchGen, 5);
   ctrl.invalidateSession();
   ctrl.resetLaunchSession({ useExternalOverlay: true, health: "valid" });
   generation = 6;
-  await ctrl.launch("forge", { onLaunchReply() {}, onProgressStart() {} });
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
   const st = ctrl.getState();
   assert.equal(st.launchGen, 6, "fresh generation adopted end to end");
   assert.equal(st.activeOutcome?.action, "game_launch_requested");

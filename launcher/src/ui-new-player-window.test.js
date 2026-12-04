@@ -10,10 +10,10 @@ import { bootWindow } from "./test-support/window-harness.js";
  * order.
  */
 
-const forge = (o) => ({ kind: "forge", state: "absent", issue: "missing_launcher", message: "", installed: false, set_up: false, ...o });
-const NOTHING = { state: "blocked", message: "", mod_version: "0.17.0", targets: [forge()] };
-const PRISM_INSTALLED = { ...NOTHING, targets: [forge({ issue: undefined, message: "Set up Prism.", installed: true })] };
-const PRISM_SET_UP = { state: "ready", message: "", mod_version: "0.17.0", targets: [forge({ state: "ready", issue: undefined, installed: true, set_up: true })] };
+const prismTarget = (o) => ({ kind: "prism", state: "absent", issue: "missing_launcher", message: "", installed: false, set_up: false, ...o });
+const NOTHING = { state: "blocked", message: "", mod_version: "0.17.0", targets: [prismTarget()] };
+const PRISM_INSTALLED = { ...NOTHING, targets: [prismTarget({ issue: undefined, message: "Set up Prism.", installed: true })] };
+const PRISM_SET_UP = { state: "ready", message: "", mod_version: "0.17.0", targets: [prismTarget({ state: "ready", issue: undefined, installed: true, set_up: true })] };
 
 let status = NOTHING;
 let gen = 0;
@@ -41,7 +41,7 @@ const hero = () => $("#main .heros .hero");
 const under = () => $("#main .heros .under");
 const said = () => $("#main .sr")?.textContent ?? "";
 const callsOf = (cmd) => calls.filter((c) => c.command === cmd);
-const progress = (s) => emit("setup://progress", { gen, kind: "forge", ...s });
+const progress = (s) => emit("setup://progress", { gen, kind: "prism", ...s });
 
 await waitFor(() => hero()?.dataset.act === "setup-prism", { label: "Set up Prism" });
 
@@ -66,21 +66,21 @@ test("the new-player theme: Pale Blue and the Minecraft font", () => {
 test("Set up Prism without Prism opens its download page and waits: Install Prism + Download", async () => {
   hero().click();
   await waitFor(() => callsOf("get_launcher").length === 1, { label: "Prism's download page" });
-  assert.deepEqual(callsOf("get_launcher")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("get_launcher")[0].args, { kind: "prism" });
   await waitFor(() => under()?.classList.contains("wait"), { label: "the install row" });
   assert.equal(hero().dataset.act, "setup-prism", "the same key stays");
   assert.equal(under().querySelector(".t").textContent, "Install Prism");
   assert.equal(said(), "Waiting for Prism Launcher to be installed. Setup starts by itself once it is.");
   under().querySelector('[data-act="download"]').click();
   await waitFor(() => callsOf("get_launcher").length === 2, { label: "the page again" });
-  assert.deepEqual(callsOf("get_launcher")[1].args, { kind: "forge" });
+  assert.deepEqual(callsOf("get_launcher")[1].args, { kind: "prism" });
   assert.equal(callsOf("begin_setup").length, 0);
 });
 
 test("once Prism is installed its setup starts by itself, and the column leaves the middle", async () => {
   status = PRISM_INSTALLED;
   await waitFor(() => callsOf("begin_setup").length === 1, { label: "setup to start", timeout: 4000 });
-  assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "prism" });
   await waitFor(() => $("#main .hero.slim") != null, { label: "the slim bar" });
   assert.equal($(".body.home.solo"), null);
   assert.equal($("#main .hero.slim").getAttribute("aria-label"), "Setting up Prism");
@@ -107,7 +107,7 @@ test("the sign-in stop: Sign in to Prism + Open at 33%; Open opens Prism", async
   assert.ok(!open.classList.contains("acc"), "a grey key");
   open.click();
   await waitFor(() => callsOf("open_launcher").length === 1, { label: "Prism opened" });
-  assert.deepEqual(callsOf("open_launcher")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("open_launcher")[0].args, { kind: "prism" });
 });
 
 test("settings' Prism row is locked during setup", async () => {
@@ -146,11 +146,11 @@ test("a failure: Try again resumes the setup at the check it failed at", async (
   assert.equal(under(), null);
   hero().click();
   await waitFor(() => callsOf("resume_setup").length === 1, { label: "the resume" });
-  assert.deepEqual(callsOf("resume_setup")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("resume_setup")[0].args, { kind: "prism" });
   await waitFor(() => $("#main .hero.slim")?.dataset.pct === "83", { label: "the resumed check" });
   assert.equal(said(), "Adding Cobblify to the instance.");
   // an event of the failed run arriving late changes nothing
-  emit("setup://progress", { gen: gen - 1, kind: "forge", check: 5, phase: "failed", failedAt: 6 });
+  emit("setup://progress", { gen: gen - 1, kind: "prism", check: 5, phase: "failed", failedAt: 6 });
   await tick(20);
   assert.ok($("#main .hero.slim"));
 });

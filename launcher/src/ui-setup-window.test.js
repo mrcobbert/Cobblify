@@ -10,11 +10,11 @@ import { bootWindow } from "./test-support/window-harness.js";
  * Prism that needs a new setup offers Set up on home. One boot per file; the tests run in order.
  */
 
-const forge = (o) => ({ kind: "forge", state: "absent", message: "Set up Prism.", installed: true, set_up: false, ...o });
+const prismTarget = (o) => ({ kind: "prism", state: "absent", message: "Set up Prism.", installed: true, set_up: false, ...o });
 const PREFS = { useExternalOverlay: true, health: "valid" };
-const NOT_SET_UP = { state: "blocked", message: "", mod_version: "0.17.0", targets: [forge()] };
-const READY = { state: "ready", message: "", mod_version: "0.17.0", targets: [forge({ state: "ready", message: "Prism 1.8.9", set_up: true })] };
-const NEW_SETUP = { state: "blocked", message: "", mod_version: "0.17.0", targets: [forge({ issue: "prism_new_setup", message: "Prism needs a new setup.", set_up: true })] };
+const NOT_SET_UP = { state: "blocked", message: "", mod_version: "0.17.0", targets: [prismTarget()] };
+const READY = { state: "ready", message: "", mod_version: "0.17.0", targets: [prismTarget({ state: "ready", message: "Prism 1.8.9", set_up: true })] };
+const NEW_SETUP = { state: "blocked", message: "", mod_version: "0.17.0", targets: [prismTarget({ issue: "prism_new_setup", message: "Prism needs a new setup.", set_up: true })] };
 
 let status = NOT_SET_UP;
 let gen = 0;
@@ -42,7 +42,7 @@ const hero = () => $("#main .heros .hero");
 const under = () => $("#main .heros .under");
 const said = () => $("#main .sr")?.textContent ?? "";
 const callsOf = (cmd) => calls.filter((c) => c.command === cmd);
-const progress = (s) => emit("setup://progress", { gen, kind: "forge", ...s });
+const progress = (s) => emit("setup://progress", { gen, kind: "prism", ...s });
 const openSheet = async () => {
   $('[data-act="settings"]').click();
   await waitFor(() => sheet.classList.contains("open"), { label: "the sheet" });
@@ -58,7 +58,7 @@ test("Settings' Set up runs Prism's setup with no instance pick; the sheet close
   assert.equal(row.textContent.trim(), "Set up");
   row.click();
   await waitFor(() => callsOf("begin_setup").length === 1, { label: "Prism's setup" });
-  assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "prism" });
   assert.equal(callsOf("get_launcher").length, 0, "Prism is installed: no download page");
   assert.equal(sheet.classList.contains("open"), false, "the sheet closes first");
   await waitFor(() => $("#main .hero.slim")?.getAttribute("aria-label") === "Setting up Prism", { label: "Prism's slim bar" });
@@ -84,7 +84,7 @@ test("settings: Repair re-runs Prism's setup through the flow; the row locks mea
   assert.equal(sheet.querySelector('[data-row="prism"] .key').textContent.trim(), "Repair");
   sheet.querySelector('[data-row="prism"] .key').click();
   await waitFor(() => callsOf("begin_setup").length === 2, { label: "Prism's setup again" });
-  assert.deepEqual(callsOf("begin_setup")[1].args, { kind: "forge" });
+  assert.deepEqual(callsOf("begin_setup")[1].args, { kind: "prism" });
   assert.equal(sheet.classList.contains("open"), false, "the sheet closes first");
   await waitFor(() => $("#main .hero.slim")?.getAttribute("aria-label") === "Setting up Prism", { label: "Prism's slim bar" });
 
@@ -107,5 +107,5 @@ test("Prism needing a new setup: Set up on home runs its setup, and nothing says
   assert.doesNotMatch(home.textContent, /didn't finish/);
   hero().click();
   await waitFor(() => callsOf("begin_setup").length === 3, { label: "Prism's new setup" });
-  assert.deepEqual(callsOf("begin_setup")[2].args, { kind: "forge" });
+  assert.deepEqual(callsOf("begin_setup")[2].args, { kind: "prism" });
 });

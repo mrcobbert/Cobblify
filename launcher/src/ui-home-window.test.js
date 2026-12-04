@@ -12,7 +12,7 @@ const PREFS = { useExternalOverlay: true, health: "valid" };
 const PRISM_READY = {
   state: "ready",
   mod_version: "0.17.0",
-  targets: [{ kind: "forge", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }],
+  targets: [{ kind: "prism", state: "ready", message: "Prism 1.8.9", installed: true, set_up: true }],
 };
 const LAUNCHED = {
   status: "launched",
@@ -22,17 +22,17 @@ const LAUNCHED = {
 
 let pendingLaunch = null;
 /** What launch_progress answers; a test swaps it to end a launch with an outcome. */
-let progressReply = () => ({ stage: "forge_attached" });
+let progressReply = () => ({ stage: "prism_attached" });
 const replies = {
   refresh_setup: () => PRISM_READY,
   open_info: () => ({ version: "0.18.0-next.2", updated: true, fresh: false }),
-  game_theme: ({ kind }) => (kind === "forge" ? { accent: "deep-teal", font: "modern" } : { accent: "pale-pink", font: "minecraft" }),
+  game_theme: ({ kind }) => (kind === "prism" ? { accent: "deep-teal", font: "modern" } : { accent: "pale-pink", font: "minecraft" }),
   launch_preferences: () => PREFS,
   update_preferences: () => ({ autoUpdateEnabled: true, autoUpdatePrompted: false, updateChannel: "stable", health: "missing" }),
   update_status: () => ({ state: "current", currentVersion: "0.18.0-next.2" }),
   check_for_update: () => ({ state: "current", currentVersion: "0.18.0-next.2" }),
   set_use_external_overlay: ({ enabled }) => ({ status: "saved", useExternalOverlay: enabled }),
-  launch_forge: () => new Promise((resolve) => (pendingLaunch = resolve)),
+  launch_prism: () => new Promise((resolve) => (pendingLaunch = resolve)),
   launch_progress: () => progressReply(),
   lobby_state: () => ({ kind: "unavailable" }),
   abort_launch_session: () => ({ status: "ok", preferences: PREFS }),
@@ -63,8 +63,8 @@ test("Launch starts Prism, one key with no client menu, and the theme follows Pr
   assert.equal($('[aria-haspopup="menu"]'), null, "nothing opens a menu of clients");
   await waitFor(() => root.style.getPropertyValue("--acc").toLowerCase() === "#047664", { label: "Prism's accent" });
   assert.equal(root.dataset.font, "modern");
-  assert.ok(calls.some((c) => c.command === "game_theme" && c.args.kind === "forge"));
-  assert.ok(calls.filter((c) => c.command === "game_theme").every((c) => c.args.kind === "forge"), "only Prism's game is asked");
+  assert.ok(calls.some((c) => c.command === "game_theme" && c.args.kind === "prism"));
+  assert.ok(calls.filter((c) => c.command === "game_theme").every((c) => c.args.kind === "prism"), "only Prism's game is asked");
 });
 
 test("the settings sheet: its rows, a switch that saves, Esc returns to Settings beside Launch", async () => {
@@ -105,7 +105,7 @@ test("while launching, Launch is the progress and the sheet's launch settings ar
   document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await waitFor(() => $("#main .hero.prog") != null, { label: "the progress key" });
   assert.match($("#main .hero.prog").getAttribute("aria-label"), /Opening Prism/);
-  assert.ok(calls.some((c) => c.command === "launch_forge"), "Enter launched Prism");
+  assert.ok(calls.some((c) => c.command === "launch_prism"), "Enter launched Prism");
 
   $('[data-act="settings"]').click();
   const sheet = el("sheet");
@@ -143,14 +143,14 @@ test("the version in Settings opens release notes; Back and Escape return to Set
 
 const hero = () => $("#main .hero");
 const launchNow = async (generation) => {
-  const before = calls.filter((c) => c.command === "launch_forge").length;
+  const before = calls.filter((c) => c.command === "launch_prism").length;
   document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  await waitFor(() => calls.filter((c) => c.command === "launch_forge").length > before, { label: "the launch call" });
+  await waitFor(() => calls.filter((c) => c.command === "launch_prism").length > before, { label: "the launch call" });
   pendingLaunch({ ...LAUNCHED, generation });
 };
 
 test("Cobblify didn't load: the launch ends on home with Try again, released through the abort", async () => {
-  progressReply = () => ({ stage: "forge_mixing", percent: 85, outcome: "not_loaded" });
+  progressReply = () => ({ stage: "prism_mixing", percent: 85, outcome: "not_loaded" });
   const aborts = calls.filter((c) => c.command === "abort_launch_session").length;
   await launchNow(2);
   await waitFor(() => hero()?.dataset.act === "play" && /Try again/.test(hero().textContent), {
@@ -163,6 +163,6 @@ test("Cobblify didn't load: the launch ends on home with Try again, released thr
   assert.equal(row?.textContent.trim(), "Cobblify didn't load", "the reason under Try again");
   assert.equal(row.querySelector(".key"), null, "with nothing to press");
   assert.equal($("#main .sr").textContent, "Cobblify didn't load. Minecraft started without Cobblify.");
-  assert.equal(calls.some((c) => c.command === "launch_forge" && "expectedAutoJoinHypixel" in (c.args ?? {})), false);
-  assert.deepEqual(calls.filter((c) => c.command === "launch_forge").at(-1).args, { expectedUseExternalOverlay: true });
+  assert.equal(calls.some((c) => c.command === "launch_prism" && "expectedAutoJoinHypixel" in (c.args ?? {})), false);
+  assert.deepEqual(calls.filter((c) => c.command === "launch_prism").at(-1).args, { expectedUseExternalOverlay: true });
 });

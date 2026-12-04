@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   CMD,
   abortLaunchSession,
-  launchForge,
+  launchPrism,
   quitApp,
   resetSessionEnd,
   launchProgress,
@@ -33,15 +33,15 @@ test("invoke uses exact wire keys", async () => {
     return Promise.resolve({ status: "saved", useExternalOverlay: false });
   };
   await setUseExternalOverlay(invoke, false);
-  await launchForge(invoke, true);
+  await launchPrism(invoke, true);
   await resetSessionEnd(invoke);
   await quitApp(invoke);
   await abortLaunchSession(invoke);
   await launchProgress(invoke);
   assert.equal(calls[0].cmd, CMD.setUseExternalOverlay);
   assert.deepEqual(calls[0].args, { enabled: false });
-  assert.equal(calls[1].cmd, CMD.launchForge);
-  assert.equal(calls[1].cmd, "launch_forge");
+  assert.equal(calls[1].cmd, CMD.launchPrism);
+  assert.equal(calls[1].cmd, "launch_prism");
   assert.deepEqual(calls[1].args, { expectedUseExternalOverlay: true });
   assert.equal(calls[2].cmd, CMD.resetSessionEnd);
   assert.equal(calls[2].args, undefined);
@@ -54,10 +54,10 @@ test("invoke uses exact wire keys", async () => {
 });
 
 test("the launch command carries only the External Overlay check, and no other client is on the wire", () => {
-  assert.deepEqual(Object.keys(CMD).filter((k) => /^launch[A-Z]/.test(k) && k !== "launchPreferences" && k !== "launchProgress"), ["launchForge"]);
+  assert.deepEqual(Object.keys(CMD).filter((k) => /^launch[A-Z]/.test(k) && k !== "launchPreferences" && k !== "launchProgress"), ["launchPrism"]);
   for (const name of Object.values(CMD)) assert.match(name, /^[a-z_]+$/);
   // The instance pick and the per-client folder and version commands are gone.
-  for (const gone of ["choose_forge_target", "open_setup_location"]) {
+  for (const gone of ["choose_target", "open_setup_location"]) {
     assert.equal(Object.values(CMD).includes(gone), false, gone);
   }
   assert.equal(Object.values(CMD).some((c) => /quit_.*after_launch|version_ready/.test(c)), false);
@@ -81,6 +81,30 @@ test("the native preview host answers only commands the backend has", () => {
   const backend = new Set(handlerNames("../src-tauri/src/main.rs"));
   const preview = handlerNames("../tools/native-preview/src/main.rs").filter((n) => !n.startsWith("preview_"));
   for (const name of preview) assert.ok(backend.has(name), name);
+});
+
+test("Prism's names on the wire: the launch command and the kind", async () => {
+  assert.equal(CMD.launchPrism, "launch_prism");
+  const calls = [];
+  const invoke = async (cmd, args) => calls.push({ cmd, args });
+  await launchPrism(invoke, false);
+  assert.deepEqual(calls, [{ cmd: "launch_prism", args: { expectedUseExternalOverlay: false } }]);
+});
+
+test("the backend names Prism's one target, setup and stages \"prism\"", () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
+  const main = read("../src-tauri/src/main.rs");
+  const kinds = [...main.matchAll(/TargetStatus::new\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
+  assert.ok(kinds.length >= 5, "every target status the backend builds");
+  assert.deepEqual([...new Set(kinds)], ["prism"]);
+  assert.match(main, /"prism" => Ok\(setup::Kind::Prism\)/, "begin_setup / resume_setup accept the kind");
+  const stages = [...read("../src-tauri/src/progress.rs").matchAll(/\bstage\("([a-z_]+)"/g)].map((m) => m[1]);
+  assert.equal(stages.length, 6);
+  for (const stage of stages) assert.match(stage, /^prism_[a-z]+$/);
+  const preview = read("../tools/native-preview/src/main.rs");
+  const targets = [...preview.matchAll(/\{"kind":"([a-z_]+)", "state"/g)].map((m) => m[1]);
+  assert.deepEqual(targets, ["prism"], "the preview's one target");
+  for (const [, stage] of preview.matchAll(/"stage":"([a-z_]+)"/g)) assert.ok(stages.includes(stage), stage);
 });
 
 test("no auto-join anywhere on the wire: no setter, no launch argument", () => {
@@ -169,10 +193,10 @@ test("open_info and game_theme use exact wire names and keys", async () => {
     return Promise.resolve({});
   };
   await openInfo(invoke);
-  await gameTheme(invoke, "forge");
+  await gameTheme(invoke, "prism");
   assert.deepEqual(calls, [
     { cmd: "open_info", args: undefined },
-    { cmd: "game_theme", args: { kind: "forge" } },
+    { cmd: "game_theme", args: { kind: "prism" } },
   ]);
 });
 
@@ -182,12 +206,12 @@ test("setup commands keep their native names, argument keys and event name", asy
     calls.push({ cmd, args });
     return null;
   };
-  await beginSetup(invoke, "forge");
-  await resumeSetup(invoke, "forge");
+  await beginSetup(invoke, "prism");
+  await resumeSetup(invoke, "prism");
   await setupState(invoke);
   assert.deepEqual(calls, [
-    { cmd: "begin_setup", args: { kind: "forge" } },
-    { cmd: "resume_setup", args: { kind: "forge" } },
+    { cmd: "begin_setup", args: { kind: "prism" } },
+    { cmd: "resume_setup", args: { kind: "prism" } },
     { cmd: "setup_state", args: undefined },
   ]);
   assert.equal(CMD.beginSetup, "begin_setup");
@@ -198,9 +222,9 @@ test("setup commands keep their native names, argument keys and event name", asy
 
 test("the setup snapshot wire shape matches the backend's camelCase fields", () => {
   // Mirrors setup.rs `the_snapshot_wire_shape_is_camel_case_with_optional_fields_omitted`.
-  const failed = { gen: 1, kind: "forge", check: 4, phase: "failed", failedAt: 5, message: "x" };
-  const stopped = { gen: 3, kind: "forge", check: 2, phase: "stop", stop: "signin" };
-  const long = { gen: 4, kind: "forge", check: 3, phase: "running", label: "making_instance" };
+  const failed = { gen: 1, kind: "prism", check: 4, phase: "failed", failedAt: 5, message: "x" };
+  const stopped = { gen: 3, kind: "prism", check: 2, phase: "stop", stop: "signin" };
+  const long = { gen: 4, kind: "prism", check: 3, phase: "running", label: "making_instance" };
   for (const snap of [failed, stopped, long]) {
     for (const key of Object.keys(snap)) {
       assert.match(key, /^[a-z][A-Za-z]*$/, "camelCase keys");

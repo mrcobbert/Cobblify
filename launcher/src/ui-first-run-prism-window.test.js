@@ -14,7 +14,7 @@ const STATUS = {
   message: "",
   mod_version: "0.17.0",
   targets: [
-    { kind: "forge", state: "absent", message: "Set up Prism.", installed: true, set_up: false },
+    { kind: "prism", state: "absent", message: "Set up Prism.", installed: true, set_up: false },
   ],
 };
 
@@ -53,7 +53,7 @@ test("Prism installed: Set up Prism with no download mark, and no What's New on 
 test("Prism: setup begins at once, with no instance pick, and the column leaves the middle", async () => {
   hero().click();
   await waitFor(() => callsOf("begin_setup").length === 1, { label: "Prism's setup" });
-  assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "prism" });
   assert.equal(callsOf("get_launcher").length, 0, "no download page");
   assert.equal($('#main [role="radiogroup"]'), null, "no pick");
   await waitFor(() => $("#main .hero.slim") != null, { label: "the slim bar" });
@@ -62,10 +62,10 @@ test("Prism: setup begins at once, with no instance pick, and the column leaves 
 });
 
 test("Prism's sign-in stop: Sign in to Prism + Open, which opens Prism", async () => {
-  emit("setup://progress", { gen, kind: "forge", check: 2, phase: "stop", stop: "signin" });
+  emit("setup://progress", { gen, kind: "prism", check: 2, phase: "stop", stop: "signin" });
   await waitFor(() => $("#main .hero.slim")?.getAttribute("aria-label") === "Sign in to Prism", { label: "the stop" });
   assert.equal(said(), "Sign in to Prism. Prism has no Microsoft account on this computer yet.");
   $('#main .under [data-act="open-client"]').click();
   await waitFor(() => callsOf("open_launcher").length === 1, { label: "Prism opened" });
-  assert.deepEqual(callsOf("open_launcher")[0].args, { kind: "forge" });
+  assert.deepEqual(callsOf("open_launcher")[0].args, { kind: "prism" });
 });

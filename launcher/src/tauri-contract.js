@@ -5,7 +5,7 @@
 export const CMD = {
   launchPreferences: "launch_preferences",
   setUseExternalOverlay: "set_use_external_overlay",
-  launchForge: "launch_forge",
+  launchPrism: "launch_prism",
   lobbyState: "lobby_state",
   acknowledgeLobbySnapshot: "acknowledge_lobby_snapshot",
   launchProgress: "launch_progress",
@@ -41,7 +41,7 @@ export const SETUP_EVENT = "setup://progress";
  * saved one, else the one Cobblify made, else a new "Cobblify 1.8.9 Ornithe"). Replies with the
  * first snapshot; progress follows on `SETUP_EVENT`. Rejects with "busy" while anything else
  * (another setup included) runs.
- * @param {"forge"} kind
+ * @param {"prism"} kind
  */
 export function beginSetup(invoke, kind) {
   return invoke(CMD.beginSetup, { kind });
@@ -50,7 +50,7 @@ export function beginSetup(invoke, kind) {
 /**
  * Try again: resumes a failed setup of `kind` at the check it failed at. Rejects with
  * "nothing_to_resume" when the last run of that kind did not fail.
- * @param {"forge"} kind
+ * @param {"prism"} kind
  */
 export function resumeSetup(invoke, kind) {
   return invoke(CMD.resumeSetup, { kind });
@@ -66,7 +66,7 @@ export function openInfo(invoke) {
   return invoke(CMD.openInfo);
 }
 
-/** The accent/font tokens of the game Prism runs (`kind` "forge"). */
+/** The accent/font tokens of the game Prism runs (`kind` "prism"). */
 export function gameTheme(invoke, kind) {
   return invoke(CMD.gameTheme, { kind });
 }
@@ -110,8 +110,8 @@ export function deferUpdate(invoke) { return invoke(CMD.deferUpdate); }
  * Launches never join a server: Prism starts with `--launch <id>` only. The player joins
  * Hypixel themselves.
  */
-export function launchForge(invoke, expectedUseExternalOverlay) {
-  return invoke(CMD.launchForge, { expectedUseExternalOverlay });
+export function launchPrism(invoke, expectedUseExternalOverlay) {
+  return invoke(CMD.launchPrism, { expectedUseExternalOverlay });
 }
 
 export function resetSessionEnd(invoke) {
@@ -152,8 +152,8 @@ export function launchProgress(invoke) {
 /** @typedef {'stale_preference' | 'launch_cooldown' | string} LaunchRejectionCode */
 /** @typedef {{ status: 'launched', outcome: { useExternalOverlay: boolean, action: 'game_launch_requested' }, generation: number } | { status: 'preexisting_game', preferences: LaunchPreferencesView } | { status: 'rejected', code: LaunchRejectionCode, preferences?: LaunchPreferencesView, message?: string }} LaunchReply */
 /**
- * `launch_progress`. Stages: forge_fired / forge_downloading (a new instance's first launch) /
- * forge_attached / forge_discovered / forge_mixing / forge_settled. `outcome`, once present, ends
+ * `launch_progress`. Stages: prism_fired / prism_downloading (a new instance's first launch) /
+ * prism_attached / prism_discovered / prism_mixing / prism_settled. `outcome`, once present, ends
  * the launch: `not_loaded` (Minecraft started, or died, without Cobblify) or `not_started` (Prism
  * closed before any game appeared). `waiting`: no game ~15 s after the click and Prism still up.
  * @typedef {{ stage: string, percent: number, loaded?: boolean, waiting?: boolean, outcome?: 'not_loaded' | 'not_started' }} LaunchProgress
@@ -163,4 +163,4 @@ export function launchProgress(invoke) {
 /** @typedef {{ status: 'ok', preferences: LaunchPreferencesView } | { status: 'already_reset', preferences: LaunchPreferencesView } | { status: 'not_terminal' } | { status: 'busy' }} ResetReply */
 /** @typedef {{ version: string, updated: boolean, fresh: boolean }} OpenInfo */
 /** @typedef {{ accent?: string, font?: 'minecraft'|'modern' }} GameTheme */
-/** @typedef {{ gen: number, kind: 'forge', check: number, phase: 'running'|'stop'|'failed'|'done', stop?: 'signin'|'game_open', label?: 'making_instance'|'java'|'mods', failedAt?: number, message?: string }} SetupSnapshot */
+/** @typedef {{ gen: number, kind: 'prism', check: number, phase: 'running'|'stop'|'failed'|'done', stop?: 'signin'|'game_open', label?: 'making_instance'|'java'|'mods', failedAt?: number, message?: string }} SetupSnapshot */

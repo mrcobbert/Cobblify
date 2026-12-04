@@ -17,7 +17,7 @@
 //!     are not re-run, but the game gate still runs before every write.
 //!   * Nothing here reads a process command line or keeps an account value.
 //!
-//! Prism's six checks (`kind: "forge"`, the wire name kept): Cobblify always uses its own
+//! Prism's six checks (`kind: "prism"`): Cobblify always uses its own
 //! Ornithe instance (`ornithe.rs`). Which one is decided when the run begins
 //! ([`choose_instance`]): the saved Ornithe target, else the instance Cobblify made (found by
 //! its marker), else none -> make one. No other instance is ever written.
@@ -192,7 +192,7 @@ pub struct Run {
     pub(crate) kind: Kind,
     /// The first check to run, 1..=6.
     pub(crate) from: u8,
-    pub(crate) forge: Option<Instance>,
+    pub(crate) instance: Option<Instance>,
 }
 
 /// How a run ended.
@@ -207,7 +207,7 @@ pub enum Outcome {
 struct Resume {
     kind: Kind,
     failed_at: u8,
-    forge: Option<Instance>,
+    instance: Option<Instance>,
 }
 
 #[derive(Default)]
@@ -260,7 +260,7 @@ impl Service {
     /// Claims the coordinator for a fresh run of `kind` from check 1. Refused ("busy",
     /// "active", ...) while anything else - another setup included, stopped or not - holds
     /// it. A fresh begin forgets any earlier failure.
-    pub fn begin(&self, kind: Kind, forge: Option<Instance>) -> Result<Run, String> {
+    pub fn begin(&self, kind: Kind, instance: Option<Instance>) -> Result<Run, String> {
         let mut coordinator = self.coordinator.lock().unwrap_or_else(|e| e.into_inner());
         let gen = coordinator.try_begin_setup(kind).map_err(lifecycle_code)?;
         let mut board = self.board.lock().unwrap_or_else(|e| e.into_inner());
@@ -272,7 +272,7 @@ impl Service {
             gen,
             kind,
             from: 1,
-            forge,
+            instance,
         })
     }
 
@@ -293,7 +293,7 @@ impl Service {
             gen,
             kind,
             from: resume.failed_at,
-            forge: resume.forge,
+            instance: resume.instance,
         })
     }
 
@@ -356,7 +356,7 @@ pub fn run(service: &Service, world: &dyn World, paths: &Paths, run: Run) -> Out
         kind: run.kind,
         passed: run.from.saturating_sub(1),
         ornithe_jar: None,
-        forge: run.forge,
+        instance: run.instance,
     };
     runner.go(run.from)
 }
@@ -366,7 +366,7 @@ pub fn run(service: &Service, world: &dyn World, paths: &Paths, run: Run) -> Out
 pub fn run_guarded(service: &Service, world: &dyn World, paths: &Paths, claimed: Run) -> Outcome {
     let gen = claimed.gen;
     let kind = claimed.kind;
-    let forge = claimed.forge.clone();
+    let instance = claimed.instance.clone();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run(service, world, paths, claimed)
     })) {
@@ -386,7 +386,7 @@ pub fn run_guarded(service: &Service, world: &dyn World, paths: &Paths, claimed:
             let resume = Resume {
                 kind,
                 failed_at: at,
-                forge,
+                instance,
             };
             if service.finish(snap, Some(resume)) {
                 Outcome::Failed
@@ -405,7 +405,7 @@ struct Runner<'a> {
     kind: Kind,
     passed: u8,
     ornithe_jar: Option<OrnitheJar>,
-    forge: Option<Instance>,
+    instance: Option<Instance>,
 }
 
 impl Runner<'_> {
@@ -416,7 +416,7 @@ impl Runner<'_> {
                 return Outcome::Stale;
             }
             let started = self.world.now();
-            let result = self.forge_check(k);
+            let result = self.prism_check(k);
             match result {
                 Ok(()) => {}
                 Err(Halt::Stale) => return Outcome::Stale,
@@ -452,7 +452,7 @@ impl Runner<'_> {
         let resume = Resume {
             kind: self.kind,
             failed_at: k,
-            forge: self.forge.clone(),
+            instance: self.instance.clone(),
         };
         if self.svc.finish(snap, Some(resume)) {
             Outcome::Failed
@@ -555,7 +555,7 @@ impl Runner<'_> {
 
     // ── Prism ───────────────────────────────────────────────────────────────────
 
-    fn forge_check(&mut self, k: u8) -> Step {
+    fn prism_check(&mut self, k: u8) -> Step {
         match k {
             1 => {
                 self.ornithe_jar = None;
@@ -582,7 +582,7 @@ impl Runner<'_> {
 
     /// The instance folder a Prism game of the chosen instance would work in.
     fn instance_root(&self) -> Option<PathBuf> {
-        match &self.forge {
+        match &self.instance {
             Some(Instance::Made(root)) => Some(root.clone()),
             _ => None,
         }
@@ -599,7 +599,7 @@ impl Runner<'_> {
 
     /// The instance checks 5 and 6 work on (made by now).
     fn chosen(&self) -> Result<PathBuf, Halt> {
-        match &self.forge {
+        match &self.instance {
             Some(Instance::Made(root)) => Ok(root.clone()),
             _ => Err(fail("No Prism instance was chosen.")),
         }
@@ -616,18 +616,18 @@ impl Runner<'_> {
         if !self.world.prism_installed() {
             return Err(fail("Prism Launcher is not installed."));
         }
-        let next = match self.forge.clone() {
+        let next = match self.instance.clone() {
             None | Some(Instance::Make) => choose_instance(&self.paths.home, &self.paths.prism),
             Some(Instance::Made(root)) => Instance::Made(Self::recheck(&root)?),
         };
-        self.forge = Some(next);
+        self.instance = Some(next);
         Ok(())
     }
 
     /// Check 4: the instance's game is closed - or, with none yet, "Making a 1.8.9
     /// instance".
     fn instance_closed_or_made(&mut self) -> Step {
-        match self.forge.clone() {
+        match self.instance.clone() {
             Some(Instance::Make) => {
                 // Nothing can run in an instance that does not exist yet; the gate still
                 // runs before the write, as everywhere.
@@ -637,7 +637,7 @@ impl Runner<'_> {
                 let root = ornithe::make_instance(&instances).map_err(fail)?;
                 // From here a Try again (or a later run, by the marker) goes on with this
                 // instance instead of making another.
-                self.forge = Some(Instance::Made(root));
+                self.instance = Some(Instance::Made(root));
                 Ok(())
             }
             Some(Instance::Made(_)) => self.game_gate().map(|_| ()),
@@ -705,7 +705,7 @@ impl Runner<'_> {
             first_launch_pending,
         };
         ornithe::save_target(&self.paths.home, &target).map_err(fail)?;
-        self.forge = Some(Instance::Made(root));
+        self.instance = Some(Instance::Made(root));
         Ok(())
     }
 }
@@ -1015,22 +1015,22 @@ pub(crate) mod tests {
             phase: Phase::Stop,
             stop: Some(Stop::GameOpen),
             label: Some(Label::MakingInstance),
-            ..Snapshot::running(3, Kind::Forge, 3)
+            ..Snapshot::running(3, Kind::Prism, 3)
         };
         assert_eq!(
             serde_json::to_value(&snap).unwrap(),
-            serde_json::json!({"gen": 3, "kind": "forge", "check": 3, "phase": "stop",
+            serde_json::json!({"gen": 3, "kind": "prism", "check": 3, "phase": "stop",
                                "stop": "game_open", "label": "making_instance"})
         );
         let failed = Snapshot {
             phase: Phase::Failed,
             failed_at: Some(5),
             message: Some("x".into()),
-            ..Snapshot::running(1, Kind::Forge, 4)
+            ..Snapshot::running(1, Kind::Prism, 4)
         };
         assert_eq!(
             serde_json::to_value(&failed).unwrap(),
-            serde_json::json!({"gen": 1, "kind": "forge", "check": 4, "phase": "failed",
+            serde_json::json!({"gen": 1, "kind": "prism", "check": 4, "phase": "failed",
                                "failedAt": 5, "message": "x"})
         );
         assert_eq!(serde_json::to_value(Stop::GameOpen).unwrap(), "game_open");
@@ -1118,7 +1118,7 @@ pub(crate) mod tests {
         let player_before = sorted_tree(&player_root);
         let java = epsilon_installed(&rig);
         let world = ornithe_world(ornithe::Os::Mac);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
 
         let root = made_root(&rig);
         assert!(ornithe::is_ornithe_instance(&root));
@@ -1150,7 +1150,7 @@ pub(crate) mod tests {
         let rig = prism_rig();
         epsilon_installed(&rig);
         let world = ornithe_world(ornithe::Os::Windows);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_eq!(mods_of(&made_root(&rig)), vec![ORNITHE_JAR.to_string(), "perf-1.0.jar".into()]);
         assert_eq!(world.state().fetches, 1, "only the all-platform pin");
         let saved = ornithe::load_target(rig.home.path()).unwrap();
@@ -1185,7 +1185,7 @@ pub(crate) mod tests {
             st.net.insert("https://fixture.invalid/m25.json".into(), manifest);
             st.net.insert("https://fixture.invalid/java25".into(), java_bytes);
         });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         let last = rig.svc.latest().unwrap();
         assert_eq!(last.failed_at, Some(5));
         assert!(last.message.as_deref().unwrap_or("").contains("checksum"));
@@ -1195,7 +1195,7 @@ pub(crate) mod tests {
 
         world.st.lock().unwrap().net.insert(prism_java::JAVA25_URL.into(), list);
         let seen = rig.events().len();
-        assert_eq!(rig.resume(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.resume(&world, Kind::Prism), Outcome::Done);
         let resumed = &rig.events()[seen..];
         assert_eq!(resumed[0].check, 4);
         assert_eq!(labels(resumed), vec![(4, Label::Java), (4, Label::Mods)]);
@@ -1215,7 +1215,7 @@ pub(crate) mod tests {
             let url = st.pins[0].url.to_string();
             st.net.insert(url, b"tampered".to_vec());
         });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         let last = rig.svc.latest().unwrap();
         assert_eq!(last.failed_at, Some(5));
         assert!(last.message.as_deref().unwrap_or("").contains("perf-1.0.jar"), "{last:?}");
@@ -1225,7 +1225,7 @@ pub(crate) mod tests {
             let url = st.pins[0].url.to_string();
             st.net.insert(url, b"perf".to_vec());
         }
-        assert_eq!(rig.resume(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.resume(&world, Kind::Prism), Outcome::Done);
         assert_eq!(mods_of(&made_root(&rig)).len(), 3);
     }
 
@@ -1249,11 +1249,11 @@ pub(crate) mod tests {
         let rig = prism_rig();
         epsilon_installed(&rig);
         let world = ornithe_world(ornithe::Os::Mac);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         fs::remove_file(rig.home.path().join(".cobblify/launcher-targets.json")).unwrap();
         let fetched = world.state().fetches;
         let seen = rig.events().len();
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert!(labels(&rig.events()[seen..]).is_empty(), "nothing made or downloaded");
         assert_eq!(world.state().fetches, fetched);
         let instances: Vec<_> = fs::read_dir(rig.prism().join("instances")).unwrap().flatten().collect();
@@ -1265,7 +1265,7 @@ pub(crate) mod tests {
     fn a_prism_setup_without_prism_fails_at_check_2() {
         let rig = prism_rig();
         let world = ornithe_world(ornithe::Os::Mac).with(|st| st.prism = false);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         assert_eq!(rig.svc.latest().unwrap().failed_at, Some(2));
         assert!(!rig.prism().join("instances").exists(), "nothing made");
     }
@@ -1283,7 +1283,7 @@ pub(crate) mod tests {
                 prism::tests::write_accounts(&data, prism::tests::SIGNED_IN);
             }
         });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_eq!(stops(&rig.events()), vec![(2, Stop::Signin)]);
         let st = world.state();
         assert_eq!(st.forwards, 1, "Cobblify comes forward once");
@@ -1309,7 +1309,7 @@ pub(crate) mod tests {
                     st.game_running = false;
                 }
             });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_eq!(stops(&rig.events()), vec![(3, Stop::GameOpen)]);
         assert_eq!(during.lock().unwrap().clone(), Some(before), "nothing written");
         assert!(root.join("minecraft/mods").join(ORNITHE_JAR).is_file());
@@ -1327,7 +1327,7 @@ pub(crate) mod tests {
         fs::create_dir_all(&mods).unwrap();
         fs::write(mods.join("Cobblify-1.8.9-ornithe-0.8.1-dev.jar"), b"dev").unwrap();
 
-        assert_eq!(rig.run(&ornithe_world(ornithe::Os::Mac), Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&ornithe_world(ornithe::Os::Mac), Kind::Prism), Outcome::Failed);
         assert_eq!(rig.svc.latest().unwrap().failed_at, Some(5));
         assert!(!mods.join(ORNITHE_JAR).exists(), "nothing added on a block");
 
@@ -1345,7 +1345,7 @@ pub(crate) mod tests {
                 }
             });
         let seen = rig.events().len();
-        assert_eq!(rig.resume(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.resume(&world, Kind::Prism), Outcome::Done);
         let resumed = &rig.events()[seen..];
         assert_eq!(resumed[0].check, 4, "resumes at check 5");
         assert_eq!(stops(resumed), vec![(4, Stop::GameOpen)]);
@@ -1387,7 +1387,7 @@ pub(crate) mod tests {
         let rig = ready_prism_rig_with(false);
         make_ornithe_instance(&rig);
         let world = Fake::new();
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_prism_set_up(&rig);
 
         let events = rig.events();
@@ -1395,7 +1395,7 @@ pub(crate) mod tests {
         assert_eq!(checks, vec![0, 1, 2, 3, 4, 5, 6], "one snapshot per check");
         assert!(events[..6].iter().all(|s| s.phase == Phase::Running));
         assert_eq!(events[6].phase, Phase::Done);
-        assert!(events.iter().all(|s| s.gen == events[0].gen && s.kind == Kind::Forge));
+        assert!(events.iter().all(|s| s.gen == events[0].gen && s.kind == Kind::Prism));
         assert_eq!(rig.svc.latest(), Some(events[6].clone()));
         assert_eq!(rig.coordinator.lock().unwrap().state(), Lifecycle::Idle);
         assert_eq!(world.state().forwards, 0, "no stop, no hand-off");
@@ -1406,7 +1406,7 @@ pub(crate) mod tests {
     fn each_prism_check_is_held_to_the_prototype_pacing() {
         let rig = ready_prism_rig_with(true);
         let world = Fake::new();
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         let st = world.state();
         assert_eq!(st.now, CHECK_MS * 6, "six checks, none faster than CHECK_MS");
         assert_eq!(st.sleeps, 6);
@@ -1417,7 +1417,7 @@ pub(crate) mod tests {
         let rig = ready_prism_rig_with(false);
         fs::write(rig.bundle.path().join(ORNITHE_JAR), b"tampered").unwrap();
         let before = home_tree(&rig);
-        assert_eq!(rig.run(&Fake::new(), Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&Fake::new(), Kind::Prism), Outcome::Failed);
         let last = rig.svc.latest().unwrap();
         assert_eq!((last.phase, last.failed_at, last.check), (Phase::Failed, Some(1), 0));
         assert!(last.message.is_some());
@@ -1432,13 +1432,13 @@ pub(crate) mod tests {
         let rig = ready_prism_rig_with(false);
         let root = make_ornithe_instance(&rig);
         let world = Fake::new().with(|st| st.prism = false);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         assert_eq!(rig.svc.latest().unwrap().failed_at, Some(2));
         assert!(mods_of(&root).is_empty(), "nothing placed");
 
         world.st.lock().unwrap().prism = true;
         let before = rig.events().len();
-        assert_eq!(rig.resume(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.resume(&world, Kind::Prism), Outcome::Done);
         let after: Vec<u8> = rig.events()[before..].iter().map(|s| s.check).collect();
         assert_eq!(after, vec![1, 2, 3, 4, 5, 6], "the resume starts at check 2");
         assert_prism_set_up(&rig);
@@ -1456,7 +1456,7 @@ pub(crate) mod tests {
                 prism::tests::write_accounts(&data, prism::tests::SIGNED_IN);
             }
         });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_eq!(stops(&rig.events()), vec![(2, Stop::Signin)]);
         assert_prism_set_up(&rig);
     }
@@ -1477,7 +1477,7 @@ pub(crate) mod tests {
                     st.scan_complete = true;
                 }
             });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_eq!(seen.lock().unwrap().clone(), Some(before));
         assert!(stops(&rig.events()).is_empty(), "uncertainty is not shown as a game");
         assert_prism_set_up(&rig);
@@ -1490,7 +1490,7 @@ pub(crate) mod tests {
         let rig = ready_prism_rig_with(false);
         let before = home_tree(&rig);
         let world = Fake::new().with(|st| st.scan_complete = false);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         assert_eq!(home_tree(&rig), before, "nothing written");
     }
 
@@ -1501,7 +1501,7 @@ pub(crate) mod tests {
         // Cobblify's own folder is a file: the target cannot be saved.
         fs::write(rig.home.path().join(".cobblify"), b"not a folder").unwrap();
         let world = Fake::new();
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         assert_eq!(rig.svc.latest().unwrap().failed_at, Some(6));
         fs::remove_file(rig.home.path().join(".cobblify")).unwrap();
         assert!(ornithe::load_target(rig.home.path()).is_none());
@@ -1510,7 +1510,7 @@ pub(crate) mod tests {
             .with(|st| st.game_running = true)
             .on_sleep(|st| st.game_running = st.sleeps < 2);
         let seen = rig.events().len();
-        assert_eq!(rig.resume(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.resume(&world, Kind::Prism), Outcome::Done);
         assert_eq!(stops(&rig.events()[seen..]), vec![(5, Stop::GameOpen)]);
         assert_prism_set_up(&rig);
     }
@@ -1530,18 +1530,18 @@ pub(crate) mod tests {
             if st.sleeps == 1 {
                 let stopped = svc.latest().unwrap();
                 assert_eq!(stopped.stop, Some(Stop::Signin));
-                log.lock().unwrap().push(svc.begin(Kind::Forge, None).err());
+                log.lock().unwrap().push(svc.begin(Kind::Prism, None).err());
                 log.lock().unwrap().push(
                     coordinator.lock().unwrap().try_launch().err().map(lifecycle_code),
                 );
                 log.lock().unwrap().push(
                     coordinator.lock().unwrap().try_save().err().map(lifecycle_code),
                 );
-                log.lock().unwrap().push(svc.resume(Kind::Forge).err());
+                log.lock().unwrap().push(svc.resume(Kind::Prism).err());
                 prism::tests::write_accounts(&data, prism::tests::SIGNED_IN);
             }
         });
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Done);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Done);
         assert_eq!(
             seen.lock().unwrap().clone(),
             vec![
@@ -1565,12 +1565,12 @@ pub(crate) mod tests {
         let mods = root.join("minecraft/mods");
         fs::create_dir_all(&mods).unwrap();
         fs::write(mods.join("Cobblify-1.8.9-ornithe-0.8.1-dev.jar"), b"dev").unwrap();
-        assert_eq!(rig.run(&Fake::new(), Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&Fake::new(), Kind::Prism), Outcome::Failed);
         assert_eq!(rig.svc.latest().unwrap().failed_at, Some(5));
         let old_gen = rig.svc.latest().unwrap().gen;
         fs::remove_file(mods.join("Cobblify-1.8.9-ornithe-0.8.1-dev.jar")).unwrap();
 
-        let resumed = rig.svc.resume(Kind::Forge).unwrap();
+        let resumed = rig.svc.resume(Kind::Prism).unwrap();
         assert!(resumed.gen > old_gen);
         let latest = rig.svc.latest().unwrap();
         let before = home_tree(&rig);
@@ -1579,12 +1579,12 @@ pub(crate) mod tests {
         // The old run wakes up (as if from a sleep) and tries to carry on at check 5.
         let stale = Run {
             gen: old_gen,
-            kind: Kind::Forge,
+            kind: Kind::Prism,
             from: 5,
-            forge: None,
+            instance: None,
         };
         assert_eq!(run(&rig.svc, &Fake::new(), &rig.paths(), stale), Outcome::Stale);
-        assert!(!rig.svc.publish(Snapshot::running(old_gen, Kind::Forge, 5)));
+        assert!(!rig.svc.publish(Snapshot::running(old_gen, Kind::Prism, 5)));
         assert_eq!(home_tree(&rig), before, "the stale run wrote nothing");
         assert_eq!(rig.events().len(), events, "and published nothing");
         assert_eq!(rig.svc.latest(), Some(latest));
@@ -1600,19 +1600,19 @@ pub(crate) mod tests {
     fn a_prism_failure_releases_to_idle_and_remembers_where_to_resume() {
         let rig = ready_prism_rig_with(false);
         let world = Fake::new().with(|st| st.prism = false);
-        assert_eq!(rig.run(&world, Kind::Forge), Outcome::Failed);
+        assert_eq!(rig.run(&world, Kind::Prism), Outcome::Failed);
         assert_eq!(rig.coordinator.lock().unwrap().state(), Lifecycle::Idle);
         let gen = rig.coordinator.lock().unwrap().try_launch().unwrap();
         assert!(gen > 0);
-        assert_eq!(rig.svc.resume(Kind::Forge).err().as_deref(), Some("busy"));
+        assert_eq!(rig.svc.resume(Kind::Prism).err().as_deref(), Some("busy"));
         rig.coordinator.lock().unwrap().release();
         // Still resumable after the refused attempt.
-        let r = rig.svc.resume(Kind::Forge).unwrap();
+        let r = rig.svc.resume(Kind::Prism).unwrap();
         assert_eq!(r.from, 2);
         rig.coordinator.lock().unwrap().finish_setup(r.gen);
         // A fresh begin forgets the failure.
-        let r = rig.svc.begin(Kind::Forge, None).unwrap();
+        let r = rig.svc.begin(Kind::Prism, None).unwrap();
         rig.coordinator.lock().unwrap().finish_setup(r.gen);
-        assert_eq!(rig.svc.resume(Kind::Forge).err().as_deref(), Some("nothing_to_resume"));
+        assert_eq!(rig.svc.resume(Kind::Prism).err().as_deref(), Some("nothing_to_resume"));
     }
 }

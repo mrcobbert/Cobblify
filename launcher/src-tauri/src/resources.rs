@@ -355,20 +355,20 @@ pub(crate) mod tests {
         assert!(res.ornithe.unwrap_err().contains("Cannot read"));
     }
 
-    /// The Forge keys are gone: a manifest still naming them is unknown, so refused whole.
+    /// A manifest naming a jar beyond the Ornithe one carries unknown keys, so is refused whole.
     #[test]
-    fn a_manifest_with_the_old_forge_keys_is_refused() {
+    fn a_manifest_with_an_extra_jar_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(ORNITHE), b"ornithe").unwrap();
         write_manifest(
             dir.path(),
             &format!(
-                r#""ornithe_jar":"{ORNITHE}","ornithe_sha256":"{}","mod_version":"0.8.1","forge_jar":"Cobblify-1.8.9-forge-0.8.1.jar","forge_sha256":"ff""#,
+                r#""ornithe_jar":"{ORNITHE}","ornithe_sha256":"{}","mod_version":"0.8.1","extra_jar":"Cobblify-1.8.9-extra-0.8.1.jar","extra_sha256":"ff""#,
                 sha(b"ornithe")
             ),
         );
         let err = verify_detailed(dir.path()).unwrap_err();
-        assert!(err.contains("forge_jar"), "{err}");
+        assert!(err.contains("extra_jar"), "{err}");
     }
 
     /// The mod and agent keys of earlier bundles are gone too: a manifest still carrying them

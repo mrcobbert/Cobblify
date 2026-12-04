@@ -704,7 +704,7 @@ pub(crate) mod tests {
                 "com.mojang.brigadier",
             ]
         );
-        assert!(!uids.iter().any(|u| u.contains("flap") || u.contains("minecraftforge")));
+        assert!(!uids.iter().any(|u| u.contains("flap")));
         assert_eq!(comps[0]["version"], "2.9.4+legacyfabric.15");
         assert_eq!(comps[1]["version"], "1.8.9");
         assert_eq!(comps[3]["version"], "0.20.1");
@@ -747,19 +747,20 @@ pub(crate) mod tests {
     }
 
     /// Prism's own naming: a taken name gets (1). Only a Cobblify-made Ornithe instance is
-    /// found again; a Forge instance or a lookalike without the marker is not.
+    /// found again; an instance carrying another mod loader's component is not ours, and
+    /// neither is a lookalike without the marker.
     #[test]
     fn instances_get_unique_names_and_only_the_marked_one_is_found() {
         let prism = tempfile::tempdir().unwrap();
         let instances = prism.path().join("instances");
         assert_eq!(find_made(&instances), None);
-        let forge = instances.join(NAME);
+        let other_loader = instances.join(NAME);
         crate::prism::tests::write_instance(
-            &forge,
+            &other_loader,
             br#"{"components":[{"uid":"net.minecraft","version":"1.8.9"},{"uid":"net.minecraftforge","version":"11.15.1.2318"}]}"#,
             0,
         );
-        assert!(!is_ornithe_instance(&forge));
+        assert!(!is_ornithe_instance(&other_loader));
         let root = make_instance(&instances).unwrap();
         assert_eq!(root, instances.join(format!("{NAME}(1)")));
         assert_eq!(find_made(&instances), Some(root.clone()));

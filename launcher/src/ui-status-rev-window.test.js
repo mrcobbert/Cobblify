@@ -4,15 +4,15 @@ import assert from "node:assert/strict";
 import { bootWindow } from "./test-support/window-harness.js";
 
 /**
- * Status replies are ordered by the backend's revision (code review round 1, I2): a refresh that read the clients
+ * Status replies are ordered by the backend's revision (code review round 1, I2): a refresh that read Prism
  * before a newer publish answers with an older `rev`, and the window ignores it instead of going back to the older
  * home. Here the boot refresh is slow and reads Prism before its setup was registered (rev 1, not set up); a later
  * refresh answers first with the set-up, ready Prism (rev 2); the slow reply then lands. One boot per file.
  */
 
-const forge = (o) => ({ kind: "forge", state: "ready", message: "", installed: true, set_up: true, ...o });
-const OLD = { state: "blocked", message: "Setup needed.", mod_version: "0.17.0", rev: 1, targets: [forge({ state: "absent", set_up: false })] };
-const NEW = { state: "ready", message: "", mod_version: "0.17.0", rev: 2, targets: [forge()] };
+const prismTarget = (o) => ({ kind: "prism", state: "ready", message: "", installed: true, set_up: true, ...o });
+const OLD = { state: "blocked", message: "Setup needed.", mod_version: "0.17.0", rev: 1, targets: [prismTarget({ state: "absent", set_up: false })] };
+const NEW = { state: "ready", message: "", mod_version: "0.17.0", rev: 2, targets: [prismTarget()] };
 
 let releaseSlow = null;
 let refreshes = 0;

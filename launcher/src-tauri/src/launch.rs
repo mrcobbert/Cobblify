@@ -50,8 +50,7 @@ pub struct LaunchAttempt {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchKind {
-    /// Prism (the wire name is kept).
-    Forge,
+    Prism,
 }
 
 pub struct DispatchResult {
@@ -65,12 +64,12 @@ pub fn dispatch(
     use_external_overlay: bool,
 ) -> Result<DispatchResult, String> {
     match kind {
-        LaunchKind::Forge => dispatch_forge(home, use_external_overlay),
+        LaunchKind::Prism => dispatch_prism(home, use_external_overlay),
     }
 }
 
-fn dispatch_forge(home: &Path, use_external_overlay: bool) -> Result<DispatchResult, String> {
-    dispatch_forge_with(
+fn dispatch_prism(home: &Path, use_external_overlay: bool) -> Result<DispatchResult, String> {
+    dispatch_prism_with(
         home,
         use_external_overlay,
         // The Prism that holds this instance (Windows can have several, each with its own data).
@@ -83,9 +82,9 @@ fn dispatch_forge(home: &Path, use_external_overlay: bool) -> Result<DispatchRes
     )
 }
 
-/// `dispatch_forge` with the Prism executable lookup and the process start injected, so a
+/// `dispatch_prism` with the Prism executable lookup and the process start injected, so a
 /// test can drive the whole dispatch without ever starting a real Prism.
-pub(crate) fn dispatch_forge_with(
+pub(crate) fn dispatch_prism_with(
     home: &Path,
     use_external_overlay: bool,
     exe_for: &dyn Fn(&Path) -> PathBuf,
@@ -107,7 +106,7 @@ pub(crate) fn dispatch_forge_with(
 
     let baseline = SystemTime::now();
     let mut cmd = Command::new(&exe);
-    for arg in forge_launch_args(instance_id) {
+    for arg in prism_launch_args(instance_id) {
         cmd.arg(arg);
     }
     spawn(&mut cmd)?;
@@ -122,7 +121,7 @@ pub(crate) fn dispatch_forge_with(
 
 /// Prism argv shape - one helper for production dispatch and tests. Never a
 /// `--server`: the player joins Hypixel themselves.
-pub fn forge_launch_args(instance_id: &str) -> Vec<String> {
+pub fn prism_launch_args(instance_id: &str) -> Vec<String> {
     vec!["--launch".to_string(), instance_id.to_string()]
 }
 
@@ -135,7 +134,7 @@ pub fn launch_with_preflight(
     launch_with_preflight_using(home, kind, expected_use_external_overlay, generation, &mut dispatch)
 }
 
-/// `launch_with_preflight` with the dispatch injected (tests: `dispatch_forge_with`).
+/// `launch_with_preflight` with the dispatch injected (tests: `dispatch_prism_with`).
 pub(crate) fn launch_with_preflight_using(
     home: &Path,
     kind: LaunchKind,
@@ -234,8 +233,8 @@ mod tests {
 
     /// No auto-join: a Prism launch never carries `--server`.
     #[test]
-    fn forge_launch_args_never_carry_a_server() {
-        let args = forge_launch_args("instance-1");
+    fn prism_launch_args_never_carry_a_server() {
+        let args = prism_launch_args("instance-1");
         assert_eq!(args, vec!["--launch", "instance-1"]);
     }
 
@@ -259,7 +258,7 @@ mod tests {
         )
         .unwrap();
 
-        let overlay_stale = launch_with_preflight(&home, LaunchKind::Forge, true, 1);
+        let overlay_stale = launch_with_preflight(&home, LaunchKind::Prism, true, 1);
         match overlay_stale.reply {
             LaunchReply::Rejected { code, preferences, .. } => {
                 assert_eq!(code, "stale_preference");

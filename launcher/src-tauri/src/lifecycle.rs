@@ -9,11 +9,11 @@ pub enum PrefKey {
     Overlay,
 }
 
-/// The client a setup run is for: Prism, wire name "forge".
+/// The client a setup run is for: Prism (wire name "prism").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SetupKind {
-    Forge,
+    Prism,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,9 +331,9 @@ mod tests {
     #[test]
     fn a_setup_run_is_exclusive_and_generation_guarded() {
         let mut c = Coordinator::default();
-        let gen = c.try_begin_setup(SetupKind::Forge).unwrap();
+        let gen = c.try_begin_setup(SetupKind::Prism).unwrap();
         assert!(c.holds_setup(gen) && c.in_setup());
-        assert_eq!(c.try_begin_setup(SetupKind::Forge), Err(LifecycleError::Busy));
+        assert_eq!(c.try_begin_setup(SetupKind::Prism), Err(LifecycleError::Busy));
         assert_eq!(c.try_launch(), Err(LifecycleError::Busy));
         assert_eq!(c.try_save(), Err(LifecycleError::Busy));
         assert_eq!(c.try_refresh(), Err(LifecycleError::Busy));
@@ -343,13 +343,13 @@ mod tests {
         assert!(c.holds_setup(gen));
         assert!(c.finish_setup(gen));
         assert_eq!(c.state(), Lifecycle::Idle);
-        let next = c.try_begin_setup(SetupKind::Forge).unwrap();
+        let next = c.try_begin_setup(SetupKind::Prism).unwrap();
         assert!(next > gen, "fresh generation per run");
         assert!(!c.holds_setup(gen), "the earlier run no longer holds it");
         assert!(!c.finish_setup(gen));
         c.finish_setup(next);
         c.try_launch().unwrap();
-        assert_eq!(c.try_begin_setup(SetupKind::Forge), Err(LifecycleError::Busy));
+        assert_eq!(c.try_begin_setup(SetupKind::Prism), Err(LifecycleError::Busy));
     }
 
     #[test]

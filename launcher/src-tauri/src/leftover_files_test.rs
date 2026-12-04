@@ -138,12 +138,12 @@ fn launch_of(rig: &Rig) -> (LaunchReply, Option<(PathBuf, Vec<String>)>) {
     let record = Arc::clone(&started);
     let attempt = launch::launch_with_preflight_using(
         rig.home.path(),
-        LaunchKind::Forge,
+        LaunchKind::Prism,
         true,
         1,
         &mut |home, kind, overlay| {
-            assert_eq!(kind, LaunchKind::Forge);
-            launch::dispatch_forge_with(home, overlay, &|_root| exe.clone(), &mut |cmd| {
+            assert_eq!(kind, LaunchKind::Prism);
+            launch::dispatch_prism_with(home, overlay, &|_root| exe.clone(), &mut |cmd| {
                 let args = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
                 *record.lock().unwrap() = Some((PathBuf::from(cmd.get_program()), args));
                 Ok(())
@@ -164,7 +164,7 @@ struct Run {
 
 fn go_through(rig: &Rig) -> Run {
     let before_setup = status_of(rig);
-    assert_eq!(rig.run(&Fake::new(), setup::Kind::Forge), setup::Outcome::Done);
+    assert_eq!(rig.run(&Fake::new(), setup::Kind::Prism), setup::Outcome::Done);
     let events = rig.events();
     let after_setup = status_of(rig);
     let launch = launch_of(rig);
@@ -229,4 +229,7 @@ fn leftover_files_from_other_clients_are_never_touched() {
     assert!(parse_setup_kind("lunar").is_err());
     assert!(parse_launcher_kind("lunar").is_err());
     assert_eq!(theme::config_path("lunar", None), None);
+    assert!(parse_setup_kind("forge").is_err());
+    assert!(parse_launcher_kind("forge").is_err());
+    assert_eq!(theme::config_path("forge", Some("/i/.minecraft")), None);
 }

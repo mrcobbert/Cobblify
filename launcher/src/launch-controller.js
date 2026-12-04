@@ -1,5 +1,5 @@
 import {
-  launchForge,
+  launchPrism,
   launchPreferences,
   lobbyState,
   acknowledgeLobbySnapshot,
@@ -37,7 +37,7 @@ export function createLaunchController(invoke, { onChange } = {}) {
   /** @type {'idle' | 'loading' | 'done'} */
   let launchPhase = "idle";
   /**
-   * @type {'forge' | null} The target that owns the current launch session,
+   * @type {'prism' | null} The target that owns the current launch session,
    * from the click until the session resets to idle.
    */
   let launchKind = null;
@@ -137,7 +137,7 @@ export function createLaunchController(invoke, { onChange } = {}) {
   }
 
   /**
-   * @param {'forge'} kind
+   * @param {'prism'} kind
    * @param {{ onLaunchReply: (reply: any) => void, onProgressStart: () => void }} hooks
    */
   async function launch(kind, hooks) {
@@ -154,7 +154,7 @@ export function createLaunchController(invoke, { onChange } = {}) {
     const gen = ++operationGen;
     notify();
     try {
-      const reply = await launchForge(invoke, confirmedOverlay);
+      const reply = await launchPrism(invoke, confirmedOverlay);
       if (gen !== operationGen) return;
       launchBusy = false;
       if (reply.status === "launched") {

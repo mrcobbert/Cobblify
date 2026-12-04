@@ -45,7 +45,7 @@ const connAnnounce = el("conn-announce");
  * The Tauri bridge is injected by the app shell (withGlobalTauri). Outside it -
  * `npm run dev` in a browser - fall back to a stub so the whole flow can be
  * watched without touching the real Prism instance or the mod's lobby.json.
- *   ?state=forgeReady|prismSetup|prismNoInstances|…  picks the initial setup case (setup-fixtures.js)
+ *   ?state=prismReady|prismSetup|prismNoInstances|…  picks the initial setup case (setup-fixtures.js)
  *   ?update=consent|checking|available|critical|downloading|…  updater state
  *   ?ctx=lobby|unsupported|disconnected  lobby dashboard / disconnected
  *   ?outcome=not_loaded|not_started  how a preview launch ends (launch_progress' outcome)
@@ -133,7 +133,7 @@ function previewInvoke(command, args) {
   }
 
   if (command === "begin_setup") {
-    return Promise.resolve(previewSetupRun(args?.kind ?? "forge", 1));
+    return Promise.resolve(previewSetupRun(args?.kind ?? "prism", 1));
   }
   if (command === "resume_setup") {
     if (!previewFailed || previewFailed.kind !== args?.kind) return Promise.reject("nothing_to_resume");
@@ -146,7 +146,7 @@ function previewInvoke(command, args) {
   }
 
   if (command === "get_launcher") {
-    const kind = args?.kind ?? "forge";
+    const kind = args?.kind ?? "prism";
     setTimeout(() => previewInstalled.add(kind), 2400);
     return Promise.resolve({ installed: false, download_url: "https://prismlauncher.org/download/" });
   }
@@ -221,7 +221,7 @@ function previewInvoke(command, args) {
     return Promise.resolve();
   }
 
-  if (command === "launch_forge") {
+  if (command === "launch_prism") {
     previewLaunchAt = Date.now();
     return Promise.resolve({
       status: "launched",
@@ -259,13 +259,13 @@ function previewInvoke(command, args) {
   if (command === "launch_progress") {
     const q = new URLSearchParams(location.search);
     const t = previewLaunchAt ? Date.now() - previewLaunchAt : 0;
-    const prefix = "forge_";
+    const prefix = "prism_";
     const outcome = q.get("outcome");
     if (outcome && t >= 2300) return Promise.resolve({ stage: `${prefix}discovered`, percent: 60, outcome });
     // A new instance's first launch: Prism downloads Minecraft first (prototype pacing).
     const download = q.get("first") ? 3200 : 0;
     if (download && t >= 900 && t < 900 + download) {
-      return Promise.resolve({ stage: "forge_downloading", percent: 22 });
+      return Promise.resolve({ stage: "prism_downloading", percent: 22 });
     }
     const steps = [
       [3000 + download, "settled", 100],
@@ -660,7 +660,7 @@ let lastStatusRev = -1;
 
 /**
  * Applies a status reply. A reply carrying an older `rev` than the last one applied is a refresh that read the
- * clients before a newer publish (a setup finishing) and is ignored (code review round 1, I2). Replies without a
+ * setup before a newer publish (a setup finishing) and is ignored (code review round 1, I2). Replies without a
  * `rev` (an error made here) always apply.
  */
 function setStatus(status) {
@@ -912,7 +912,7 @@ function startProgressPolling() {
           progressWaiting = waiting;
           refreshUi();
         }
-        if (p.stage === "forge_settled") {
+        if (p.stage === "prism_settled") {
           launchController.settleLaunchPhase();
         }
       }

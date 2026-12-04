@@ -58,10 +58,10 @@ mod issue {
     pub const PRISM_NEW_SETUP: &str = "prism_new_setup";
 }
 
-/// Prism's outcome: the one install target (`kind` "forge" on the wire).
+/// Prism's outcome: the one install target (`kind` "prism" on the wire).
 #[derive(Clone, Serialize)]
 struct TargetStatus {
-    /// "forge" (Prism)
+    /// "prism"
     kind: &'static str,
     /// "ready" | "blocked" | "absent" | "error"
     state: &'static str,
@@ -117,7 +117,7 @@ struct Status {
     mod_version: Option<String>,
     targets: Vec<TargetStatus>,
     /// The cache's revision: every publish into the managed `Status` bumps it (`commit_status`,
-    /// `republish`). A refresh that read the clients before a newer publish (a setup finishing)
+    /// `republish`). A refresh that read Prism before a newer publish (a setup finishing)
     /// is dropped at commit, and the frontend ignores a reply older than the last it applied.
     rev: u64,
 }
@@ -172,7 +172,7 @@ struct PrismProbe<'a> {
 /// Prism set up before with other pins: shown as set up, with its new setup to run. Nothing
 /// is written for it.
 fn prism_new_setup() -> TargetStatus {
-    let mut t = TargetStatus::new("forge", "absent", "Prism needs a new setup.")
+    let mut t = TargetStatus::new("prism", "absent", "Prism needs a new setup.")
         .with_issue(issue::PRISM_NEW_SETUP);
     t.set_up = true;
     t
@@ -195,19 +195,19 @@ fn prism_status(
     else {
         return match jar {
             _ if !probe.installed => {
-                TargetStatus::new("forge", "absent", "Prism Launcher is not installed.")
+                TargetStatus::new("prism", "absent", "Prism Launcher is not installed.")
                     .with_issue(issue::MISSING_LAUNCHER)
             }
-            Err(e) => TargetStatus::new("forge", "error", "Setup failed.")
+            Err(e) => TargetStatus::new("prism", "error", "Setup failed.")
                 .with_issue(issue::SETUP_ERROR)
                 .with_detail(e.clone()),
-            Ok(_) => TargetStatus::new("forge", "absent", "Set up Prism."),
+            Ok(_) => TargetStatus::new("prism", "absent", "Set up Prism."),
         };
     };
     let jar = match jar {
         Ok(jar) => jar,
         Err(e) => {
-            let mut t = TargetStatus::new("forge", "error", "Setup failed.")
+            let mut t = TargetStatus::new("prism", "error", "Setup failed.")
                 .with_issue(issue::SETUP_ERROR)
                 .with_detail(e.clone());
             t.set_up = true;
@@ -219,13 +219,13 @@ fn prism_status(
     if target.pins != ornithe::pins_id(probe.pins, probe.os) || !ornithe::pins_in_place(&game, &pins) {
         return prism_new_setup();
     }
-    let mut t = TargetStatus::new("forge", "ready", "Prism 1.8.9");
+    let mut t = TargetStatus::new("prism", "ready", "Prism 1.8.9");
     t.install_path = Some(game.join("mods").join(&jar.name));
     t.set_up = true;
     let scan = (probe.game)(&root);
     if mode == Refresh::Write && !scan.running && scan.complete {
         if let Err(e) = ornithe::place(&root, &game, &pins, jar) {
-            let mut failed = TargetStatus::new("forge", "error", "Setup failed.")
+            let mut failed = TargetStatus::new("prism", "error", "Setup failed.")
                 .with_issue(issue::SETUP_ERROR)
                 .with_detail(e);
             failed.set_up = true;
@@ -362,11 +362,11 @@ fn open_info(state: tauri::State<'_, open_info::OpenInfo>) -> open_info::OpenInf
     state.inner().clone()
 }
 
-/// The accent and font of the client `kind` plays with ("forge" = Prism). Read-only.
+/// The accent and font of the client `kind` ("prism") plays with. Read-only.
 #[tauri::command]
 fn game_theme(kind: String) -> Result<theme::GameTheme, String> {
     let home = home()?;
-    let game_dir = if kind == "forge" {
+    let game_dir = if kind == "prism" {
         ornithe::saved_game_dir(&home).map(|d| d.display().to_string())
     } else {
         None
@@ -453,7 +453,7 @@ async fn refresh_setup(
 
 fn parse_setup_kind(kind: &str) -> Result<setup::Kind, String> {
     match kind {
-        "forge" => Ok(setup::Kind::Forge),
+        "prism" => Ok(setup::Kind::Prism),
         _ => Err("Unknown launcher kind.".to_string()),
     }
 }
@@ -495,7 +495,7 @@ fn prism_data() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// Starts setting up `kind` ("forge" = Prism) from check 1. Prism always gets Cobblify's
+/// Starts setting up `kind` ("prism") from check 1. Prism always gets Cobblify's
 /// own Ornithe instance (the saved one, else the one Cobblify made, else a new one -
 /// `setup::choose_instance`). Replies with the first snapshot; progress follows on
 /// `setup://progress`. Refused with "busy" (etc.) while anything else holds the lifecycle -
@@ -566,7 +566,7 @@ struct LauncherInfo {
 
 fn parse_launcher_kind(kind: &str) -> Result<&'static str, String> {
     match kind {
-        "forge" => Ok("forge"),
+        "prism" => Ok("prism"),
         _ => Err("Unknown launcher kind.".to_string()),
     }
 }
@@ -1072,7 +1072,7 @@ fn prune_guards(
 
 /// A game log touched at or after the aborted launch's baseline and this
 /// recently means a game from that launch is actively booting.
-const FML_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_secs(15);
+const LOADER_LOG_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Post-abort admission decision, pure over one probe result so the whole
 /// matrix is testable. There is deliberately NO time-based cooldown layer:
@@ -1097,7 +1097,7 @@ fn abort_admission(probe: lobby::AdmissionProbe) -> AbortAdmission {
 /// Activity probe: MTIME ONLY, no contents are read. A game log touched at
 /// or after the aborted launch's baseline and still recent means that
 /// launch's game is booting right now.
-fn fml_log_active(
+fn loader_log_active(
     mtime: Option<SystemTime>,
     baseline: SystemTime,
     now: SystemTime,
@@ -1109,13 +1109,13 @@ fn fml_log_active(
         return false;
     }
     match now.duration_since(mtime) {
-        Ok(age) => age < FML_ACTIVE_WINDOW,
+        Ok(age) => age < LOADER_LOG_ACTIVE_WINDOW,
         // A log stamped in the future is fresher than now, not stale.
         Err(_) => true,
     }
 }
 
-fn fml_log_mtime(home: &Path) -> Option<SystemTime> {
+fn loader_log_mtime(home: &Path) -> Option<SystemTime> {
     let path = ornithe::saved_game_dir(home)?.join("logs/latest.log");
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
@@ -1146,7 +1146,7 @@ fn apply_abort_admission(
 
 /// Production route probe for a recorded abort: the game log's activity (mtime only).
 fn route_probe(home: &Path, record: &lobby::UnprovenAbort) -> lobby::AdmissionProbe {
-    if fml_log_active(fml_log_mtime(home), record.baseline, SystemTime::now()) {
+    if loader_log_active(loader_log_mtime(home), record.baseline, SystemTime::now()) {
         lobby::AdmissionProbe::Indeterminate
     } else {
         lobby::AdmissionProbe::Clean
@@ -1281,7 +1281,7 @@ async fn launch_target(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-async fn launch_forge(
+async fn launch_prism(
     expected_use_external_overlay: bool,
     session: tauri::State<'_, SessionParts>,
     updater_service: tauri::State<'_, updater::UpdaterService>,
@@ -1292,14 +1292,14 @@ async fn launch_forge(
             "Install the required Cobblify update before starting another game.".into(),
         ));
     }
-    launch_target(LaunchKind::Forge, expected_use_external_overlay, session).await
+    launch_target(LaunchKind::Prism, expected_use_external_overlay, session).await
 }
 
 /// Stepped progress for the launch key, and the launch's outcome. Stats the game's log (Fabric's
 /// `logs/latest.log` in the Ornithe instance), ignores it unless its mtime is at or after this
 /// session's baseline (defeating the stale hard-linked latest.log), reads it, and maps the
 /// highest milestone line to a bar stage. Any missing/unreadable log or unset baseline reports
-/// the "fired" baseline - never an error. Only milestone and verdict substrings are inspected;
+/// the `prism_fired` baseline - never an error. Only milestone and verdict substrings are inspected;
 /// full log contents are never returned or logged.
 ///
 /// The outcome (`not_loaded` / `not_started`, see `progress::LoadWatch`) and `loaded` (a fresh
@@ -1314,9 +1314,9 @@ fn compute_launch_progress(progress: &mut ProgressState) -> progress::Progress {
 
 fn fired_progress(downloading: bool) -> progress::Progress {
     if downloading {
-        progress::progress_forge_downloading()
+        progress::progress_prism_downloading()
     } else {
-        progress::progress_for_forge(progress::Milestone::Fired, false)
+        progress::progress_for_prism(progress::Milestone::Fired, false)
     }
 }
 
@@ -1377,7 +1377,7 @@ fn compute_launch_progress_in(
             progress.steady_polls = steady;
             progress.last_mtime = mtime;
             let settled = milestone == progress::Milestone::Mixing && steady >= 2;
-            progress::progress_for_forge(milestone, settled)
+            progress::progress_for_prism(milestone, settled)
         }
     };
     bar.outcome = match outcome {
@@ -1470,7 +1470,7 @@ mod tests {
                 prism::tests::write_accounts(&data, prism::tests::SIGNED_IN);
             }
         });
-        assert_eq!(rig.run(&world, setup::Kind::Forge), setup::Outcome::Done);
+        assert_eq!(rig.run(&world, setup::Kind::Prism), setup::Outcome::Done);
         assert_eq!(
             seen.lock().unwrap().clone(),
             Some((Ok(Refresh::ReadOnly), "ready", None, true)),
@@ -1493,7 +1493,7 @@ mod tests {
             .coordinator
             .lock()
             .unwrap()
-            .try_begin_setup(setup::Kind::Forge)
+            .try_begin_setup(setup::Kind::Prism)
             .unwrap();
         let refused = parts.coordinator.lock().unwrap().try_launch().unwrap_err();
         assert!(matches!(
@@ -1504,7 +1504,7 @@ mod tests {
     }
 
     fn t(state: &'static str) -> TargetStatus {
-        TargetStatus::new("forge", state, format!("prism-{state}"))
+        TargetStatus::new("prism", state, format!("prism-{state}"))
     }
 
     fn agg(target: TargetStatus) -> Status {
@@ -1513,7 +1513,7 @@ mod tests {
 
     fn prism_view(set_up: bool) -> TargetStatus {
         let mut t = TargetStatus::new(
-            "forge",
+            "prism",
             if set_up { "ready" } else { "absent" },
             "Prism 1.8.9",
         );
@@ -1544,10 +1544,10 @@ mod tests {
 
         let cached = status.lock().unwrap().clone();
         assert_eq!(cached.state, "ready", "the cache keeps the completed setup");
-        assert!(cached.targets.iter().any(|t| t.kind == "forge" && t.set_up));
+        assert!(cached.targets.iter().any(|t| t.kind == "prism" && t.set_up));
         assert_eq!(cached.rev, published.rev, "the stale refresh wrote nothing");
         assert_eq!(reply.state, "ready", "the refresh answers with the current status");
-        assert!(reply.targets.iter().any(|t| t.kind == "forge" && t.set_up));
+        assert!(reply.targets.iter().any(|t| t.kind == "prism" && t.set_up));
         assert_eq!(reply.rev, published.rev);
     }
 
@@ -1619,8 +1619,8 @@ mod tests {
 
     #[test]
     fn parse_launcher_kind_rejects_unknown_values() {
-        assert!(parse_launcher_kind("forge").is_ok());
-        assert!(parse_launcher_kind("curseforge").is_err());
+        assert!(parse_launcher_kind("prism").is_ok());
+        assert!(parse_launcher_kind("other").is_err());
         assert!(parse_launcher_kind("../etc").is_err());
     }
 
@@ -1773,11 +1773,11 @@ mod tests {
             };
             let mut env = FakeEnv::new(SystemTime::now());
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!((p.stage, p.percent), ("forge_downloading", 22));
+            assert_eq!((p.stage, p.percent), ("prism_downloading", 22));
             assert!(p.outcome.is_none());
             env.advance(600);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_downloading", "downloads take as long as they take");
+            assert_eq!(p.stage, "prism_downloading", "downloads take as long as they take");
             assert!(p.outcome.is_none(), "no verdict while nothing has started");
             assert!(ornithe::load_target(home.path()).unwrap().first_launch_pending);
 
@@ -1788,7 +1788,7 @@ mod tests {
             )
             .unwrap();
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_attached");
+            assert_eq!(p.stage, "prism_attached");
             assert!(
                 !ornithe::load_target(home.path()).unwrap().first_launch_pending,
                 "cleared once the game started loading"
@@ -1800,7 +1800,7 @@ mod tests {
                 ..ProgressState::default()
             };
             let p = compute_launch_progress_in(&mut next, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_fired");
+            assert_eq!(p.stage, "prism_fired");
         }
 
         /// A saved Ornithe instance (its first launch done) watched from `baseline`; returns
@@ -1867,11 +1867,11 @@ mod tests {
                 env.advance(1);
                 p = compute_launch_progress_in(&mut st, home.path(), &mut env);
             }
-            assert_eq!(p.stage, "forge_settled", "the log went quiet after Cobblify's ready line");
+            assert_eq!(p.stage, "prism_settled", "the log went quiet after Cobblify's ready line");
             assert!(p.outcome.is_none());
             let wire = serde_json::to_value(&p).unwrap();
             assert_eq!(wire["loaded"], false, "settled alone is not loaded");
-            assert_eq!(wire["stage"], "forge_settled");
+            assert_eq!(wire["stage"], "prism_settled");
             // The ceiling still runs after settled: the mod never ticked.
             env.advance(121);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
@@ -1918,12 +1918,12 @@ mod tests {
 ";
             fabric_log(&game, header);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_attached");
+            assert_eq!(p.stage, "prism_attached");
             assert!(p.outcome.is_none(), "a list still being written decides nothing");
             fabric_log(&game, &format!("{header}[12:00:02] [main/INFO]: next\n"));
             env.advance(1);
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_attached");
+            assert_eq!(p.stage, "prism_attached");
             assert_eq!(p.outcome, Some(progress::Outcome::NotLoaded));
             assert_eq!(serde_json::to_value(&p).unwrap()["outcome"], "not_loaded");
         }
@@ -1934,7 +1934,7 @@ mod tests {
             let mut st = ProgressState::default();
             let mut env = FakeEnv::new(SystemTime::now());
             let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
-            assert_eq!(p.stage, "forge_fired");
+            assert_eq!(p.stage, "prism_fired");
             assert!(p.outcome.is_none());
         }
     }
@@ -2365,15 +2365,15 @@ mod tests {
         assert!(parts.lobby.lock().unwrap().unproven_abort().is_some());
     }
 
-    /// Forge's route probe is mtime-only: a log touched at or after the
+    /// The loader log probe is mtime-only: a log touched at or after the
     /// aborted launch's baseline and still recent means a game is booting.
     #[test]
-    fn the_forge_activity_probe_reads_only_mtimes() {
+    fn the_loader_log_activity_probe_reads_only_mtimes() {
         let baseline = SystemTime::now();
         let now = baseline + std::time::Duration::from_secs(5);
-        assert!(!fml_log_active(None, baseline, now), "no log: quiet");
+        assert!(!loader_log_active(None, baseline, now), "no log: quiet");
         assert!(
-            !fml_log_active(
+            !loader_log_active(
                 Some(baseline - std::time::Duration::from_secs(1)),
                 baseline,
                 now
@@ -2381,31 +2381,31 @@ mod tests {
             "a pre-baseline log belongs to an older launch"
         );
         assert!(
-            fml_log_active(Some(baseline), baseline, now),
+            loader_log_active(Some(baseline), baseline, now),
             "touched at the baseline, 5 s ago: actively booting"
         );
         assert!(
-            !fml_log_active(
+            !loader_log_active(
                 Some(baseline),
                 baseline,
-                baseline + FML_ACTIVE_WINDOW
+                baseline + LOADER_LOG_ACTIVE_WINDOW
             ),
             "15 s of silence is quiet"
         );
     }
 
     #[test]
-    fn the_forge_route_refuses_while_its_log_is_active_and_admits_when_quiet() {
+    fn the_prism_route_refuses_while_its_log_is_active_and_admits_when_quiet() {
         let clock = lobby::ManualClock::new();
         let parts = abort_parts(&clock);
         assert!(
             apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Indeterminate).is_some(),
-            "an active fml log refuses"
+            "an active loader log refuses"
         );
         assert_eq!(
             apply_abort_admission(&parts, |_| lobby::AdmissionProbe::Clean),
             None,
-            "a quiet fml log admits"
+            "a quiet loader log admits"
         );
         assert!(
             parts.lobby.lock().unwrap().unproven_abort().is_some(),
@@ -2505,7 +2505,7 @@ fn main() {
             reset_session_end,
             abort_launch_session,
             quit_app,
-            launch_forge,
+            launch_prism,
             launch_progress,
             open_info,
             game_theme,

@@ -5,24 +5,24 @@ import { readFileSync } from "node:fs";
 import { CHECKS, blocksLaunch, homeModel, launchHero, setupPct, sheetModel, stuckAfter } from "./ui/model.js";
 
 /* status targets shaped like main.rs TargetStatus (installed / set_up) */
-const forgeT = (o = {}) => ({ kind: "forge", state: "absent", installed: true, set_up: false, ...o });
-const FORGE_READY = forgeT({ state: "ready", set_up: true });
-const FORGE_MISSING = forgeT({ issue: "missing_launcher", installed: false });
-const st = (forge) => ({ state: "blocked", targets: [forge] });
+const prismT = (o = {}) => ({ kind: "prism", state: "absent", installed: true, set_up: false, ...o });
+const PRISM_READY = prismT({ state: "ready", set_up: true });
+const PRISM_MISSING = prismT({ issue: "missing_launcher", installed: false });
+const st = (target) => ({ state: "blocked", targets: [target] });
 
-const prismReady = { state: "ready", targets: [FORGE_READY] };
-const nothing = st(FORGE_MISSING);
-const snap = (check, o = {}) => ({ gen: 1, kind: "forge", check, phase: "running", ...o });
+const prismReady = { state: "ready", targets: [PRISM_READY] };
+const nothing = st(PRISM_MISSING);
+const snap = (check, o = {}) => ({ gen: 1, kind: "prism", check, phase: "running", ...o });
 const setupOf = (s, stuckAt = null) => ({ snap: s, stuckAt });
 
 // ── launch ─────────────────────────────────────────────────────────────────────────────────
 
 test("launch phases follow the backend's stages", () => {
-  assert.deepEqual(launchHero("forge_fired"), { kind: "prog", label: "Opening Prism", pct: 10 });
-  assert.deepEqual(launchHero("forge_attached").label, "Starting Minecraft");
-  assert.deepEqual(launchHero("forge_discovered").label, "Loading mods");
-  assert.deepEqual(launchHero("forge_mixing"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
-  assert.deepEqual(launchHero("forge_settled"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
+  assert.deepEqual(launchHero("prism_fired"), { kind: "prog", label: "Opening Prism", pct: 10 });
+  assert.deepEqual(launchHero("prism_attached").label, "Starting Minecraft");
+  assert.deepEqual(launchHero("prism_discovered").label, "Loading mods");
+  assert.deepEqual(launchHero("prism_mixing"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
+  assert.deepEqual(launchHero("prism_settled"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
   assert.deepEqual(launchHero(null).label, "Opening Prism");
 });
 
@@ -44,8 +44,8 @@ test("every stage the backend sends has its own launch phase; none mentions Hypi
 });
 
 test("a quiet log is no proof the game is up: home never shows Join Hypixel, the dashboard does", () => {
-  assert.deepEqual(launchHero("forge_settled"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
-  assert.doesNotMatch(launchHero("forge_settled").label, /Hypixel|Joining/);
+  assert.deepEqual(launchHero("prism_settled"), { kind: "prog", label: "Adding Cobblify", pct: 85 });
+  assert.doesNotMatch(launchHero("prism_settled").label, /Hypixel|Joining/);
 });
 
 test("settings lock: while launching, then during the game", () => {
@@ -55,10 +55,10 @@ test("settings lock: while launching, then during the game", () => {
 });
 
 test("a made instance's first launch shows Downloading Minecraft at 22%", () => {
-  assert.deepEqual(launchHero("forge_downloading"), { kind: "prog", label: "Downloading Minecraft", pct: 22 });
+  assert.deepEqual(launchHero("prism_downloading"), { kind: "prog", label: "Downloading Minecraft", pct: 22 });
   const m = homeModel({
     status: prismReady,
-    launch: { kind: "forge", phase: "loading", stage: "forge_downloading", waiting: true },
+    launch: { kind: "prism", phase: "loading", stage: "prism_downloading", waiting: true },
   });
   assert.deepEqual(m.hero, { kind: "prog", label: "Downloading Minecraft", pct: 22 }, "Prism downloading is not a wait");
   assert.equal(m.said, "Downloading Minecraft");
@@ -66,9 +66,9 @@ test("a made instance's first launch shows Downloading Minecraft at 22%", () => 
 });
 
 test("no game 15 s after the click, Prism still up: Waiting for Prism, no error, no Cancel", () => {
-  assert.deepEqual(launchHero("forge_fired", true), { kind: "prog", label: "Waiting for Prism", pct: 10 });
-  assert.equal(launchHero("forge_attached", true).label, "Starting Minecraft", "a game is up: the phases go on");
-  const m = homeModel({ status: prismReady, launch: { kind: "forge", phase: "loading", stage: "forge_fired", waiting: true } });
+  assert.deepEqual(launchHero("prism_fired", true), { kind: "prog", label: "Waiting for Prism", pct: 10 });
+  assert.equal(launchHero("prism_attached", true).label, "Starting Minecraft", "a game is up: the phases go on");
+  const m = homeModel({ status: prismReady, launch: { kind: "prism", phase: "loading", stage: "prism_fired", waiting: true } });
   assert.equal(m.hero.label, "Waiting for Prism");
   assert.equal(m.said, "Waiting for Prism");
   assert.deepEqual(m.keys, []);
@@ -91,7 +91,7 @@ test("Cobblify didn't load: Try again, with the not-loaded under-row", () => {
 test("an outcome gives way to a new launch", () => {
   const relaunch = homeModel({
     status: prismReady,
-    launch: { kind: "forge", phase: "loading", busy: true, outcome: "not_loaded" },
+    launch: { kind: "prism", phase: "loading", busy: true, outcome: "not_loaded" },
   });
   assert.equal(relaunch.hero.label, "Opening Prism");
   assert.equal(relaunch.under, null);
@@ -102,13 +102,13 @@ test("an outcome gives way to a new launch", () => {
 test("launching: the key is the progress, and nothing else (no Cancel)", () => {
   const m = homeModel({
     status: prismReady,
-    launch: { kind: "forge", phase: "loading", stage: "forge_mixing" },
+    launch: { kind: "prism", phase: "loading", stage: "prism_mixing" },
   });
   assert.equal(m.sel, "prism");
   assert.equal(m.launching, true);
   assert.deepEqual(m.hero, { kind: "prog", label: "Adding Cobblify", pct: 85 });
   assert.deepEqual(m.keys, []);
-  const busy = homeModel({ status: prismReady, launch: { kind: "forge", phase: "loading", busy: true } });
+  const busy = homeModel({ status: prismReady, launch: { kind: "prism", phase: "loading", busy: true } });
   assert.equal(busy.hero.label, "Opening Prism");
 });
 
@@ -143,12 +143,12 @@ test("Prism set up shows Launch and the whole island", () => {
 });
 
 test("set up counts a ready target from a reply without the 0.18 facts", () => {
-  const old = { state: "ready", targets: [{ kind: "forge", state: "ready" }] };
+  const old = { state: "ready", targets: [{ kind: "prism", state: "ready" }] };
   assert.deepEqual(homeModel({ status: old }).hero, { kind: "play" });
 });
 
 test("a set-up Prism whose files couldn't be updated runs its setup again from Try again", () => {
-  const m = homeModel({ status: st(forgeT({ state: "error", issue: "setup_error", set_up: true })) });
+  const m = homeModel({ status: st(prismT({ state: "error", issue: "setup_error", set_up: true })) });
   assert.deepEqual(m.hero, { kind: "act", label: "Try again", act: "repair-setup" });
   assert.equal(m.sel, "prism");
   assert.equal(m.said, "Setup didn't finish. Play waits until setup finishes.");
@@ -173,7 +173,7 @@ test("loading and a top-level error", () => {
 test("first run: Set up Prism, alone, no island, installed or not", () => {
   const combos = [
     [nothing, "Cobblify runs in Prism Launcher, which downloads first."],
-    [st(forgeT()), "Set up Cobblify in Prism Launcher."],
+    [st(prismT()), "Set up Cobblify in Prism Launcher."],
   ];
   for (const [status, said] of combos) {
     const m = homeModel({ status });
@@ -220,7 +220,7 @@ test("setup: the long checks name themselves", () => {
   const java = homeModel({ status: nothing, setup: setupOf(snap(4, { label: "java" })) });
   assert.deepEqual(java.hero, { kind: "slim", label: "Downloading Java 25", pct: 67 });
   assert.equal(java.said, "Downloading Java 25.");
-  const mods = homeModel({ status: nothing, setup: { snap: { kind: "forge", check: 4, phase: "running", label: "mods" } } });
+  const mods = homeModel({ status: nothing, setup: { snap: { kind: "prism", check: 4, phase: "running", label: "mods" } } });
   assert.deepEqual(mods.hero, { kind: "slim", label: "Downloading mods", pct: 67 });
 });
 
@@ -334,7 +334,7 @@ test("the dev switch keeps the click while the save is in flight", () => {
 /* ---------- Prism after the Ornithe update ---------- */
 
 test("Prism set up before with other pins: home shows Set up with the new-setup line, never Launch", () => {
-  const renew = forgeT({ state: "absent", issue: "prism_new_setup", installed: true, set_up: true });
+  const renew = prismT({ state: "absent", issue: "prism_new_setup", installed: true, set_up: true });
   const m = homeModel({ status: st(renew) });
   assert.equal(m.sel, "prism", "Prism stays on the home");
   assert.deepEqual(m.hero, { kind: "act", label: "Set up", act: "repair-setup" });
