@@ -29,6 +29,17 @@ public final class StatusPing {
         long now();
     }
 
+    /**
+     * Told the time left before every blocking read, in ms (at least 1), so the caller can bound that read (the game
+     * sets the socket's read timeout to it, capped at its own per-read limit).
+     */
+    public interface Budget {
+        void beforeRead(int remainingMs) throws IOException;
+    }
+
+    /** No per-read bound (tests on in-memory streams). */
+    public static final Budget UNBOUNDED = remainingMs -> { };
+
     /** A host name and port from the server address the player typed. */
     public static final class HostPort {
         public final String host;
@@ -128,16 +139,34 @@ public final class StatusPing {
         return frame(b);
     }
 
-    /** A VarInt of at most 5 bytes. */
+    /** A VarInt of at most 5 bytes, read without a deadline. */
     public static int readVarInt(InputStream in) throws IOException {
+        return readVarInt(in, null, 0L, UNBOUNDED);
+    }
+
+    /**
+     * A VarInt of at most 5 bytes whose fifth byte carries only the top 4 bits of an int (anything above overflows
+     * 32 bits and is rejected). With a {@code clock}, each byte's read is bounded by the time left to
+     * {@code deadlineNanos} through {@code budget}.
+     */
+    static int readVarInt(InputStream in, Nanos clock, long deadlineNanos, Budget budget) throws IOException {
         int value = 0;
         for (int i = 0; i < 5; i++) {
+            if (clock != null) budget.beforeRead(remainingMs(clock, deadlineNanos));
             int b = in.read();
             if (b < 0) throw new EOFException("end of stream in VarInt");
+            if (i == 4 && (b & 0xF0) != 0) throw new IOException("VarInt overflows 32 bits");
             value |= (b & 0x7F) << (7 * i);
             if ((b & 0x80) == 0) return value;
         }
         throw new IOException("VarInt too long");
+    }
+
+    /** Whole ms left to the deadline, at least 1; throws once it has passed. */
+    private static int remainingMs(Nanos clock, long deadlineNanos) throws IOException {
+        long left = deadlineNanos - clock.now();
+        if (left <= 0) throw new IOException("deadline");
+        return (int) Math.max(1L, Math.min(Integer.MAX_VALUE, left / 1_000_000L));
     }
 
     private static int readVarInt(byte[] b, int[] pos) throws IOException {
@@ -145,23 +174,31 @@ public final class StatusPing {
         for (int i = 0; i < 5; i++) {
             if (pos[0] >= b.length) throw new IOException("frame ends in VarInt");
             int x = b[pos[0]++] & 0xFF;
+            if (i == 4 && (x & 0xF0) != 0) throw new IOException("VarInt overflows 32 bits");
             value |= (x & 0x7F) << (7 * i);
             if ((x & 0x80) == 0) return value;
         }
         throw new IOException("VarInt too long");
     }
 
-    /**
-     * One frame's body (id + data), length between 1 and {@code max}; past {@code deadlineNanos} on {@code clock} it
-     * throws, checked after every read so a slow trickle cannot hold the probe open.
-     */
+    /** {@link #readFrame(InputStream, int, Nanos, long, Budget)} with no per-read bound. */
     public static byte[] readFrame(InputStream in, int max, Nanos clock, long deadlineNanos) throws IOException {
-        int len = readVarInt(in);
+        return readFrame(in, max, clock, deadlineNanos, UNBOUNDED);
+    }
+
+    /**
+     * One frame's body (id + data), length between 1 and {@code max}. Before every blocking read (length bytes
+     * included) the time left to {@code deadlineNanos} goes to {@code budget}, and past the deadline it throws, so a
+     * slow trickle cannot hold the probe open beyond it.
+     */
+    public static byte[] readFrame(InputStream in, int max, Nanos clock, long deadlineNanos, Budget budget)
+            throws IOException {
+        int len = readVarInt(in, clock, deadlineNanos, budget);
         if (len < 1 || len > max) throw new IOException("bad frame length " + len);
         byte[] body = new byte[len];
         int got = 0;
         while (got < len) {
-            if (clock.now() - deadlineNanos > 0) throw new IOException("deadline");
+            budget.beforeRead(remainingMs(clock, deadlineNanos));
             int n = in.read(body, got, len - got);
             if (n < 0) throw new EOFException("end of stream in frame");
             got += n;
@@ -194,6 +231,12 @@ public final class StatusPing {
      */
     public static int measure(InputStream in, OutputStream out, String host, int port, long payload, Nanos clock,
                               long deadlineNanos) throws IOException {
+        return measure(in, out, host, port, payload, clock, deadlineNanos, UNBOUNDED);
+    }
+
+    /** As above, each blocking read bounded through {@code budget} by the time left to the deadline. */
+    public static int measure(InputStream in, OutputStream out, String host, int port, long payload, Nanos clock,
+                              long deadlineNanos, Budget budget) throws IOException {
         byte[] hello = handshake(host, port);
         byte[] req = request();
         byte[] both = new byte[hello.length + req.length];
@@ -201,11 +244,11 @@ public final class StatusPing {
         System.arraycopy(req, 0, both, hello.length, req.length);
         out.write(both);
         out.flush();
-        checkResponse(readFrame(in, MAX_RESPONSE, clock, deadlineNanos));
+        checkResponse(readFrame(in, MAX_RESPONSE, clock, deadlineNanos, budget));
         long sent = clock.now();
         out.write(ping(payload));
         out.flush();
-        checkPong(readFrame(in, MAX_PONG, clock, deadlineNanos), payload);
+        checkPong(readFrame(in, MAX_PONG, clock, deadlineNanos, budget), payload);
         long rtt = clock.now() - sent;
         return (int) Math.max(0L, (rtt + 500_000L) / 1_000_000L);
     }

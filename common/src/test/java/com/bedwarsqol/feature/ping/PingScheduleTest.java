@@ -229,6 +229,28 @@ public class PingScheduleTest {
     }
 
     @Test
+    public void aLateHandOffKeepsTheSampleItsRealAge() {
+        // probe starts at 3 s, completes at 3.05 s, the client thread stalls and drains it at 43.02 s (code-1 I3)
+        PingSchedule s = new PingSchedule();
+        s.tick(0, true, C1, false);
+        assertTrue(s.tick(3_000, true, C1, false));
+        s.finish(43_020, 3_050, C1, true, 42);
+        assertEquals(42, s.median());
+        assertEquals("aged from 3.05 s: stale", -1, s.reading(43_020));
+        assertEquals("next probe timed from the drain", 53_020, s.nextAt());
+    }
+
+    @Test
+    public void aCompletionTimeAfterTheDrainCountsAsTheDrain() {
+        PingSchedule s = new PingSchedule();
+        s.tick(0, true, C1, false);
+        assertTrue(s.tick(3_000, true, C1, false));
+        s.finish(3_100, 9_999, C1, true, 42);
+        assertEquals(42, s.reading(3_100 + 29_999));
+        assertEquals(-1, s.reading(3_100 + 30_000));
+    }
+
+    @Test
     public void summaryOncePerMinuteWithCountsOnly() {
         PingSchedule s = new PingSchedule();
         assertNull(s.takeSummary(0));

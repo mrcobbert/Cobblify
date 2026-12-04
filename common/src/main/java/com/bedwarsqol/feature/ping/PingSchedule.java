@@ -81,6 +81,15 @@ public final class PingSchedule {
      * (refused, timed out, malformed). A probe for an old connection only frees the worker and sets the spacing.
      */
     public void finish(long now, int connectionId, boolean ok, int rttMs) {
+        finish(now, now, connectionId, ok, rttMs);
+    }
+
+    /**
+     * As {@link #finish(long, int, boolean, int)}, delivered at {@code now} for a probe that completed at
+     * {@code completedAt} (the worker's clock, same timebase): a sample is aged from when it was measured, so a late
+     * hand-off never makes an old reading fresh; the next probe is still timed from {@code now}.
+     */
+    public void finish(long now, long completedAt, int connectionId, boolean ok, int rttMs) {
         if (!inFlight || connectionId != inFlightConnection) return;
         inFlight = false;
         finishedOnce = true;
@@ -96,7 +105,7 @@ public final class PingSchedule {
             samples[sampleNext] = Math.max(0, rttMs);
             sampleNext = (sampleNext + 1) % SAMPLES;
             if (sampleCount < SAMPLES) sampleCount++;
-            newestAt = now;
+            newestAt = Math.min(now, completedAt);
             lastGap = base;
         } else {
             fails++;

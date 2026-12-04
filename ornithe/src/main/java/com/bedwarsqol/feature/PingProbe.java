@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>The client tick reads the gate ({@link PingGate}) and asks {@link PingSchedule} whether a probe is due; a due
  * probe goes to one daemon thread, which opens a plain JDK socket (no proxy, no Netty) to the game connection's own
- * remote address (already resolved: no DNS), runs {@link StatusPing#measure} with 3 s connect and read timeouts and a
- * 6 s deadline, and closes it. Nothing is sent on the game connection. DiagLog gets a once-a-minute summary of counts
+ * remote address (already resolved: no DNS), runs {@link StatusPing#measure} with a 3 s connect timeout and every
+ * read bounded by 3 s or what is left of a 6 s deadline, whichever is less, and closes it. Nothing is sent on the game connection. DiagLog gets a once-a-minute summary of counts
  * and timings only. Schedule state is touched only on the client thread.
  */
 public final class PingProbe {
@@ -70,11 +70,14 @@ public final class PingProbe {
         final int connectionId;
         final boolean ok;
         final int rttMs;
+        /** When the worker finished, on {@link #now()}'s clock. */
+        final long completedAt;
 
         Result(int connectionId, boolean ok, int rttMs) {
             this.connectionId = connectionId;
             this.ok = ok;
             this.rttMs = rttMs;
+            this.completedAt = now();
         }
     }
 
@@ -101,7 +104,7 @@ public final class PingProbe {
     public static void onClientTick() {
         long now = now();
         Result r = RESULT.getAndSet(null);
-        if (r != null) SCHEDULE.finish(now, r.connectionId, r.ok, r.rttMs);
+        if (r != null) SCHEDULE.finish(now, r.completedAt, r.connectionId, r.ok, r.rttMs);
 
         Minecraft mc = Minecraft.getMinecraft();
         ClientSettings cfg = BedwarsQol.config;
@@ -180,8 +183,10 @@ public final class PingProbe {
             s.setTcpNoDelay(true);
             s.connect(job.address, CONNECT_TIMEOUT_MS);
             s.setSoTimeout(READ_TIMEOUT_MS);
+            // every blocking read waits at most the per-read limit or what is left of the 6 s deadline
             int ms = StatusPing.measure(s.getInputStream(), s.getOutputStream(), job.host, job.port,
-                    System.currentTimeMillis(), System::nanoTime, deadline);
+                    System.currentTimeMillis(), System::nanoTime, deadline,
+                    left -> s.setSoTimeout(Math.min(READ_TIMEOUT_MS, left)));
             return new Result(job.connectionId, true, ms);
         } catch (Throwable t) {
             return new Result(job.connectionId, false, -1);

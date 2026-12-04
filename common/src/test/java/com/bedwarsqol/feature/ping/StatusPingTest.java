@@ -180,6 +180,85 @@ public class StatusPingTest {
     }
 
     @Test
+    public void fifthVarIntByteThatOverflowsIsRejected() throws IOException {
+        // 84 80 80 80 10 is 4294967300: outside 32 bits, must not wrap to 4 (code-1 I2)
+        byte[] frame = {(byte) 0x84, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x10, 0x00, 0x02, '{', '}'};
+        try {
+            StatusPing.readFrame(new ByteArrayInputStream(frame), StatusPing.MAX_RESPONSE, REAL, FAR);
+            fail("expected overflow");
+        } catch (IOException expected) {
+            assertEquals("VarInt overflows 32 bits", expected.getMessage());
+        }
+        // inside a frame body too: a status id that overflows
+        try {
+            StatusPing.checkResponse(new byte[]{(byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x10, 0x00});
+            fail("expected overflow");
+        } catch (IOException expected) {
+            assertEquals("VarInt overflows 32 bits", expected.getMessage());
+        }
+        // the largest legal fifth byte still decodes
+        assertEquals(-1, StatusPing.readVarInt(new ByteArrayInputStream(new byte[]{(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x0F})));
+    }
+
+    /** A stream that hands out one byte per read and moves the fake clock 2.9 s on every read (code-1 I1). */
+    private static final class Trickle extends InputStream {
+        final byte[] data;
+        final long[] clock;
+        int pos;
+
+        Trickle(byte[] data, long[] clock) {
+            this.data = data;
+            this.clock = clock;
+        }
+
+        @Override
+        public int read() {
+            clock[0] += 2_900_000_000L;
+            return pos < data.length ? data[pos++] & 0xFF : -1;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            int x = read();
+            if (x < 0) return -1;
+            b[off] = (byte) x;
+            return 1;
+        }
+    }
+
+    @Test
+    public void everyBlockingReadIsBoundedByTheTimeLeft() {
+        final long[] clock = {0};
+        java.util.List<Integer> budgets = new java.util.ArrayList<Integer>();
+        // a length prefix trickled one continuation byte at a time
+        byte[] slow = {(byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x00};
+        try {
+            StatusPing.readFrame(new Trickle(slow, clock), StatusPing.MAX_RESPONSE, () -> clock[0], 6_000_000_000L,
+                    budgets::add);
+            fail("expected deadline");
+        } catch (IOException expected) {
+            assertEquals("deadline", expected.getMessage());
+        }
+        assertEquals(java.util.Arrays.asList(6_000, 3_100, 200), budgets);
+        assertTrue("stopped before 8.7 s", clock[0] <= 8_700_000_000L);
+    }
+
+    @Test
+    public void bodyReadsAreBoundedToo() {
+        final long[] clock = {0};
+        java.util.List<Integer> budgets = new java.util.ArrayList<Integer>();
+        byte[] frame = {4, 0, 2, '{', '}'};
+        try {
+            StatusPing.readFrame(new Trickle(frame, clock), StatusPing.MAX_RESPONSE, () -> clock[0], 6_000_000_000L,
+                    budgets::add);
+            fail("expected deadline");
+        } catch (IOException expected) {
+            assertEquals("deadline", expected.getMessage());
+        }
+        assertEquals(java.util.Arrays.asList(6_000, 3_100, 200), budgets);
+    }
+
+    @Test
     public void hostPortParsing() {
         assertHp("mc.hypixel.net", 25565, "mc.hypixel.net");
         assertHp("mc.hypixel.net", 25566, " mc.hypixel.net:25566 ");
