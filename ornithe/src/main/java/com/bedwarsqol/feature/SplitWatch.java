@@ -165,19 +165,21 @@ public final class SplitWatch {
     }
 
     /**
-     * Feeds every teammate's distance to the forge to {@link SplitInbound}, then closes the scan. A teammate is one whose
-     * live board colour equals the player's latched colour (so the player's own grey prefix while dead does not hide
-     * them) and whom the engine's latch agrees on.
+     * Feeds every teammate's distance to the forge to {@link SplitInbound}, then closes the scan. Who counts as a
+     * teammate is {@link SplitCheckTeam}: with the engine's latched own colour known, a live board colour equal to it
+     * that the latch agrees on (so the player's own grey prefix while dead does not hide them); while the latch is
+     * unknown, a live board colour equal to the player's live one, as CHECK did before the engine.
      */
     private static void scanTeammates(Minecraft mc, EntityPlayerSP player, long now) {
-        char own = ENGINE.ownColour();
-        if (own == 0) return; // own team unknown: no one can be told apart, so no scan marks anyone away
+        char latched = ENGINE.ownColour();
+        char live = SessionStatsWatch.ownTeamCode();
+        if (SplitCheckTeam.ownColour(latched, live) == 0) return; // own team unknown: no scan marks anyone away
         for (EntityPlayer other : mc.theWorld.playerEntities) {
             if (other == null || other == player) continue;
             String name = other.getName();
             if (name == null) continue;
             char code = TeamColors.code(name);
-            if (code == 0 || Character.toLowerCase(code) != own || !ENGINE.isTeammate(name)) continue;
+            if (!SplitCheckTeam.scans(code, latched, live, latched != 0 && ENGINE.isTeammate(name))) continue;
             if (SessionStatsWatch.isLocalName(name)) continue;
             if (INBOUND.observe(name, distToForge(other), now)) DiagLog.log("split: inbound cue");
         }
