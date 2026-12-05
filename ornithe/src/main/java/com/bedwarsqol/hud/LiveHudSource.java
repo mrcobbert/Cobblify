@@ -5,6 +5,8 @@ import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.HeightLimitCore;
 import com.bedwarsqol.feature.HeightLimitWatch;
 import com.bedwarsqol.feature.KeyFade;
+import com.bedwarsqol.feature.PingProbe;
+import com.bedwarsqol.feature.ping.PingDisplay;
 import com.bedwarsqol.feature.SessionStats;
 import com.bedwarsqol.feature.SessionStatsWatch;
 import com.bedwarsqol.feature.TeamUpgradeCatalog;
@@ -136,11 +138,15 @@ public final class LiveHudSource implements HudSource {
         return TextModules.ping(pingValue(mc));
     }
 
-    /** The player's own latency as the tab list shows it (only read: no packet is sent), or "--". */
+    /**
+     * The measured latency ({@link PingProbe}) while fresh, else the tab-list value when above 1 (Hypixel game servers
+     * list everyone at 1), else "--" ({@link PingDisplay}). Reading the tab list sends nothing.
+     */
     private static String pingValue(Minecraft mc) {
         NetHandlerPlayClient net = mc.getNetHandler();
         NetworkPlayerInfo info = net == null || mc.thePlayer == null ? null : net.getPlayerInfo(mc.thePlayer.getUniqueID());
-        return TextModules.pingText(mc.isSingleplayer(), info != null, info == null ? 0 : info.getResponseTime());
+        return PingDisplay.text(mc.isSingleplayer(), info != null, info == null ? 0 : info.getResponseTime(),
+                PingProbe.reading());
     }
 
     @Override

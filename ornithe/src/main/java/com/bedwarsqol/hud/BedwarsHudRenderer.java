@@ -1,5 +1,7 @@
 package com.bedwarsqol.hud;
 
+import com.bedwarsqol.feature.PingProbe;
+
 import com.bedwarsqol.bedwars.GeneratorTracker;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.ClickCounter;
@@ -1628,6 +1630,7 @@ public class BedwarsHudRenderer {
         HudBox box = textBox(mc, cfg, id, segs, false);
         if (box == null) return;
         if (live(example)) {
+            if (PING_HUD.equals(id)) PingProbe.drawn();
             HudCapture.shared().offerRuns(FPS_HUD.equals(id) ? RewindFormat.HUD_FPS
                     : CPS_HUD.equals(id) ? RewindFormat.HUD_CPS : RewindFormat.HUD_PING, runs);
         }

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.19.0-dev.122",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Fixed", [
+        "Ping shows your real ping in Hypixel games instead of 1. While the Ping HUD is on screen it checks the server every 10 seconds, and backs off if the server stops answering."
+      ]],
+      ["New", [
+        "Ping has an Update setting: Normal checks every 10 seconds, Fast every 5."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.121",
     "channel": "dev",
     "date": "2026-12-04",

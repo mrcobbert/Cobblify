@@ -41,15 +41,6 @@ public class TextModulesTest {
     }
 
     @Test
-    public void pingDashes() {
-        assertEquals("--", TextModules.pingText(true, true, 27));
-        assertEquals("--", TextModules.pingText(false, false, 27));
-        assertEquals("--", TextModules.pingText(false, true, 0));
-        assertEquals("--", TextModules.pingText(false, true, -1));
-        assertEquals("27", TextModules.pingText(false, true, 27));
-    }
-
-    @Test
     public void boxHugsTheText() {
         assertEquals(47f, TextModules.boxWidth(TextModules.fps(150), VANILLA, 1f), 0f);
         assertEquals(48f, TextModules.boxWidth(TextModules.cps(9, 3), VANILLA, 1f), 0f);

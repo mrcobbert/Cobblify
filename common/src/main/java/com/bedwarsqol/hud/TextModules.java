@@ -141,14 +141,6 @@ public final class TextModules {
         return Collections.unmodifiableList(Arrays.asList(s));
     }
 
-    /**
-     * Ping's number: the player's own tab-list latency, or {@code --} in singleplayer, without a tab entry, or while the
-     * server reports none ({@code ms <= 0}).
-     */
-    public static String pingText(boolean singleplayer, boolean hasInfo, int ms) {
-        return singleplayer || !hasInfo || ms <= 0 ? "--" : Integer.toString(ms);
-    }
-
     /** Advance of the runs: each text's advance, the divider {@code LINE_GAP + 1 + LINE_GAP}. */
     public static float segWidth(List<Seg> segs, Advance adv) {
         float w = 0f;

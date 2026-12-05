@@ -99,6 +99,9 @@ public class QueuedWorkScanTest {
                 + "the client thread only through FeatureTasks with the ticket of their arrival (ChatRelay)");
         THREADS.put("feature/PartyRosterWatch.java", "UUID\u2192name lookups through MojangNameResolver under a permit; "
                 + "results only fill PartyNames' concurrent map; no callbacks");
+        THREADS.put("feature/PingProbe.java", "the Ping HUD's status ping: one daemon thread (Cobblify-Ping) takes one "
+                + "job at a time from the client tick, only while the Ping HUD is on screen and no recording plays; "
+                + "the result is a hand-off the client tick polls, no callback");
     }
 
     private static final Pattern THREAD_START = Pattern.compile(
@@ -107,15 +110,20 @@ public class QueuedWorkScanTest {
                     + "|\\bnew\\s+NioEventLoopGroup\\s*\\(");
 
     /**
-     * Network inventory outside {@code openConnection}: each pattern, the only class allowed to use it, and why
-     * (PLAN 2026-12-01 Amendment 10). Scanned over every main source file, not only the four packages.
+     * Network inventory outside {@code openConnection}: each pattern, the only classes allowed to use it, and why
+     * (PLAN 2026-12-01 Amendment 10): every element but the last is an allowed class, the last is the reason.
+     * Scanned over every main source file, not only the four packages.
      */
     private static final Map<String, String[]> SOCKETS = new TreeMap<String, String[]>();
 
     static {
         SOCKETS.put("\\bnew\\s+Socket\\s*\\(", new String[]{"feature/ChatSocket.java",
+                "feature/PingProbe.java",
                 "the chat WebSocket's TCP connection, on its own daemon thread (never the client thread); plain only "
-                + "to a loopback ws:// URL, otherwise the base of the TLS socket; closes while a recording plays"});
+                + "to a loopback ws:// URL, otherwise the base of the TLS socket; closes while a recording plays. "
+                + "PingProbe: the Ping HUD's status ping (PLAN 2026-12-04-ping), a plain socket with no proxy to the "
+                + "game connection's already-resolved remote address on its own daemon thread, 3 s connect and read "
+                + "timeouts, closed after the pong; never while a recording plays"});
         SOCKETS.put("\\.\\s*createSocket\\s*\\(", new String[]{"feature/ChatSocket.java",
                 "the chat WebSocket's TLS: Tls.sslContext() (bundled truststore), SNI and HTTPS endpoint "
                 + "identification, so a certificate for another name fails the handshake"});
@@ -132,6 +140,11 @@ public class QueuedWorkScanTest {
     private static final String[] NETTY_CLIENTS = {"\\bnew\\s+Bootstrap\\s*\\(", "\\bnew\\s+NioEventLoopGroup\\s*\\(",
             "\\bnew\\s+NioSocketChannel\\s*\\(", "\\bNioSocketChannel\\s*\\.\\s*class\\b"};
 
+
+    /** A {@link #SOCKETS} entry's allowed classes: every element but the last (the reason). */
+    private static Set<String> allowed(String[] entry) {
+        return set(java.util.Arrays.copyOf(entry, entry.length - 1));
+    }
 
     private static Set<String> set(String... s) {
         Set<String> out = new TreeSet<String>();
@@ -304,7 +317,7 @@ public class QueuedWorkScanTest {
                             found.put(e.getKey(), where);
                         }
                         where.add(p);
-                        if (!p.equals(e.getValue()[0])) {
+                        if (!allowed(e.getValue()).contains(p)) {
                             outside.add(rel(r, f) + ":" + line(src, m.start()) + " " + m.group().trim());
                         }
                     }
@@ -316,7 +329,7 @@ public class QueuedWorkScanTest {
         assertEquals("no Mojang join and no authlib session service (sign-in uses the Mojang chat key)",
                 Collections.<String>emptyList(), joins);
         for (Map.Entry<String, String[]> e : SOCKETS.entrySet()) {
-            assertEquals("stale entry " + e.getKey(), set(e.getValue()[0]), found.get(e.getKey()));
+            assertEquals("stale entry " + e.getKey(), allowed(e.getValue()), found.get(e.getKey()));
         }
         Matcher token = Pattern.compile("\\.\\s*getToken\\s*\\(").matcher(relay);
         int reads = 0;

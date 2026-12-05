@@ -208,6 +208,8 @@ public class BedwarsQol implements ClientModInitializer {
         ChatRelay chatRelay = ChatRelay.get();
         ModEvents.SERVER_CONNECT.register(chatRelay::onServerConnect);
         ModEvents.CLIENT_TICK.register(mc -> chatRelay.onClientTick());
+        // Ping HUD: a gentle status ping to the game connection's server while the Ping HUD is on screen.
+        ModEvents.CLIENT_TICK.register(mc -> com.bedwarsqol.feature.PingProbe.onClientTick());
         TeamUpgradesWatch teamUpgrades = new TeamUpgradesWatch();
         ModEvents.SERVER_CONNECT.register(teamUpgrades::onServerConnect);
         ModEvents.WORLD_LOAD.register(world -> teamUpgrades.onWorldLoad());
