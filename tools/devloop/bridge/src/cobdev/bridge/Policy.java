@@ -212,16 +212,51 @@ final class Policy {
             case "open-shop":
             case "hud-boxes":
             case "sheet-node":
+            case "split-diag":
                 return null;
             default:
                 return OVERLAY_PROBES.contains(name) || MOTION_BLUR_PROBES.contains(name)
                         || REWIND_PROBES.contains(name) || REWIND_WATCH_PROBES.contains(name)
                         || REWIND_EXPORT_PROBES.contains(name) ? null
                         : "unknown probe " + name + " (fov, hurt, player, block, clutch-blast, use-item, open-shop, hud-boxes, "
-                        + "sheet-node, " + String.join(", ", OVERLAY_PROBES) + ", "
+                        + "sheet-node, split-diag, " + String.join(", ", OVERLAY_PROBES) + ", "
                         + String.join(", ", MOTION_BLUR_PROBES) + ", " + String.join(", ", REWIND_PROBES) + ", "
                         + String.join(", ", REWIND_WATCH_PROBES) + ", " + String.join(", ", REWIND_EXPORT_PROBES) + ")";
         }
+    }
+
+    // ------------------------------------------------------------------ Split diag (cycle 2026-12-04-split-robust)
+
+    /** A {@code split-diag} marker: what {@code cobdev smoke --only split} writes with {@code DiagLog.log}. */
+    private static final java.util.regex.Pattern DIAG_MARK = java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{4,40}$");
+    static final String DIAG_MARK_PREFIX = "cobdev-mark ";
+
+    /** {@code split-diag MARK}: exactly one marker argument of 4-40 letters, digits, {@code -} or {@code _}. */
+    static String diagMark(java.util.List<String> args) {
+        if (args == null || args.size() != 1 || !DIAG_MARK.matcher(args.get(0)).matches()) {
+            throw new Refused("split-diag takes one marker (4-40 of A-Z a-z 0-9 - _)");
+        }
+        return args.get(0);
+    }
+
+    /**
+     * The {@code split:} lines of the diagnostic log after the last line that ends with {@code cobdev-mark MARK}, or
+     * null when no line carries that marker. Nothing written before the smoke's own marker (a real game's lines) and no
+     * other kind of line ever leaves the game.
+     */
+    static java.util.List<String> splitDiagAfterMark(java.util.List<String> lines, String mark) {
+        int at = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            String l = lines.get(i) == null ? "" : lines.get(i).trim();
+            if (l.endsWith(" " + DIAG_MARK_PREFIX + mark) || l.equals(DIAG_MARK_PREFIX + mark)) at = i;
+        }
+        if (at < 0) return null;
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = at + 1; i < lines.size(); i++) {
+            String l = lines.get(i) == null ? "" : lines.get(i).trim();
+            if (l.contains(" split: ") || l.startsWith("split: ")) out.add(l);
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ Rewind (cycle 2026-11-17-rewind-record)

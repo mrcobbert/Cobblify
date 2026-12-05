@@ -1,6 +1,7 @@
 package com.bedwarsqol.stats;
 
 import com.bedwarsqol.feature.LobbyExport;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.scoreboard.Scoreboard;
@@ -21,6 +22,18 @@ public final class HypixelContext {
         // Exact hypixel.net / *.hypixel.net only (port-tolerant). Spoof hosts get zero Hypixel-tab
         // feature traffic even when those modules default on.
         return EligibilitySnapshot.isExactHypixelHost(server.serverIP);
+    }
+
+    /**
+     * {@link #isOnHypixel()} for one feature's own host check, or true when the dev-only fake-Hypixel switch names
+     * that feature ({@link DevFakeHypixel}: dev environment, singleplayer, {@code -Dcobblify.dev.fakeHypixel=split}).
+     * Only Split calls this; stats, Urchin, the relay and the party roster keep {@link #isOnHypixel()}.
+     */
+    public static boolean isOnHypixelFor(String feature) {
+        if (isOnHypixel()) return true;
+        Minecraft mc = Minecraft.getMinecraft();
+        return mc != null && DevFakeHypixel.allows(feature, FabricLoader.getInstance().isDevelopmentEnvironment(),
+                mc.isSingleplayer(), System.getProperty(DevFakeHypixel.PROPERTY));
     }
 
     /** How long a confirmed Bedwars context outlives the raw sidebar check (see {@link #isInBedwars}). */

@@ -110,11 +110,47 @@ final class Probes {
                 return Bridge.onMain(() -> sheetNode(args));
             case "open-shop":
                 return openShop(args);
+            case "split-diag":
+                return splitDiag(Policy.diagMark(args));
             default:
                 if (Policy.OVERLAY_PROBES.contains(name)) return OverlayProbes.run(name, args);
                 if (Policy.MOTION_BLUR_PROBES.contains(name)) return MotionBlurProbes.run(name, args);
                 throw new Refused("unknown probe " + name);
         }
+    }
+
+    // ------------------------------------------------------------------ Split diag
+
+    /** The last bytes of the diagnostic log {@code split-diag} reads (the log rolls at about 1 MB). */
+    private static final int DIAG_TAIL_BYTES = 256 * 1024;
+    private static final int DIAG_MAX_LINES = 200;
+
+    /**
+     * {@code split-diag MARK}: the {@code split:} lines of this game account's {@code ~/.cobblify/chat-diag.log}
+     * ({@code DiagLog}) written after the smoke's own {@code cobdev-mark MARK} line ({@link Policy#splitDiagAfterMark}).
+     * The agent account cannot read that home folder; the game can.
+     */
+    private static Map<String, Object> splitDiag(String mark) throws Exception {
+        java.io.File f = new java.io.File(new java.io.File(System.getProperty("user.home"), ".cobblify"), "chat-diag.log");
+        Map<String, Object> out = Bridge.ok();
+        out.put("found", f.isFile());
+        if (!f.isFile()) return out;
+        byte[] buf;
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long len = r.length();
+            long from = Math.max(0L, len - DIAG_TAIL_BYTES);
+            buf = new byte[(int) (len - from)];
+            r.seek(from);
+            r.readFully(buf);
+        }
+        List<String> lines = Arrays.asList(new String(buf, StandardCharsets.UTF_8).split("\r?\n"));
+        List<String> after = Policy.splitDiagAfterMark(lines, mark);
+        out.put("marked", after != null);
+        if (after != null) {
+            out.put("lines", after.size() > DIAG_MAX_LINES ? after.subList(after.size() - DIAG_MAX_LINES, after.size())
+                    : after);
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ Rewind

@@ -4,6 +4,7 @@ import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.gui.render.BedwarsQolFont;
 import com.bedwarsqol.ornithe.ChatReceivedEvent;
+import com.bedwarsqol.stats.DevFakeHypixel;
 import com.bedwarsqol.stats.HypixelContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
@@ -76,7 +77,7 @@ public final class SplitWatch {
         if (event == null || event.message == null) return;
         if (event.type == 2) return; // action bar
         try {
-            if (!HypixelContext.isOnHypixel()) return;
+            if (!HypixelContext.isOnHypixelFor(DevFakeHypixel.SPLIT)) return;
             String plain = EnumChatFormatting.getTextWithoutFormattingCodes(event.message.getUnformattedText());
             long now = System.currentTimeMillis();
             String victim = SessionChatLine.deathVictim(plain);
