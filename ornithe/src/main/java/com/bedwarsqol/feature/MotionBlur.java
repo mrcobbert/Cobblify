@@ -28,6 +28,7 @@ public final class MotionBlur {
 
     private static final MotionBlurFrame FRAME = new MotionBlurFrame();
     private static final MotionBlurFrame.Sample SAMPLE = new MotionBlurFrame.Sample();
+    private static final MotionBlurDiag DIAG = new MotionBlurDiag();
 
     /** Bumped by hook C on every server position/look correction. */
     private static int cutSerial;
@@ -110,6 +111,9 @@ public final class MotionBlur {
         resetReason = FRAME.resetReason();
         recordedCutSerial = s.cutSerial;
         worldPassRan = false;
+        String turn = DIAG.onFrame(active, smearPx, taps, s.nanos, MotionBlurRules.clampStrength(s.strength), s.width,
+                s.height);
+        if (turn != null) DiagLog.log(turn);
         return pass;
     }
 
@@ -138,6 +142,7 @@ public final class MotionBlur {
         if (failed != null) return;
         failed = reason;
         LOGGER.warn("Motion Blur turned off for this session: {}", reason);
+        DiagLog.log("motion-blur: off for this session: " + reason);
     }
 
     public static long frameId() {

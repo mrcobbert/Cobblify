@@ -1,8 +1,11 @@
 package com.bedwarsqol.feature;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.shader.Framebuffer;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -10,6 +13,7 @@ import org.lwjgl.opengl.GL20;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -43,6 +47,9 @@ final class MotionBlurGl {
 
     private static FloatBuffer smearBuf, tapsBuf;
     private static ByteBuffer maskBuf;
+    private static IntBuffer intBuf;
+    /** {@code GL_FRAMEBUFFER_BINDING} (same value in GL 3.0 and EXT_framebuffer_object). */
+    private static final int GL_FRAMEBUFFER_BINDING = 0x8CA6;
 
     private MotionBlurGl() {
     }
@@ -183,7 +190,31 @@ final class MotionBlurGl {
         }
         texWidth = width;
         texHeight = height;
+        logSizes(width, height);
         return true;
+    }
+
+    /** Diagnostic, on each (re)allocation: the size the pass uses against what GL and Minecraft report. */
+    private static void logSizes(int width, int height) {
+        try {
+            if (intBuf == null) intBuf = BufferUtils.createIntBuffer(16);
+            intBuf.clear();
+            GL11.glGetInteger(GL11.GL_VIEWPORT, intBuf);
+            String viewport = intBuf.get(0) + "," + intBuf.get(1) + " " + intBuf.get(2) + "x" + intBuf.get(3);
+            int fbo = GL11.glGetInteger(GL_FRAMEBUFFER_BINDING);
+            Minecraft mc = Minecraft.getMinecraft();
+            Framebuffer main = mc.getFramebuffer();
+            String mainFb = main == null ? "none" : main.framebufferWidth + "x" + main.framebufferHeight + " tex "
+                    + main.framebufferTextureWidth + "x" + main.framebufferTextureHeight + " id " + main.framebufferObject;
+            DiagLog.log("motion-blur: gl pass " + width + "x" + height + " viewport " + viewport + " boundFbo " + fbo
+                    + " mainFb " + mainFb + " fboEnabled " + OpenGlHelper.isFramebufferEnabled()
+                    + " display " + Display.getWidth() + "x" + Display.getHeight()
+                    + " renderer " + GL11.glGetString(GL11.GL_RENDERER) + " | " + GL11.glGetString(GL11.GL_VERSION));
+            drainErrors();
+        } catch (Throwable t) {
+            // Diagnostic only: never let it break the pass.
+            DiagLog.log("motion-blur: gl size log failed " + t);
+        }
     }
 
     /** Builds and links the program; on failure logs the info log through {@link MotionBlur#fail}. */
