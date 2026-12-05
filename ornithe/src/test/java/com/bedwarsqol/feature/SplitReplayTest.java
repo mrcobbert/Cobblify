@@ -41,7 +41,8 @@ import static org.junit.Assert.assertTrue;
  *   <li>the two known misses (own death, then a teammate's death while the player's own prefix is grey) show the
  *       crosshair cue at the forge after the player respawns;</li>
  *   <li>the forge locks within 10 s of the game start, on the home forge, once;</li>
- *   <li>every death line parses ({@link SessionChatLine#deathVictim} for non-final, {@link GameChatLine} for final);</li>
+ *   <li>every death line parses ({@link SessionChatLine#deathVictim} for non-final,
+ *       {@link SessionChatLine#finalKillVictim} for final);</li>
  *   <li>no enemy death is counted; the game start is trusted.</li>
  * </ol>
  *
@@ -208,13 +209,15 @@ public class SplitReplayTest {
                         false, now);
                 return;
             }
+            String finalVictim = SessionChatLine.finalKillVictim(plain);
+            if (finalVictim != null) {
+                engine.onDeathLine(finalVictim, v.isSelf(finalVictim), v.boardColour(finalVictim),
+                        SplitRules.leadingColour(formatted), true, now);
+                return;
+            }
             GameChatLine line = GameChatLine.parse(plain);
             if (line == null) return;
             switch (line.kind) {
-                case FINAL_KILL:
-                    engine.onDeathLine(line.name, v.isSelf(line.name), v.boardColour(line.name),
-                            SplitRules.leadingColour(formatted), true, now);
-                    break;
                 case RECONNECT:
                     engine.onReconnect(line.name, now);
                     break;
@@ -646,11 +649,10 @@ public class SplitReplayTest {
                 // (5) every death line parses
                 deathLines++;
                 String victim = SessionChatLine.deathVictim(l.plain);
-                GameChatLine fin = GameChatLine.parse(l.plain);
+                String fin = SessionChatLine.finalKillVictim(l.plain);
                 boolean ok = l.finalKill
-                        ? victim == null && fin != null && fin.kind == GameChatLine.Kind.FINAL_KILL
-                        && fin.name.equalsIgnoreCase(l.token)
-                        : victim != null && victim.equalsIgnoreCase(l.token);
+                        ? victim == null && fin != null && fin.equalsIgnoreCase(l.token)
+                        : victim != null && victim.equalsIgnoreCase(l.token) && fin == null;
                 if (!ok) {
                     unparsed++;
                     gameFailures.add("death line at " + sec(ms(l.tick)) + " (" + role(key(l.token)) + ", "

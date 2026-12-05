@@ -562,6 +562,24 @@ public class SplitEngineTest {
         assertTrue(s.last(Kind.WINDOW_END).detail.contains("final"));
     }
 
+    /**
+     * Code review round 1 I1: a possessive cosmetic final ({@code Mate's heart was pierced by ...}) of a teammate who
+     * reconnected cancels their window, through the same victim helper the adapter uses.
+     */
+    @Test
+    public void possessiveFinalKillCancelsAReconnectWindow() {
+        Script s = Script.game("Me:c", "Mate:c").lockForge();
+        s.until(30_000).reconnect("Mate");
+        assertTrue(s.counted);
+        String victim = SessionChatLine.finalKillVictim("Mate's heart was pierced by Foe. FINAL KILL!");
+        assertEquals("Mate", victim);
+        s.until(32_000).finalKill(victim, 'c');
+        assertNone(s.cueNow());
+        assertFalse(s.engine.windowOpen(s.now));
+        assertReason("cancel", s.last(Kind.WINDOW_END));
+        assertTrue(s.last(Kind.WINDOW_END).detail.contains("by=final"));
+    }
+
     // ---- A3 / A4: where it shows ----
 
     @Test

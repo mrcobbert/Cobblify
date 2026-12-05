@@ -36,8 +36,8 @@ import org.lwjgl.opengl.GL11;
  * board colour (first colour code of the formatted name, the player flagged) to {@link SplitEngine#observe}, the
  * nearest iron/gold item to the forge learner while the player can learn, and, once the forge is locked, every
  * teammate's distance to it to {@link SplitInbound}. Chat passes death lines (non-final and final, with the victim's
- * board colour and the line's first colour code) and {@code reconnected.} / {@code disconnected.} lines to the engine;
- * a counted death also arms the teammate in {@link SplitInbound}. All of this runs whether or not the module is on,
+ * board colour and the line's first colour code; final victims via {@link SessionChatLine#finalKillVictim}) and
+ * {@code reconnected.} / {@code disconnected.} lines to the engine; a counted death also arms the teammate in {@link SplitInbound}. All of this runs whether or not the module is on,
  * so the state is right when it is switched on mid-game; only drawing obeys the switch. The engine's decisions go to
  * {@link DiagLog} with the player's own names masked.
  *
@@ -88,13 +88,15 @@ public final class SplitWatch {
                 }
                 return;
             }
+            String finalVictim = SessionChatLine.finalKillVictim(plain);
+            if (finalVictim != null) {
+                ENGINE.onDeathLine(finalVictim, SessionStatsWatch.isLocalName(finalVictim), TeamColors.code(finalVictim),
+                        SplitRules.leadingColour(event.message.getFormattedText()), true, now);
+                return;
+            }
             GameChatLine line = GameChatLine.parse(plain);
             if (line == null) return;
             switch (line.kind) {
-                case FINAL_KILL:
-                    ENGINE.onDeathLine(line.name, SessionStatsWatch.isLocalName(line.name), TeamColors.code(line.name),
-                            SplitRules.leadingColour(event.message.getFormattedText()), true, now);
-                    break;
                 case RECONNECT:
                     ENGINE.onReconnect(line.name, now);
                     break;

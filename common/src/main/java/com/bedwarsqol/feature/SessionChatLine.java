@@ -188,6 +188,21 @@ public final class SessionChatLine {
     }
 
     /**
+     * The victim of a FINAL death line, whoever died: the first token (a possessive {@code 's} dropped, as in
+     * {@code Mate's heart was pierced by Foe. FINAL KILL!}) when the line has the death shape {@link #deathVictim}
+     * uses and ends in {@code FINAL KILL!}. Unlike {@link #deathVictim} the tail need not name a killer: a final
+     * only ever cancels, and {@link GameChatLine}'s final shape never required one either. Null for player-typed
+     * lines ({@code :}), {@code >} system lines and every non-final line.
+     */
+    public static String finalKillVictim(String plain) {
+        if (plain == null) return null;
+        String line = plain.trim();
+        if (line.isEmpty() || line.indexOf(':') >= 0 || line.indexOf('>') >= 0) return null;
+        Matcher d = DEATH_LINE.matcher(line);
+        return d.matches() && d.group(3) != null ? d.group(1) : null;
+    }
+
+    /**
      * The nick a Hypixel nick line sets: the name for {@code You are now nicked as X!}, {@code ""}
      * for {@code Your nick has been reset!}, {@code null} for any other line.
      */
