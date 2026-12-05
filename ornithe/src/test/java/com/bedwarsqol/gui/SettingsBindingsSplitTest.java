@@ -15,8 +15,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The Ornithe sheet lists Split and its Crosshair Cue row, both on by default (also for a config saved before they
- * existed), and its Teammate Returning row, off by default; each row writes its setting.
+ * The Ornithe sheet lists Split, on by default (also for a config saved before it existed), and its Teammate Returning
+ * row, off by default; each row writes its setting. The Crosshair Cue row is gone, but a config that still carries its
+ * field loads.
  */
 public class SettingsBindingsSplitTest {
 
@@ -43,8 +44,7 @@ public class SettingsBindingsSplitTest {
     public void ornitheListsSplit() {
         assertTrue(new SettingsBindings().has("split"));
         assertTrue(new SettingsBindings().has("split"));
-        assertTrue(new SettingsBindings().has("splitHud"));
-        assertTrue(new SettingsBindings().has("splitHud"));
+        assertFalse("the Crosshair Cue row is gone", new SettingsBindings().has("splitHud"));
         assertTrue(new SettingsBindings().has("splitInbound"));
         assertTrue(new SettingsBindings().has("splitInbound"));
     }
@@ -58,11 +58,16 @@ public class SettingsBindingsSplitTest {
     }
 
     @Test
-    public void crosshairCueOnByDefault() {
-        assertTrue(new ClientSettings().splitHudCue);
-        assertTrue(new SettingsBindings().on("splitHud"));
-        ClientSettings old = new Gson().fromJson("{\"suppressEscMenu\":true,\"splitEnabled\":true}", ClientSettings.class);
-        assertTrue(old.splitHudCue);
+    public void aConfigWithTheOldCrosshairCueFieldStillLoads() {
+        ClientSettings old = new Gson().fromJson(
+                "{\"splitEnabled\":true,\"splitHudCue\":false,\"splitInbound\":true}", ClientSettings.class);
+        assertFalse(old.splitHudCue);
+        assertTrue(old.splitEnabled);
+        assertTrue(old.splitInbound);
+        BedwarsQol.config = old;
+        assertFalse("no row reads it", new SettingsBindings().on("splitHud"));
+        assertTrue(new SettingsBindings().on("split"));
+        assertTrue(new SettingsBindings().on("splitInbound"));
     }
 
     @Test
@@ -80,22 +85,18 @@ public class SettingsBindingsSplitTest {
         assertTrue(BedwarsQol.config.splitInbound);
         assertTrue(values.on("splitInbound"));
         assertTrue("the module switch is separate", BedwarsQol.config.splitEnabled);
-        assertTrue("the crosshair cue is separate", BedwarsQol.config.splitHudCue);
         values.setOn("splitInbound", false);
         assertFalse(BedwarsQol.config.splitInbound);
         assertFalse(values.on("splitInbound"));
     }
 
     @Test
-    public void theCrosshairCueRowWritesTheSetting() {
+    public void theOldCrosshairCueIdWritesNothing() {
         SettingsBindings values = new SettingsBindings();
         values.setOn("splitHud", false);
-        assertFalse(BedwarsQol.config.splitHudCue);
-        assertFalse(values.on("splitHud"));
-        assertTrue("the module switch is separate", BedwarsQol.config.splitEnabled);
-        values.setOn("splitHud", true);
-        assertTrue(BedwarsQol.config.splitHudCue);
-        assertTrue(values.on("splitHud"));
+        assertTrue("the old field is no longer written", BedwarsQol.config.splitHudCue);
+        assertTrue("the module switch is untouched", BedwarsQol.config.splitEnabled);
+        assertFalse(BedwarsQol.config.splitInbound);
     }
 
     @Test
