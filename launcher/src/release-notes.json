@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.19.0-dev.123",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Fixed", [
+        "SPLIT no longer goes missing when a teammate dies while you're respawning.",
+        "SPLIT stays up until your teammate is actually back, also after a rejoin."
+      ]],
+      ["Changed", [
+        "Near your forge, SPLIT shows above your crosshair whichever way you face.",
+        "The Crosshair Cue switch is gone; that behaviour is now always on."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.122",
     "channel": "dev",
     "date": "2026-12-04",
