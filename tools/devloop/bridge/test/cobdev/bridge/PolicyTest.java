@@ -399,6 +399,33 @@ public final class PolicyTest {
         refusedCall(() -> Policy.mbShotStop(java.util.Arrays.asList("stop")));
         refusedCall(() -> Policy.mbShotStop(java.util.Arrays.asList("stopTurn", "x")));
 
+        // split-diag MARK (cycle 2026-12-04-split-robust): Split's diag lines after cobdev's own marker, nothing else
+        allowed(Policy.probeName("split-diag"));
+        same("split-20261204-180000", Policy.diagMark(java.util.Arrays.asList("split-20261204-180000")));
+        refusedCall(() -> Policy.diagMark(java.util.Collections.<String>emptyList()));
+        refusedCall(() -> Policy.diagMark(java.util.Arrays.asList("ab")));
+        refusedCall(() -> Policy.diagMark(java.util.Arrays.asList("../x")));
+        refusedCall(() -> Policy.diagMark(java.util.Arrays.asList("a b c d")));
+        refusedCall(() -> Policy.diagMark(java.util.Arrays.asList("mark-1", "x")));
+        java.util.List<String> log = java.util.Arrays.asList(
+                "10:00:00.000 split: death-counted name=RealMate victim=c/latch own=c board=c line=c",
+                "10:00:01.000 cobdev-mark mark-1",
+                "10:00:02.000 split: game-start reason=untrusted pregame=0ms",
+                "10:00:03.000 cobdev-mark mark-2",
+                "10:00:04.000 split: game-start reason=trusted pregame=3400ms",
+                "10:00:05.000 tag: chat line kept for Steve",
+                "10:00:06.000 split: forge-lock at=0,4,3");
+        same("10:00:04.000 split: game-start reason=trusted pregame=3400ms|10:00:06.000 split: forge-lock at=0,4,3",
+                String.join("|", Policy.splitDiagAfterMark(log, "mark-2")));
+        same("10:00:02.000 split: game-start reason=untrusted pregame=0ms|"
+                + "10:00:04.000 split: game-start reason=trusted pregame=3400ms|10:00:06.000 split: forge-lock at=0,4,3",
+                String.join("|", Policy.splitDiagAfterMark(log, "mark-1")));
+        checks++;
+        if (Policy.splitDiagAfterMark(log, "mark-3") != null) fail("no marker: nothing leaves the log");
+        checks++;
+        if (Policy.splitDiagAfterMark(log, "mark") != null) fail("a marker matches whole, never as a prefix");
+        same("", String.join("|", Policy.splitDiagAfterMark(java.util.Arrays.asList("x cobdev-mark mark-9"), "mark-9")));
+
         System.out.println("PolicyTest: " + checks + " checks passed");
     }
 

@@ -202,9 +202,12 @@ public class ClientSettings {
     /** Party Join Alert: red "Party Joined" in chat when a premade team queues a 2s/3s/4s game. */
     public boolean partyJoinAlert = true;
 
-    /** Split: a red "SPLIT 5..1" over your home forge for 5 seconds after a teammate's non-final death. */
+    /**
+     * Split: a red "SPLIT 5..1" after a teammate's non-final death, then "SPLIT" until they are back; above the
+     * crosshair near the home forge, over the forge farther out.
+     */
     public boolean splitEnabled = true;
-    /** Split's Crosshair Cue row: the same countdown above the crosshair right after your own respawn. */
+    /** The removed Crosshair Cue row's switch. No longer read; kept so old config files load. */
     public boolean splitHudCue = true;
     /** Split's Teammate Returning row: a yellow "CHECK" when a teammate comes back to base toward the forge. Off by default. */
     public boolean splitInbound = false;

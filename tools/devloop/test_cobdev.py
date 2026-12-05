@@ -1953,5 +1953,157 @@ class RewindWatchDryRun(unittest.TestCase):
         self.assertEqual(step["status"], "not available yet")
 
 
+class SplitFlag(unittest.TestCase):
+    """Cycle 2026-12-04-split-robust Phase 4: the dev-only fake-Hypixel switch is staged for dev runtimes only."""
+
+    def test_dev_runtimes_carry_the_switch(self):
+        self.assertIn("-Dcobblify.dev.fakeHypixel=split", cobdev.launch_flags("/a.jar", "dev"))
+        self.assertIn("-Dcobblify.rewindDir=cobdev-rewind", cobdev.launch_flags("/a.jar", "dev"))
+
+    def test_prod_runtimes_never_do(self):
+        self.assertFalse(any("fakeHypixel" in f for f in cobdev.launch_flags("/a.jar", "prod")))
+        self.assertFalse(any("fakeHypixel" in f for f in cobdev.launch_flags("/a.jar", "prod", "/h")))
+
+
+def frame(w, h, paint=()):
+    """A sky frame with (box, rgb) rectangles painted over it (box inclusive)."""
+    rows = [bytearray(bytes(SKY) * w) for _ in range(h)]
+    for (x0, y0, x1, y1), rgb in paint:
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                rows[y][3 * x:3 * x + 3] = bytes(rgb)
+    return w, h, [bytes(r) for r in rows]
+
+
+class SplitPixels(unittest.TestCase):
+    RED = (255, 85, 85)
+
+    def test_only_splits_red_counts(self):
+        self.assertTrue(cobdev.split_red(self.RED))
+        for other in (SKY, GRASS, (63, 21, 21), (134, 96, 67), (255, 255, 255), (135, 90, 0), (200, 200, 200)):
+            self.assertFalse(cobdev.split_red(other), other)
+
+    def test_regions_are_apart_and_centred(self):
+        for w, h, sf in ((1280, 720, 2), (1920, 1080, 2), (854, 480, 2), (2560, 1440, 4)):
+            cross, world = cobdev.split_regions(w, h, sf)
+            self.assertLess(cross[3], world[1], (w, h, sf))
+            self.assertLess(cross[3], h // 2)
+            self.assertLessEqual(world[1], h // 2)
+            self.assertGreater(world[3], h // 2)
+            self.assertEqual(cross[0] + cross[2], w, "centred")
+            # the HUD cue's text (GUI y = centre - 48, 2x font) lies inside the crosshair box
+            self.assertLessEqual(cross[1], h // 2 - 48 * sf)
+            self.assertGreaterEqual(cross[3], h // 2 - 30 * sf)
+
+    def test_red_stats_count_and_box(self):
+        img = frame(200, 100, [((90, 20, 109, 29), self.RED), ((5, 90, 20, 95), self.RED)])
+        n, box = cobdev.red_stats(img, (50, 10, 150, 40))
+        self.assertEqual(n, 200)
+        self.assertEqual(box, (90, 20, 109, 29))
+        self.assertEqual(cobdev.red_stats(img, (50, 50, 150, 80)), (0, None))
+
+
+class SplitDiag(unittest.TestCase):
+    LINES = ["18:00:01.000 split: reset reason=gate-off windows=0",
+             "18:00:04.500 split: game-start reason=trusted pregame=3600ms",
+             "18:00:04.700 split: forge-lock at=1,4,4",
+             "18:00:06.000 split: death-counted name=SplitMate victim=c/latch own=c board=c line=c",
+             "18:00:15.200 split: window-end reason=restored name=SplitMate after=9200ms"]
+
+    def test_every_expected_line(self):
+        checks = cobdev.split_diag_checks(self.LINES)
+        self.assertEqual([c[1] for c in checks], [True] * 4, checks)
+
+    def test_a_cap_or_fallback_end_is_not_restored(self):
+        lines = self.LINES[:-1] + ["18:00:18.000 split: window-end reason=cap name=SplitMate after=12000ms"]
+        checks = cobdev.split_diag_checks(lines)
+        self.assertEqual([c[1] for c in checks], [True, True, True, False], checks)
+
+    def test_a_rejected_death_fails_and_shows_its_reason(self):
+        lines = self.LINES[:3] + ["18:00:06.000 split: death-rejected reason=own-colour-unknown name=SplitMate"]
+        checks = cobdev.split_diag_checks(lines)
+        self.assertFalse(checks[2][1])
+        self.assertIn("own-colour-unknown", str(checks[2][2]))
+
+
+class SplitSmoke(unittest.TestCase):
+    """Step SP: chat commands fit the 100-character chat limit, and everything is put back whatever happens."""
+
+    def run_step(self, mode="dev", fail_on=None, staged=True):
+        sent, fields = [], {"com.bedwarsqol.BedwarsQol.config.splitEnabled": False}
+        engine = {"windowOpen": [True, True, False]}
+
+        class Fake(cobdev.Smoke):
+            def call(self, path, params=None, post=None, timeout=60):
+                rec = (path, params or post or {})
+                sent.append(rec)
+                self.step["commands"].append({"call": path})
+                if fail_on and path == "/command" and fail_on in post["command"]:
+                    raise cobdev.ApiError("boom")
+                if path == "/field":
+                    if "value" in post:
+                        fields[post["path"]] = post["value"]
+                    return {"ok": True, "value": fields.get(post["path"])}
+                if path == "/invoke":
+                    name = post["path"].rsplit(".", 1)[1]
+                    if name == "windowOpen":
+                        return {"ok": True, "value": engine["windowOpen"].pop(0) if engine["windowOpen"] else False}
+                    return {"ok": True, "value": {"inGame": True, "hasForge": True, "ownColour": "c",
+                                                  "isTeammate": True, "forgeX": 0.5, "forgeY": 4.0,
+                                                  "forgeZ": 3.5}.get(name)}
+                if path == "/probe" and post["name"] == "split-diag":
+                    return {"ok": True, "found": True, "marked": True, "lines": SplitDiag.LINES}
+                return {"ok": True}
+
+            def has(self, cls, member=None):
+                return True
+
+            def status(self):
+                return {"guiScaleSetting": 3, "scaleFactor": 2}
+
+            def shot(self, tag, wait=300):
+                return "/dev/null", frame(64, 36)
+
+        s = Fake(mode, "test")
+        with mock.patch.object(cobdev.time, "sleep"), \
+                mock.patch.object(cobdev, "split_flag_staged", lambda: staged):
+            try:
+                cobdev.smoke_split(s, "com.bedwarsqol.BedwarsQol.config", mode)
+            except cobdev.ApiError:
+                if not fail_on:
+                    raise  # cmd_smoke records a step's ApiError as its failure
+        return s, sent, fields
+
+    def test_prod_is_not_available(self):
+        s, sent, _ = self.run_step(mode="prod")
+        self.assertEqual(s.step["status"], "not available yet")
+        self.assertEqual([c for c in sent if c[0] == "/command"], [])
+
+    def test_a_runtime_without_the_switch_is_not_available(self):
+        s, sent, _ = self.run_step(staged=False)
+        self.assertEqual(s.step["status"], "not available yet")
+        self.assertEqual([c for c in sent if c[0] == "/command"], [])
+
+    def test_every_command_fits_the_chat_limit(self):
+        _, sent, _ = self.run_step()
+        commands = [p["command"] for path, p in sent if path == "/command"]
+        self.assertTrue(commands)
+        for c in commands:
+            self.assertLessEqual(len(c), 100, c)
+            self.assertNotIn("§", c)  # a raw section sign in chat is a kick
+
+    def test_puts_everything_back(self):
+        for fail_on in (None, "/summon", "teams join cobsplitdead"):
+            s, sent, fields = self.run_step(fail_on=fail_on)
+            commands = [p["command"] for path, p in sent if path == "/command"]
+            tail = commands[-8:]
+            for want in ("/gamemode 1", "/scoreboard teams remove cobsplit", "/scoreboard teams remove cobsplitdead",
+                         "/scoreboard objectives remove cobtusb", "/scoreboard objectives remove cobtubn",
+                         "/gamerule sendCommandFeedback true"):
+                self.assertIn(want, tail, (fail_on, tail))
+            self.assertEqual(fields["com.bedwarsqol.BedwarsQol.config.splitEnabled"], "false", fail_on)
+            self.assertIn(("/scale", {"n": 3}), sent[-4:], fail_on)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
