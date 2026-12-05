@@ -11,16 +11,18 @@ import java.util.Set;
 /**
  * The Split module's decisions, with no Minecraft state: clock values and positions are passed in.
  *
- * <p><b>Inputs.</b> On every scan the platform calls {@link #gate} with the raw in-game signal, then {@link #observe}
- * once per member of every scoreboard team (the whole roster, the player flagged {@code self}). Chat feeds
- * {@link #onDeathLine} (non-final and final), {@link #onReconnect} and {@link #onDisconnect}; a world load calls
- * {@link #worldLoad}. Forge items go to {@link #offerResource} (the {@link SplitRules} learner). Each frame asks
- * {@link #cue} what to draw.
+ * <p><b>Inputs.</b> On every scan the platform calls {@link #gate} with the raw in-game and pregame signals, then
+ * {@link #observe} once per member of every scoreboard team (the whole roster, the player flagged {@code self}).
+ * Chat feeds {@link #onDeathLine} (non-final and final), {@link #onReconnect} and {@link #onDisconnect}; a world
+ * load calls {@link #worldLoad}. Forge items go to {@link #offerResource} (the {@link SplitRules} learner). Each frame
+ * asks {@link #cue} what to draw.
  *
  * <p><b>Team colours.</b> Each name's colour is latched for the game. Hypixel greys ({@code §7}) a dead player's
  * prefix until they respawn, so a grey reading never overwrites a latched colour. A grey-only name becomes a trusted
  * {@code 7} (the 8-team Gray team) only when read in the trusted window: from a game start that followed at least
- * {@link #PREGAME_MIN_MS} of pregame in this world, until the game's first death line. Any other grey-only name is
+ * {@link #PREGAME_MIN_MS} of seen pregame queue board in this world ({@link #isQueueBoard}; a false gate with no board
+ * is no pregame), last seen at most {@link #PREGAME_GAP_MAX_MS} before the start, until the game's first death line.
+ * Any other grey-only name is
  * unknown-grey and never matches. A victim with no latched colour falls back to the death line's colour, then the
  * board colour, when non-grey; one that is on no scoreboard team as well is no player and never counts (Hypixel
  * prints name-first system lines the death-line parser accepts, such as {@code Contents of X's Ender Chest ...}).
@@ -51,10 +53,37 @@ public final class SplitEngine {
     /** Beyond {@link #CROSSHAIR_RANGE} and within this (inclusive): the world label over the forge. */
     public static final double WORLD_RANGE = 32.0;
     public static final long GATE_GRACE_MS = 3_000L;
-    /** The gate must have been false this long in this world before a rise counts as a trusted game start. */
+    /**
+     * The pregame signal must have been true this long, continuously (scan to scan), in this world before a rise
+     * counts as a trusted game start.
+     */
     public static final long PREGAME_MIN_MS = 3_000L;
 
+    /**
+     * The active board must come up within this of the last pregame sighting. Hypixel removes the queue sidebar
+     * 0.45-4.0 s before the game board appears (10 of 10 recordings).
+     */
+    public static final long PREGAME_GAP_MAX_MS = 6_000L;
+
     private static final long NONE = Long.MIN_VALUE;
+
+    /**
+     * The pregame signal's board test, on colour-stripped text: a Bed Wars pregame <b>queue</b> board has a
+     * {@code BED WARS} (or {@code BEDWARS}) sidebar with a {@code Mode: <label>} line and no below-name objective. The
+     * game's own sidebar has no {@code Mode:} line, so a reconnect board whose sidebar arrives before its below-name
+     * objective is never taken for a pregame.
+     */
+    public static boolean isQueueBoard(String sidebarTitle, boolean belowName, Iterable<String> sidebarLines) {
+        if (sidebarTitle == null || sidebarLines == null || belowName) return false;
+        String u = sidebarTitle.toUpperCase(Locale.ROOT);
+        if (!u.contains("BED WARS") && !u.contains("BEDWARS")) return false;
+        for (String line : sidebarLines) {
+            if (line == null) continue;
+            int i = line.indexOf("Mode:");
+            if (i >= 0 && !line.substring(i + 5).trim().isEmpty()) return true;
+        }
+        return false;
+    }
 
     /** Where the cue is drawn. */
     public enum Where { NONE, CROSSHAIR, WORLD }
@@ -171,6 +200,12 @@ public final class SplitEngine {
     /** A world was loaded and no game has started in it yet. */
     private boolean startEligible = true;
     private long falseSince = NONE;
+    /** Start of the current unbroken run of scans with the pregame signal true, or {@link #NONE}. */
+    private long pregameSince = NONE;
+    /** Last scan with the pregame signal true in this world, or {@link #NONE}. */
+    private long pregameLast = NONE;
+    /** Longest unbroken pregame run in this world (start to the first scan without it). */
+    private long pregameLongest;
 
     public SplitEngine(Sink sink) {
         this.sink = sink;
@@ -181,24 +216,38 @@ public final class SplitEngine {
         reset("world-load");
         startEligible = true;
         falseSince = NONE;
+        pregameSince = NONE;
+        pregameLast = NONE;
+        pregameLongest = 0L;
     }
 
     /**
-     * The raw in-game signal, once per scan, also outside games. Returns whether this call reset the engine (false
-     * for {@link #GATE_GRACE_MS} continuously).
+     * The raw in-game signal and the pregame signal, once per scan, also outside games. {@code pregame} is positive
+     * evidence of a Bed Wars pregame: its queue board is up now ({@link #isQueueBoard}); false whenever the world, the
+     * player or the board is missing. A rise is a trusted game start once per world when a pregame run of at least
+     * {@link #PREGAME_MIN_MS} was seen and the last pregame scan is at most {@link #PREGAME_GAP_MAX_MS} old. Returns
+     * whether this call reset the engine (in-game false for {@link #GATE_GRACE_MS} continuously).
      */
-    public boolean gate(long nowMs, boolean inActiveGame) {
+    public boolean gate(long nowMs, boolean inActiveGame, boolean pregame) {
         expire(nowMs);
         if (inActiveGame) {
             if (!gameOn) {
                 gameOn = true;
-                long pregame = falseSince == NONE ? 0L : nowMs - falseSince;
-                trusted = startEligible && falseSince != NONE && pregame >= PREGAME_MIN_MS;
+                endPregameRun(nowMs);
+                long gap = pregameLast == NONE ? -1L : nowMs - pregameLast;
+                trusted = startEligible && pregameLongest >= PREGAME_MIN_MS && gap >= 0 && gap <= PREGAME_GAP_MAX_MS;
                 startEligible = false;
-                emit(Kind.GAME_START, trusted ? "trusted" : "untrusted", null, "pregame=" + pregame + "ms");
+                emit(Kind.GAME_START, trusted ? "trusted" : "untrusted", null,
+                        "pregame=" + pregameLongest + "ms gap=" + (gap < 0 ? "-" : gap + "ms"));
             }
             falseSince = NONE;
             return false;
+        }
+        if (!pregame) {
+            endPregameRun(nowMs);
+        } else {
+            if (pregameSince == NONE) pregameSince = nowMs;
+            pregameLast = nowMs;
         }
         if (falseSince == NONE) falseSince = nowMs;
         if (gameOn && nowMs - falseSince >= GATE_GRACE_MS) {
@@ -422,6 +471,13 @@ public final class SplitEngine {
         long left = last.countdownEnd() - nowMs;
         int seconds = left > 0 ? (int) ((left + 999L) / 1000L) : 0;
         return new Cue(where, seconds);
+    }
+
+    /** Closes the current pregame run at the first scan without the signal, keeping the longest in this world. */
+    private void endPregameRun(long nowMs) {
+        if (pregameSince == NONE) return;
+        pregameLongest = Math.max(pregameLongest, nowMs - pregameSince);
+        pregameSince = NONE;
     }
 
     private void expire(long nowMs) {

@@ -2,6 +2,7 @@ package com.bedwarsqol.feature;
 
 import com.bedwarsqol.rewind.RecordingMeta;
 import net.minecraft.init.Bootstrap;
+import net.minecraft.scoreboard.Score;
 import net.minecraft.scoreboard.ScoreObjective;
 import net.minecraft.scoreboard.ScorePlayerTeam;
 import net.minecraft.util.EnumChatFormatting;
@@ -43,7 +44,9 @@ import static org.junit.Assert.assertTrue;
  *   <li>the forge locks within 10 s of the game start, on the home forge, once;</li>
  *   <li>every death line parses ({@link SessionChatLine#deathVictim} for non-final,
  *       {@link SessionChatLine#finalKillVictim} for final);</li>
- *   <li>no enemy death is counted; the game start is trusted.</li>
+ *   <li>no enemy death is counted; the game start is trusted (the pregame queue board seen for at least
+ *       {@link SplitEngine#PREGAME_MIN_MS}, last seen at most {@link SplitEngine#PREGAME_GAP_MAX_MS} before the active
+ *       board).</li>
  * </ol>
  *
  * <p>Recordings are player data: they are read from {@code COBBLIFY_SPLIT_RECORDINGS} (default
@@ -230,10 +233,11 @@ public class SplitReplayTest {
         }
 
         /** {@code SplitWatch.onClientTick} on this lane's ticks (the SplitInbound scan is not Split's cue). */
-        void scan(long now, boolean active) {
+        void scan(long now, boolean active, boolean pregame) {
             RecordingGameView v = g.view;
             boolean ready = v.board != null && v.selfKnown;
-            engine.gate(now, ready && active);
+            boolean on = ready && active;
+            engine.gate(now, on, ready && !on && pregame);
             if (!ready || !engine.inGame()) return;
             for (ScorePlayerTeam team : v.board.getTeams()) {
                 if (team == null) continue;
@@ -295,7 +299,7 @@ public class SplitReplayTest {
 
         long[] tUs;
         double[] px, py, pz;
-        boolean[] canLearn, active;
+        boolean[] canLearn, active, pregame;
         final Map<String, char[]> colours = new HashMap<String, char[]>();
         final List<Line> lines = new ArrayList<Line>();
         final List<PlayerEv> playerEvs = new ArrayList<PlayerEv>();
@@ -340,6 +344,7 @@ public class SplitReplayTest {
             pz = new double[n];
             canLearn = new boolean[n];
             active = new boolean[n];
+            pregame = new boolean[n];
             for (Lane l : lanes) l.where = new byte[n];
             long startUs = view.recording().timeline().gameStartUs();
             long endUs = view.recording().timeline().endUs();
@@ -356,13 +361,14 @@ public class SplitReplayTest {
                     lastInBedwarsMs = Long.MIN_VALUE / 4;
                 }
                 active[k] = isInActiveBedwarsGame();
+                pregame[k] = isInBedwarsPregame();
                 px[k] = view.self.x;
                 py[k] = view.self.y;
                 pz[k] = view.self.z;
                 canLearn[k] = view.selfKnown && !view.allowFlying && !view.selfInvisible();
                 for (Lane l : lanes) {
                     if (k % PHASES == l.phase) {
-                        l.scan(nowMs, active[k]);
+                        l.scan(nowMs, active[k], pregame[k]);
                         l.trackLock();
                     }
                 }
@@ -376,6 +382,21 @@ public class SplitReplayTest {
             if (endTick < 0) endTick = n - 1;
             if (startTick < 0) startTick = 0;
             return true;
+        }
+
+        /** {@code HypixelContext.isInBedwarsPregame}: the queue board ({@link SplitEngine#isQueueBoard}), no grace. */
+        boolean isInBedwarsPregame() {
+            if (view.board == null) return false;
+            ScoreObjective side = view.board.getObjectiveInDisplaySlot(1);
+            if (side == null) return false;
+            List<String> rows = new ArrayList<String>();
+            for (Score sc : view.board.getSortedScores(side)) {
+                ScorePlayerTeam team = view.board.getPlayersTeam(sc.getPlayerName());
+                rows.add(EnumChatFormatting.getTextWithoutFormattingCodes(
+                        ScorePlayerTeam.formatPlayerName(team, sc.getPlayerName())));
+            }
+            return SplitEngine.isQueueBoard(EnumChatFormatting.getTextWithoutFormattingCodes(side.getDisplayName()),
+                    view.board.getObjectiveInDisplaySlot(2) != null, rows);
         }
 
         /** {@code HypixelContext.isInActiveBedwarsGame} with record time as the clock. */

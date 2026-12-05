@@ -7,6 +7,7 @@ import com.bedwarsqol.feature.SplitEngine.Where;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,19 +46,26 @@ public class SplitEngineTest {
         final TreeMap<Long, Cue> samples = new TreeMap<Long, Cue>();
         long now;
         boolean gateOn;
+        /** The pregame signal: a BED WARS sidebar on the board and no active game. */
+        boolean pregameOn;
         double dist = 2.0;
         boolean counted;
 
-        /** World load, {@code pregameMs} of pregame with the gate false, then the game starts at 0 with this roster. */
+        /**
+         * World load, {@code pregameMs} of pregame (gate false, pregame sidebar seen), then the game starts at 0 with
+         * this roster.
+         */
         static Script game(long pregameMs, String... members) {
             Script s = new Script();
             s.put(members);
             s.now = T0 - pregameMs;
             s.engine.worldLoad();
             s.gateOn = false;
+            s.pregameOn = true;
             s.scanNow();
             s.until(-50);
             s.gateOn = true;
+            s.pregameOn = false;
             s.until(0);
             return s;
         }
@@ -94,6 +102,11 @@ public class SplitEngineTest {
             return this;
         }
 
+        Script pregame(boolean on) {
+            pregameOn = on;
+            return this;
+        }
+
         Script stand(double blocks) {
             dist = blocks;
             return this;
@@ -107,7 +120,7 @@ public class SplitEngineTest {
 
         /** One scan now: the gate, then every roster member ("Me" is the player). */
         Script scanNow() {
-            engine.gate(now, gateOn);
+            engine.gate(now, gateOn, pregameOn);
             for (Map.Entry<String, Character> m : roster.entrySet()) {
                 engine.observe(m.getKey(), m.getValue(), m.getKey().equals(ME), now);
             }
@@ -333,6 +346,129 @@ public class SplitEngineTest {
         assertEquals('9', s.engine.ownColour());
         s.until(12_000).death("Mate", '9');
         assertTrue(s.counted);
+    }
+
+    // ---- Code review round 1 B1: a trusted start needs a seen pregame, not only a false gate ----
+
+    /**
+     * The reviewer's sequence: a reconnect into an ongoing game while the player (Red) is dead, and the active board
+     * arrives only 3.2 s after the world load. The false gate in between had no board at all (world, player or
+     * sidebar missing), which is no evidence of a pregame, so the start is untrusted and the dead-grey enemy's blue
+     * death line never counts.
+     */
+    @Test
+    public void delayedBoardAfterAReconnectIsNoTrustedStart() {
+        final List<Event> events = new ArrayList<Event>();
+        SplitEngine e = new SplitEngine(new SplitEngine.Sink() {
+            @Override
+            public void event(Event ev) {
+                events.add(ev);
+            }
+        });
+        e.worldLoad();
+        for (long t = 0; t < 3_200; t += 200) e.gate(t, false, false);   // no board yet
+        e.gate(3_200, true, false);
+        e.observe("Self", '7', true, 3_200);
+        e.observe("Enemy", '7', false, 3_200);
+        assertFalse("enemy death counted", e.onDeathLine("Enemy", false, '7', '9', false, 3_238));
+        Event start = null, rejected = null;
+        for (Event ev : events) {
+            if (ev.kind == Kind.GAME_START) start = ev;
+            if (ev.kind == Kind.DEATH_REJECTED) rejected = ev;
+        }
+        assertReason("untrusted", start);
+        assertReason("own-colour-unknown", rejected);
+        assertEquals(0, e.ownColour());
+        assertFalse(e.windowOpen(3_238));
+        assertNone(e.cue(3_238, 0, 64, 0));
+    }
+
+    /**
+     * A seen queue board whose last sighting is more than {@link SplitEngine#PREGAME_GAP_MAX_MS} before the active
+     * board is no evidence for this start.
+     */
+    @Test
+    public void pregameEndingMoreThanSixSecondsBeforeTheStartIsUntrusted() {
+        Script s = new Script();
+        s.put("Me:7", "Foe:7");
+        s.now = T0 - 11_400;
+        s.engine.worldLoad();
+        s.gate(false).pregame(true).scanNow();
+        s.until(-6_250);                              // queue board seen until -6 400 (5 s)
+        s.pregame(false).until(-50);                  // then 6.4 s with no board
+        s.gate(true).until(0);
+        assertReason("untrusted", s.last(Kind.GAME_START));
+        assertEquals(0, s.engine.ownColour());
+        s.until(38).death("Foe", '7', '9');
+        assertFalse(s.counted);
+        assertReason("own-colour-unknown", s.last(Kind.DEATH_REJECTED));
+    }
+
+    /**
+     * Hypixel removes the queue sidebar 0.45-4.0 s before the game board comes up (all 10 recordings): 3 s of queue
+     * board, the sidebar gone for 4.0 s, then the active board is a trusted start.
+     */
+    @Test
+    public void queueBoardThenSidebarGoneFourSecondsIsTrusted() {
+        Script s = new Script();
+        s.put("Me:7", "Gray2:7", "Foe:9");
+        s.now = T0 - 7_000;
+        s.engine.worldLoad();
+        s.gate(false).pregame(true).scanNow();
+        s.until(-4_050);                              // queue board -7 000 .. -4 200 (3.0 s to the first scan without)
+        s.pregame(false).until(-50);                  // sidebar gone 4.0 s
+        s.gate(true).until(0);
+        assertReason("trusted", s.last(Kind.GAME_START));
+        assertEquals('7', s.engine.ownColour());
+        assertTrue(s.engine.isTeammate("Gray2"));
+    }
+
+    /**
+     * The reconnect board the queue check guards against: the game's BED WARS sidebar (no {@code Mode:} line) is on the
+     * board 3.4 s before the below-name objective. That is no queue board, so the start is untrusted and a dead-grey
+     * enemy's blue death line never counts.
+     */
+    @Test
+    public void reconnectBoardWithoutModeBeforeBelowNameIsUntrusted() {
+        List<String> gameSidebar = Arrays.asList("Diamond II in 0:42", "R Red: \u2714", "B Blue: 1");
+        assertFalse(SplitEngine.isQueueBoard("BED WARS", false, gameSidebar));
+        Script s = new Script();
+        s.put("Me:7", "Foe:7");
+        s.now = T0 - 3_400;
+        s.engine.worldLoad();
+        s.gate(false).pregame(SplitEngine.isQueueBoard("BED WARS", false, gameSidebar)).scanNow();
+        s.until(-50);
+        s.gate(true).until(0);                        // below-name arrives: active
+        assertReason("untrusted", s.last(Kind.GAME_START));
+        assertEquals(0, s.engine.ownColour());
+        s.until(38).death("Foe", '7', '9');
+        assertFalse(s.counted);
+        assertReason("own-colour-unknown", s.last(Kind.DEATH_REJECTED));
+    }
+
+    @Test
+    public void queueBoardIsBedWarsWithAModeLineAndNoBelowName() {
+        List<String> queue = Arrays.asList("Map: Lighthouse", "Players: 8/8", "Mode: Doubles",
+                "Version: v1.9");
+        assertTrue(SplitEngine.isQueueBoard("BED WARS", false, queue));
+        assertTrue(SplitEngine.isQueueBoard("bedwars", false, queue));
+        assertFalse("below-name: active game", SplitEngine.isQueueBoard("BED WARS", true, queue));
+        assertFalse("no Mode line", SplitEngine.isQueueBoard("BED WARS", false,
+                Arrays.asList("Map: Lighthouse", "Players: 8/8")));
+        assertFalse("empty Mode value", SplitEngine.isQueueBoard("BED WARS", false, Arrays.asList("Mode:")));
+        assertFalse("another game", SplitEngine.isQueueBoard("SKYWARS", false, queue));
+        assertFalse(SplitEngine.isQueueBoard(null, false, queue));
+        assertFalse(SplitEngine.isQueueBoard("BED WARS", false, null));
+    }
+
+    @Test
+    public void pregameOfThreeSecondsRightBeforeTheStartIsTrusted() {
+        Script s = Script.game(3_000L, "Me:7", "Gray2:7");
+        assertReason("trusted", s.last(Kind.GAME_START));
+        assertEquals('7', s.engine.ownColour());
+        Script t = Script.game(2_800L, "Me:7", "Gray2:7");
+        assertReason("untrusted", t.last(Kind.GAME_START));
+        assertEquals(0, t.engine.ownColour());
     }
 
     // ---- Gray team: grey is trusted only in the game-start window ----

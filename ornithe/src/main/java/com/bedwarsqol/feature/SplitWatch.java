@@ -32,10 +32,11 @@ import org.lwjgl.opengl.GL11;
  * the world above the forge; farther out nothing. With the Teammate Returning row on, a yellow {@code CHECK} is drawn
  * above the forge when a teammate comes back to base toward it ({@link SplitInbound}), unless a window is open.
  *
- * <p>Every 4 ticks the scan passes the in-game signal to {@link SplitEngine#gate}, every scoreboard team member's
- * board colour (first colour code of the formatted name, the player flagged) to {@link SplitEngine#observe}, the
- * nearest iron/gold item to the forge learner while the player can learn, and, once the forge is locked, every
- * teammate's distance to it to {@link SplitInbound}. Chat passes death lines (non-final and final, with the victim's
+ * <p>Every 4 ticks the scan passes the in-game signal and the pregame signal (the queue board,
+ * {@link HypixelContext#isInBedwarsPregame}) to {@link SplitEngine#gate}, every scoreboard team member's board colour
+ * (first colour code of the formatted name, the player flagged) to {@link SplitEngine#observe}, the nearest iron/gold
+ * item to the forge learner while the player can learn, and, once the forge is locked, every teammate's distance to
+ * it to {@link SplitInbound}. Chat passes death lines (non-final and final, with the victim's
  * board colour and the line's first colour code; final victims via {@link SessionChatLine#finalKillVictim}) and
  * {@code reconnected.} / {@code disconnected.} lines to the engine; a counted death also arms the teammate in
  * {@link SplitInbound}. All of this runs whether or not the module is on, so the state is right when it is switched
@@ -120,7 +121,9 @@ public final class SplitWatch {
             EntityPlayerSP player = mc == null ? null : mc.thePlayer;
             boolean ready = mc != null && mc.theWorld != null && player != null;
             long now = System.currentTimeMillis();
-            if (ENGINE.gate(now, ready && HypixelContext.isInActiveBedwarsGame())) INBOUND.reset();
+            boolean active = ready && HypixelContext.isInActiveBedwarsGame();
+            boolean pregame = ready && !active && HypixelContext.isInBedwarsPregame();
+            if (ENGINE.gate(now, active, pregame)) INBOUND.reset();
             if (!ready || !ENGINE.inGame()) return;
             observeRoster(mc, now);
             if (!ENGINE.hasForge()) learnForge(mc, player);

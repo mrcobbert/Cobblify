@@ -1,6 +1,7 @@
 package com.bedwarsqol.stats;
 
 import com.bedwarsqol.feature.LobbyExport;
+import com.bedwarsqol.feature.SplitEngine;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -8,6 +9,9 @@ import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.ScoreObjective;
 import net.minecraft.scoreboard.ScorePlayerTeam;
 import net.minecraft.util.EnumChatFormatting;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class HypixelContext {
 
@@ -111,6 +115,29 @@ public final class HypixelContext {
         Scoreboard board = mc.theWorld.getScoreboard();
         if (board == null) return false;
         return board.getObjectiveInDisplaySlot(2) != null;
+    }
+
+    /**
+     * Positive evidence of a Bed Wars pregame for Split's trusted game start: the pregame queue board is on the board
+     * right now ({@link SplitEngine#isQueueBoard}: a {@code BED WARS} sidebar with a {@code Mode:} line, no slot-2
+     * objective), read raw with no last-known-good grace. False with no world, no board or no sidebar, and for the
+     * game's own sidebar (no {@code Mode:} line), so a reconnect board is never taken for a pregame.
+     */
+    public static boolean isInBedwarsPregame() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.theWorld == null) return false;
+        Scoreboard board = mc.theWorld.getScoreboard();
+        if (board == null) return false;
+        ScoreObjective sidebar = board.getObjectiveInDisplaySlot(1);
+        if (sidebar == null) return false;
+        List<String> lines = new ArrayList<String>();
+        for (net.minecraft.scoreboard.Score score : board.getSortedScores(sidebar)) {
+            ScorePlayerTeam team = board.getPlayersTeam(score.getPlayerName());
+            lines.add(EnumChatFormatting.getTextWithoutFormattingCodes(
+                    ScorePlayerTeam.formatPlayerName(team, score.getPlayerName())));
+        }
+        return SplitEngine.isQueueBoard(stripFormatting(sidebar.getDisplayName()),
+                board.getObjectiveInDisplaySlot(2) != null, lines);
     }
 
     /**
