@@ -22,7 +22,8 @@ import java.util.Set;
  * {@code 7} (the 8-team Gray team) only when read in the trusted window: from a game start that followed at least
  * {@link #PREGAME_MIN_MS} of pregame in this world, until the game's first death line. Any other grey-only name is
  * unknown-grey and never matches. A victim with no latched colour falls back to the death line's colour, then the
- * board colour, when non-grey.
+ * board colour, when non-grey; one that is on no scoreboard team as well is no player and never counts (Hypixel
+ * prints name-first system lines the death-line parser accepts, such as {@code Contents of X's Ender Chest ...}).
  *
  * <p><b>Windows.</b> A counted teammate death opens a window: {@code SPLIT 5..1}, then plain {@code SPLIT} while the
  * teammate's board colour is grey, ending {@link #RESTORE_TAIL_MS} after it comes back; at {@link #NO_GREY_END_MS} if
@@ -290,6 +291,11 @@ public final class SplitEngine {
         }
         String victimText = victimColour != 0 ? victimColour + "/" + src : unknownGrey.contains(key) ? "7?" : "-";
         String detail = "victim=" + victimText + " own=" + ownText() + colours;
+        if (l == null && board == 0) {
+            // On no team and never latched: no player in this game (a system line whose first word the parser took).
+            emit(Kind.DEATH_REJECTED, "victim-not-on-board", victim, detail);
+            return false;
+        }
         char own = ownLatched;
         if (own == 0) {
             emit(Kind.DEATH_REJECTED, "own-colour-unknown", victim, detail);

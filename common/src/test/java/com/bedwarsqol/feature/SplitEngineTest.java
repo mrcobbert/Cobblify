@@ -257,7 +257,7 @@ public class SplitEngineTest {
     @Test
     public void coldVictimUsesLineColourThenBoardColourElseRejects() {
         Script s = Script.game("Me:c", "Foe:9").lockForge();
-        s.until(10_000).death("Late1", (char) 0, 'c');
+        s.until(10_000).death("Late1", '7', 'c');      // on the board (grey), never scanned
         assertTrue("line colour", s.counted);
         assertTrue(s.last(Kind.DEATH_COUNTED).detail.contains("victim=c/line"));
         s.until(11_000).death("Late2", 'c', '7');
@@ -266,9 +266,28 @@ public class SplitEngineTest {
         s.until(12_000).death("Late3", '7', '7');
         assertFalse(s.counted);
         assertReason("victim-colour-unknown", s.last(Kind.DEATH_REJECTED));
-        s.until(13_000).death("Late4", (char) 0, '9');
+        s.until(13_000).death("Late4", '7', '9');
         assertFalse("cold enemy by line colour", s.counted);
         assertReason("other-team", s.last(Kind.DEATH_REJECTED));
+    }
+
+    /**
+     * A real Hypixel line (replay Phase 3, game a028), green like the player's team: the death-line parser takes its
+     * first word as the victim. A name with no latch entry and on no scoreboard team is no player in this game, so
+     * its line colour must not count it.
+     */
+    @Test
+    public void aSystemLineWhoseFirstWordIsOnNoTeamNeverCounts() {
+        Script s = Script.game("Me:a", "Mate:a", "Foe:c").lockForge();
+        String victim = SessionChatLine.deathVictim(
+                "Contents of Foe's Ender Chest have been dropped into their fountain.");
+        assertEquals("Contents", victim);
+        s.until(20_000).death(victim, (char) 0, 'a');
+        assertFalse(s.counted);
+        assertReason("victim-not-on-board", s.last(Kind.DEATH_REJECTED));
+        assertNone(s.cueNow());
+        s.until(21_000);
+        assertNone(s.cueAt(21_000));
     }
 
     @Test
