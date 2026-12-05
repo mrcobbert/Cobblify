@@ -37,9 +37,10 @@ import org.lwjgl.opengl.GL11;
  * nearest iron/gold item to the forge learner while the player can learn, and, once the forge is locked, every
  * teammate's distance to it to {@link SplitInbound}. Chat passes death lines (non-final and final, with the victim's
  * board colour and the line's first colour code; final victims via {@link SessionChatLine#finalKillVictim}) and
- * {@code reconnected.} / {@code disconnected.} lines to the engine; a counted death also arms the teammate in {@link SplitInbound}. All of this runs whether or not the module is on,
- * so the state is right when it is switched on mid-game; only drawing obeys the switch. The engine's decisions go to
- * {@link DiagLog} with the player's own names masked.
+ * {@code reconnected.} / {@code disconnected.} lines to the engine; a counted death also arms the teammate in
+ * {@link SplitInbound}. All of this runs whether or not the module is on, so the state is right when it is switched
+ * on mid-game; only drawing obeys the switch. The engine's decisions go to {@link DiagLog} with the player's own
+ * names masked.
  *
  * <p>Observe-only: no chat event is cancelled or edited. Every entry point swallows its own errors.
  */
