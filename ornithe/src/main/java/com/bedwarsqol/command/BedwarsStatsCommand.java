@@ -4,27 +4,30 @@ import com.mojang.authlib.GameProfile;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.feature.FeatureTasks;
 import com.bedwarsqol.feature.ModChat;
+import com.bedwarsqol.game.GameModule;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.game.SurfaceGate;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
-import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.MojangNameResolver;
+import com.bedwarsqol.stats.PlayerStats;
+import com.bedwarsqol.stats.StatText;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsGame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.IChatComponent;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Prints a player's BedWars stats card to local chat. No longer a command of its own — {@link
- * BedwarsQolCommand} ({@code /bw}) is the single entry point and calls {@link #showStats(String[])}
- * for {@code /bw <player>} and {@code /bw stats [player]} (no player defaults to yourself).
+ * Prints a player's stats card to local chat: the game the player is in, else Bed Wars. No longer a
+ * command of its own — {@link BedwarsQolCommand} ({@code /bw}) is the single entry point and calls
+ * {@link #showStats(String[])} for {@code /bw <player>} and {@code /bw stats [player]} (no player
+ * defaults to yourself).
  */
 public final class BedwarsStatsCommand {
 
@@ -56,16 +59,20 @@ public final class BedwarsStatsCommand {
                 ? args[0]
                 : Minecraft.getMinecraft().getSession().getUsername();
 
-        sendChat(ticket, "§7Fetching Bedwars stats for §f" + name + "§7...");
+        // The game, its stats and its text are chosen here, on the client thread, never on EXEC.
+        final GameModule game = Games.forSurface(SurfaceGate.Surface.STATS_COMMAND); // no gate; never null
+        final StatsGame<? extends PlayerStats> statsGame = game.stats();
+        final StatText text = game.text(BedwarsQol.config);
+        sendChat(ticket, text.commandFetching(name));
         final UUID local = localUuid(name); // client state is read here, never on EXEC
         EXEC.submit(() -> {
             try {
                 UUID uuid = local != null ? local : MojangNameResolver.resolve(name);
                 if (uuid == null) {
-                    printCard(ticket, name, BedwarsStats.nicked());
+                    printCard(ticket, text, name, statsGame.nicked());
                     return;
                 }
-                printCard(ticket, name, StatsCache.fetchNow(uuid, name, true));
+                printCard(ticket, text, name, StatsCache.fetchNow(statsGame, uuid, name, true));
             } catch (StatsCache.RateLimitedException e) {
                 String msg = e.getMessage();
                 sendChat(ticket, "§eRate limited. " + (msg != null ? msg : "Try again shortly."));
@@ -110,88 +117,8 @@ public final class BedwarsStatsCommand {
         return null;
     }
 
-    private static void printCard(PlaybackGate.Ticket ticket, String name, BedwarsStats stats) {
-        for (String line : cardLines(name, stats)) sendChat(ticket, line);
-    }
-
-    /** The card's lines in print order. Builds strings only, no client state, so a test can call it. */
-    static List<String> cardLines(String name, BedwarsStats stats) {
-        List<String> out = new ArrayList<String>();
-        String header = "§7§m----------§r §6§lBedwars §r§7§m----------";
-        String footer = "§7§m------------------------------";
-        out.add(header);
-        switch (stats.state) {
-            case NICKED:
-                out.add("§e" + name + " §7is nicked or not found.");
-                out.add(footer);
-                return out;
-            case ERROR:
-                out.add("§cCould not fetch stats for §e" + name + "§c.");
-                out.add(footer);
-                return out;
-            case NEVER_PLAYED:
-                out.add("§e" + (stats.displayName != null ? stats.displayName : name) + " §7has never played Bedwars.");
-                out.add(footer);
-                return out;
-            default: break;
-        }
-
-        String displayName = stats.displayName != null ? stats.displayName : name;
-        StringBuilder nameLine = new StringBuilder("§e").append(displayName);
-        if (!stats.rankPrefix.isEmpty()) nameLine.append(" ").append(stats.rankPrefix);
-        out.add(nameLine.toString());
-
-        BedwarsStats.ModeStats o = stats.overall;
-        out.add("§6Overall");
-        out.add(line("Final Kills", num(o.finalKills))
-                + sep() + label("Final Deaths") + ": §f" + num(o.finalDeaths)
-                + sep() + label("FKDR") + ": " + BedwarsStats.fkdrColor(o.fkdr) + fmt2(o.fkdr));
-        out.add(line("Wins", num(o.wins))
-                + sep() + label("Losses") + ": §f" + num(o.losses)
-                + sep() + label("WLR") + ": §f" + fmt2(o.wlr));
-        out.add(line("Kills", num(o.kills))
-                + sep() + label("Deaths") + ": §f" + num(o.deaths)
-                + sep() + label("K/D") + ": §f" + fmt2(o.kd));
-
-        if (stats.solo.hasGames() || stats.doubles.hasGames()
-                || stats.threes.hasGames() || stats.fours.hasGames()) {
-            out.add("§6Modes");
-            if (stats.solo.hasGames())    out.add(modeLine("Solo", stats.solo));
-            if (stats.doubles.hasGames()) out.add(modeLine("Doubles", stats.doubles));
-            if (stats.threes.hasGames())  out.add(modeLine("3v3v3v3", stats.threes));
-            if (stats.fours.hasGames())   out.add(modeLine("4v4v4v4", stats.fours));
-        }
-        out.add(footer);
-        return out;
-    }
-
-    /** One compact line summarizing a single mode. */
-    private static String modeLine(String label, BedwarsStats.ModeStats m) {
-        return "§7" + label
-                + " §8| §7FKDR " + BedwarsStats.fkdrColor(m.fkdr) + fmt2(m.fkdr)
-                + " §8| §7WLR §f" + fmt2(m.wlr)
-                + " §8| §7Finals §f" + num(m.finalKills)
-                + " §8| §7Wins §f" + num(m.wins);
-    }
-
-    private static String line(String name, String value) {
-        return label(name) + ": " + (value.startsWith("§") ? value : "§f" + value);
-    }
-
-    private static String label(String s) {
-        return "§7" + s;
-    }
-
-    private static String sep() {
-        return " §8| ";
-    }
-
-    private static String num(int n) {
-        return String.format(Locale.US, "%,d", n);
-    }
-
-    private static String fmt2(double d) {
-        return String.format(Locale.US, "%.2f", d);
+    private static void printCard(PlaybackGate.Ticket ticket, StatText text, String name, PlayerStats stats) {
+        for (String line : text.commandCard(name, stats)) sendChat(ticket, line);
     }
 
     /**

@@ -43,7 +43,7 @@ import java.util.List;
  * </ul>
  *
  * <p>This class never sends anything on any channel. The location payload only arrives because
- * {@link HeightLimitWatch} registers for it after Hypixel's hello.
+ * {@link com.bedwarsqol.stats.HypixelLocationWatch} registers for it after Hypixel's hello.
  */
 public final class TeamUpgradesWatch {
 

@@ -91,6 +91,34 @@ public class BedwarsTextGoldenTest {
         assertGolden(FIXTURE, render(), "bedwars-text-surfaces.actual.txt");
     }
 
+    /**
+     * TASK A2 through the game seam: the Bed Wars {@link StatText} ({@link BedwarsStatText}, which
+     * {@code BedwarsGame.text(cfg)} hands every surface) renders the same frozen fixture, for every mode,
+     * {@code showRank} and forced ({@code labelMode}) value the surfaces can pass.
+     */
+    @Test
+    public void seamTextMatchesTheFrozenOutput() throws IOException {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, BedwarsStats> e : inputs().entrySet()) {
+            for (int level : new int[]{0, LEVEL}) {
+                PlayerStats s = level == 0 ? e.getValue() : e.getValue().withLevel(level);
+                for (BedwarsMode mode : BedwarsMode.values()) {
+                    for (boolean showRank : new boolean[]{false, true}) {
+                        for (boolean labelMode : new boolean[]{false, true}) {
+                            StatText text = BedwarsStatText.fixed(mode, showRank, labelMode);
+                            String c = e.getKey() + " level=" + level + " mode=" + mode
+                                    + " showRank=" + showRank + " labelMode=" + labelMode;
+                            appendCase(sb, "tab " + c, one(text.tab(s)));
+                            appendCase(sb, "nametag " + c, one(text.nametag(s)));
+                            appendCase(sb, "hover " + c, text.hoverCard(s));
+                        }
+                    }
+                }
+            }
+        }
+        assertGolden(FIXTURE, sb.toString(), "bedwars-text-surfaces.seam.actual.txt");
+    }
+
     @Test
     public void twoArgumentOverloadsAreLabelModeOff() {
         for (BedwarsStats base : inputs().values()) {

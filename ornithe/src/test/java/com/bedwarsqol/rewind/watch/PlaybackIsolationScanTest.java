@@ -28,7 +28,8 @@ import static org.junit.Assert.fail;
  * <ul>
  *   <li>every {@code ModEvents.<X>.post(} (or {@code ::post}) goes through the gated helper
  *       {@code ModEvents.post(dispatcher, event)}, which skips posting while a recording plays;</li>
- *   <li>every mixin reference into {@code com.bedwarsqol.feature} or {@code com.bedwarsqol.stats} is on a reviewed
+ *   <li>every mixin reference into {@code com.bedwarsqol.feature}, {@code com.bedwarsqol.stats} or
+ *       {@code com.bedwarsqol.game} (the stats surfaces' game seam) is on a reviewed
  *       list: either it is a direct hook that returns early under the gate (checked: the enclosing method reads
  *       {@code PlaybackGate.muted()} before the call), or it is one of the visual or inert hooks that stay active on
  *       purpose (PLAN section 5, "Still active during playback"), each with its reason;</li>
@@ -95,7 +96,8 @@ public class PlaybackIsolationScanTest {
                 "pacing of the player's own sends; nothing sends chat while watching (no chat screen, inert camera)");
         active("EntityPlayerMixin", "feature.ClutchPractice", "integrated server only; playback has none");
         active("ItemInWorldManagerMixin", "feature.ClutchPractice", "integrated server only; playback has none");
-        active("GuiPlayerTabOverlayMixin", "stats.HypixelContext",
+        // Game seam phase 4: the ping check moved from stats.HypixelContext to game.Games (same context read).
+        active("GuiPlayerTabOverlayMixin", "game.Games",
                 "context read only: false with no server data, which playback never has");
     }
 
@@ -157,7 +159,7 @@ public class PlaybackIsolationScanTest {
             String name = f.getName().replace(".java", "");
             String src = strip(read(f));
             assertFalse(name + " uses a wildcard feature/stats import",
-                    Pattern.compile("import\\s+com\\.bedwarsqol\\.(?:feature|stats)\\.\\*").matcher(src).find());
+                    Pattern.compile("import\\s+com\\.bedwarsqol\\.(?:feature|stats|game)\\.\\*").matcher(src).find());
             Set<String> classes = featureRefs(src);
             if (classes.isEmpty()) {
                 continue;
@@ -572,9 +574,10 @@ public class PlaybackIsolationScanTest {
     }
 
     private static final Pattern FEATURE_REF =
-            Pattern.compile("\\bcom\\.bedwarsqol\\.((?:feature|stats)\\.[A-Z]\\w*)");
+            Pattern.compile("\\bcom\\.bedwarsqol\\.((?:feature|stats|game)\\.[A-Z]\\w*)");
 
-    /** {@code feature.X} / {@code stats.X} named by an import or a qualified name in (stripped) source. */
+    /** {@code feature.X} / {@code stats.X} / {@code game.X} named by an import or a qualified name in (stripped)
+     *  source. */
     static Set<String> featureRefs(String src) {
         Set<String> out = new TreeSet<String>();
         Matcher m = FEATURE_REF.matcher(src);

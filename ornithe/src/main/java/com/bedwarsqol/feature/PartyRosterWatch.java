@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  * {@link PartyRoster}); this class only feeds them.
  *
  * <ul>
- *   <li>A netty handler of its own ahead of the vanilla packet handler (as {@link HeightLimitWatch}) copies the
+ *   <li>A netty handler of its own ahead of the vanilla packet handler (as
+ *       {@link com.bedwarsqol.stats.HypixelLocationWatch}) copies the
  *       {@code hypixel:hello}, {@code hyevent:location} and {@code hypixel:party_info} payloads to the client
  *       thread, each with the ticket of the moment it was read. Every party_info reply is decoded, including replies
  *       another mod asked for.</li>
@@ -45,7 +46,8 @@ import java.util.regex.Pattern;
  *       hello can arrive in that window.</li>
  *   <li>The only thing it ever sends is {@code C17PacketCustomPayload("hypixel:party_info", varint 2)}, after
  *       hello, on Hypixel, with the channel open, and never while a Rewind recording plays. It never sends
- *       {@code hypixel:register} ({@link HeightLimitWatch} already subscribes to location) and never chat.</li>
+ *       {@code hypixel:register} ({@link com.bedwarsqol.stats.HypixelLocationWatch} already subscribes to
+ *       location) and never chat.</li>
  *   <li>Members no source can name are looked up by UUID on one daemon thread through
  *       {@link MojangNameResolver#nameOf} (under a playback permit), only when {@link PartyNames#shouldLookup}
  *       says so; results only fill PartyNames' concurrent maps, nothing calls back.</li>

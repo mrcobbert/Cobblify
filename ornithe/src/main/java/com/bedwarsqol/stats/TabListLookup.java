@@ -2,6 +2,9 @@ package com.bedwarsqol.stats;
 
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
+import com.bedwarsqol.game.GameModule;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.game.SurfaceGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.util.EnumChatFormatting;
@@ -12,7 +15,7 @@ public final class TabListLookup {
 
     public static String statsTextForRenderedName(String renderedText) {
         if (BedwarsQol.config == null) return null;
-        if (!HypixelContext.isOnHypixel() || !HypixelContext.isInActiveBedwarsGame()) return null;
+        if (Games.forSurface(SurfaceGate.Surface.TAB) == null) return null; // on Hypixel, in a match
         if (renderedText == null || renderedText.isEmpty()) return null;
 
         String stripped = EnumChatFormatting.getTextWithoutFormattingCodes(renderedText);
@@ -25,12 +28,14 @@ public final class TabListLookup {
     }
 
     /**
-     * Composes the right-aligned tab overlay for a player: BedWars stats (when Hypixel Stats + Show
-     * Tab are on). Missing data triggers a background fetch and renders progressively as it resolves.
+     * Composes the right-aligned tab overlay for a player: the stats of the game in a match (when Hypixel
+     * Stats + Show Tab are on). Missing data triggers a background fetch and renders progressively as it
+     * resolves.
      */
     public static String statsTextForPlayerInfo(NetworkPlayerInfo info) {
         if (BedwarsQol.config == null) return null;
-        if (!HypixelContext.isOnHypixel() || !HypixelContext.isInActiveBedwarsGame()) return null;
+        GameModule game = Games.forSurface(SurfaceGate.Surface.TAB); // on Hypixel, in a match
+        if (game == null) return null;
         if (info == null || info.getGameProfile() == null) return null;
         java.util.UUID uuid = info.getGameProfile().getId();
         if (uuid == null) return null;
@@ -44,21 +49,20 @@ public final class TabListLookup {
         boolean urchinEligible = cfg.urchinOn()
                 && UrchinTag.badgeAllowed(EligibilitySnapshot.current(), name, uuid);
 
-        BedwarsStats stats = StatsCache.getCached(uuid);
+        PlayerStats stats = StatsCache.getCached(game.stats(), uuid);
         if (stats == null) {
-            StatsCache.ensureFetched(uuid, StatsCache.PRIORITY_TAB, urchinEligible);
+            StatsCache.ensureFetched(game.stats(), uuid, StatsCache.PRIORITY_TAB, urchinEligible);
             return null;
         }
         // A cache hit still needs to keep an eligible provider refresh moving.
         if (urchinEligible) {
-            StatsCache.ensureFetched(uuid, StatsCache.PRIORITY_TAB, true);
+            StatsCache.ensureFetched(game.stats(), uuid, StatsCache.PRIORITY_TAB, true);
         }
 
         // Rendering stays per-module: Player Stats off + a provider on -> only the badge renders.
         String stat = "";
         if (cfg.playerStats && cfg.playerStatsTab) {
-            String s = stats.formatForTab(BedwarsModeDetector.displayMode(cfg), cfg.playerStatsShowRank,
-                    BedwarsModeDetector.isForced(cfg));
+            String s = game.text(cfg).tab(stats);
             if (s != null) stat = s;
         }
         String out = stat
@@ -67,7 +71,7 @@ public final class TabListLookup {
     }
 
     /** The Urchin priority-tag badge for the tab overlay, or "" when off / no active tag. */
-    private static String urchinBadge(ClientSettings cfg, BedwarsStats stats, boolean eligible) {
+    private static String urchinBadge(ClientSettings cfg, PlayerStats stats, boolean eligible) {
         if (cfg == null || !cfg.urchinOn() || !cfg.tagBadgeTab || !eligible) return "";
         UrchinTag tag = stats.priorityUrchinTag(System.currentTimeMillis());
         if (tag == null) return "";

@@ -29,6 +29,9 @@ public class PlaceTrackerTest {
         assertNull(GamePlace.NONE.map());
         assertNull(GamePlace.NONE.lobbyName());
         assertFalse(GamePlace.NONE.isType("BEDWARS"));
+        assertFalse("no known place is not a lobby", GamePlace.NONE.isLobby());
+        assertFalse("an all-empty place is not a lobby either",
+                new GamePlace(null, null, null, null).isLobby());
     }
 
     @Test

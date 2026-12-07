@@ -50,9 +50,9 @@ public final class GamePlace {
         return lobbyName;
     }
 
-    /** True when the place has no mode: a lobby. {@link #NONE} has no mode either; pair with {@link #isType}. */
+    /** True for a known place with no mode: a lobby. {@link #NONE} (no place known) is not a lobby. */
     public boolean isLobby() {
-        return mode == null;
+        return mode == null && !equals(NONE);
     }
 
     /** Whether the server type is exactly {@code type}. */

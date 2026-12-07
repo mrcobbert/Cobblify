@@ -2,10 +2,11 @@ package com.bedwarsqol.feature;
 
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
-import com.bedwarsqol.stats.BedwarsModeDetector;
-import com.bedwarsqol.stats.BedwarsStats;
+import com.bedwarsqol.game.GameModule;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.game.SurfaceGate;
 import com.bedwarsqol.stats.EligibilitySnapshot;
-import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.stats.PlayerStats;
 import com.bedwarsqol.stats.StatsCache;
 import com.bedwarsqol.stats.TabListLookup;
 import com.bedwarsqol.stats.UrchinTag;
@@ -40,7 +41,8 @@ public class NametagStats {
         ClientSettings cfg = BedwarsQol.config;
         // Draw when Player Stats OR an Urchin nametag badge needs this identity.
         if (!UrchinTag.needsNametagIdentity(cfg)) return;
-        if (!HypixelContext.isOnHypixel() || !HypixelContext.isInActiveBedwarsGame()) return;
+        GameModule game = Games.forSurface(SurfaceGate.Surface.NAMETAG); // on Hypixel, in a match
+        if (game == null) return;
 
         // RenderLivingEvent.Specials.Post fires even when the vanilla name is hidden,
         // so mirror vanilla's visibility rules: never draw over ourselves, an invisible
@@ -57,20 +59,19 @@ public class NametagStats {
         boolean urchinEligible = cfg.urchinOn()
                 && UrchinTag.badgeAllowed(EligibilitySnapshot.current(), name, uuid);
 
-        BedwarsStats stats = StatsCache.getCached(uuid);
+        PlayerStats stats = StatsCache.getCached(game.stats(), uuid);
         if (stats == null) {
-            StatsCache.ensureFetched(uuid, StatsCache.PRIORITY_VISIBLE, urchinEligible);
+            StatsCache.ensureFetched(game.stats(), uuid, StatsCache.PRIORITY_VISIBLE, urchinEligible);
             return;
         }
         if (urchinEligible) {
-            StatsCache.ensureFetched(uuid, StatsCache.PRIORITY_VISIBLE, true);
+            StatsCache.ensureFetched(game.stats(), uuid, StatsCache.PRIORITY_VISIBLE, true);
         }
 
         // Rendering stays per-module: Player Stats off + a provider on -> only the badge draws.
         String text = "";
         if (cfg.playerStats && cfg.playerStatsNametag) {
-            String s = stats.formatForNametag(BedwarsModeDetector.displayMode(cfg), cfg.playerStatsShowRank,
-                    BedwarsModeDetector.isForced(cfg));
+            String s = game.text(cfg).nametag(stats);
             if (s != null) text = s;
         }
         if (cfg.tagBadgeNametag && urchinEligible) {

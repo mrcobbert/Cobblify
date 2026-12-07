@@ -3,12 +3,12 @@ package com.bedwarsqol.mixin;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.Denicks;
+import com.bedwarsqol.game.Games;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.hud.OverlayItems;
 import com.bedwarsqol.hud.TabListLayout;
 import com.bedwarsqol.hud.TabOverlayScale;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
-import com.bedwarsqol.stats.HypixelContext;
 import com.bedwarsqol.stats.TabListLookup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -98,13 +98,13 @@ public abstract class GuiPlayerTabOverlayMixin implements TabOverlayScale {
     }
 
     /**
-     * True while in an active Bedwars game, where Hypixel masks every player's ping to a flat 1ms — so
-     * any ping readout (numeric value or the vanilla signal bars) is meaningless. We hide the ping
-     * element entirely there and give the freed width to names/stats; in lobbies and queues ping is
-     * real, so it renders as normal.
+     * True while in an active game (a Bed Wars match: {@link Games#inMatch()}, Bed Wars being the only
+     * registered game), where Hypixel masks every player's ping to a flat 1ms — so any ping readout
+     * (numeric value or the vanilla signal bars) is meaningless. We hide the ping element entirely there
+     * and give the freed width to names/stats; in lobbies and queues ping is real, so it renders as normal.
      */
     private static boolean bedwarsqol$hidePing() {
-        return HypixelContext.isInActiveBedwarsGame();
+        return Games.inMatch();
     }
 
     /**

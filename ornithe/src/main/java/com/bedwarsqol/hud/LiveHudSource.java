@@ -11,7 +11,7 @@ import com.bedwarsqol.feature.TeamUpgradeCatalog;
 import com.bedwarsqol.feature.TeamUpgradeLifecycle;
 import com.bedwarsqol.feature.TeamUpgradeRows;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
-import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.game.Games;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.network.NetworkPlayerInfo;
@@ -41,7 +41,7 @@ public final class LiveHudSource implements HudSource {
 
     @Override
     public boolean inGame() {
-        return HypixelContext.isInActiveBedwarsGame();
+        return Games.inMatch();
     }
 
     @Override
