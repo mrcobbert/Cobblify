@@ -140,7 +140,16 @@ public final class FakeStatsBackend {
             return t;
         });
         this.server.setExecutor(httpPool);
-        this.server.createContext("/bedwars/", this::handle);
+        this.server.createContext("/bedwars/", ex -> handle(ex, "/bedwars/"));
+    }
+
+    /**
+     * Also serve {@code /<segment>/<name>} and {@code /<segment>/batch}, recorded and answered exactly like the
+     * Bed Wars routes: a test game's route segment (game seam, A5).
+     */
+    public void serveRoute(String segment) {
+        final String prefix = "/" + segment + "/";
+        server.createContext(prefix, ex -> handle(ex, prefix));
     }
 
     public void start() {
@@ -208,17 +217,17 @@ public final class FakeStatsBackend {
         }
     }
 
-    private void handle(HttpExchange ex) throws IOException {
+    private void handle(HttpExchange ex, String prefix) throws IOException {
         record(ex);
         requests.incrementAndGet();
         String path = ex.getRequestURI().getPath();
         boolean high = isHighPriority(ex.getRequestURI().getRawQuery());
         if (high) highRequests.incrementAndGet(); else lowRequests.incrementAndGet();
         try {
-            if (path.equals("/bedwars/batch")) {
+            if (path.equals(prefix + "batch")) {
                 handleBatch(ex, high);
             } else {
-                handleSingle(ex, path.substring("/bedwars/".length()), high);
+                handleSingle(ex, path.substring(prefix.length()), high);
             }
         } catch (Exception e) {
             ex.sendResponseHeaders(500, -1);

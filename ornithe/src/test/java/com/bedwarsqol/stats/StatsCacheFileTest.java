@@ -159,14 +159,15 @@ public class StatsCacheFileTest {
                     out.add(describe(k, StatsCache.getCached(UUID.fromString(k))));
                 }
                 out.add(describe("name:freshaccount", StatsCache.getCachedByName("FreshAccount")));
-                out.add("size=" + ((Map<?, ?>) staticField("CACHE")).size());
+                out.add("size=" + ((Map<?, ?>) storeField("entries")).size());
                 write(new File(args[0]), String.join("\n", out) + "\n");
 
                 File file = new File(System.getProperty("cobblify.test.configDir"), FILE_NAME);
                 if (!file.delete()) throw new AssertionError("could not delete the loaded file");
-                Field dirty = StatsCache.class.getDeclaredField("dirty");
+                Object store = bedwarsStore();
+                Field dirty = store.getClass().getDeclaredField("dirty");
                 dirty.setAccessible(true);
-                dirty.setBoolean(null, true);
+                dirty.setBoolean(store, true);
                 Method flush = StatsCache.class.getDeclaredMethod("flush");
                 flush.setAccessible(true);
                 flush.invoke(null);
@@ -196,6 +197,18 @@ public class StatsCacheFileTest {
             Field f = StatsCache.class.getDeclaredField(name);
             f.setAccessible(true);
             return f.get(null);
+        }
+
+        /** Bed Wars' store in {@code StatsCache} (one store per game since the game seam). */
+        private static Object bedwarsStore() throws Exception {
+            return ((Map<?, ?>) staticField("STORES")).get("bedwars");
+        }
+
+        private static Object storeField(String name) throws Exception {
+            Object store = bedwarsStore();
+            Field f = store.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(store);
         }
     }
 }

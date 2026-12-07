@@ -4,6 +4,7 @@ import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsState;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -91,7 +92,7 @@ public final class LaneContrastHarness {
                         // A non-null entry is NOT success: ERROR is cached too. Only a genuine OK
                         // with the expected FKDR counts, so a 500/malformed body/parser regression
                         // shows up as unresolved instead of being timed as a fast resolution.
-                        if (s.state == BedwarsStats.State.OK) {
+                        if (s.state == StatsState.OK) {
                             resolvedAt.put(token, System.currentTimeMillis());
                             double fkdr = s.statsFor(com.bedwarsqol.stats.BedwarsMode.UNKNOWN).fkdr;
                             if (Math.abs(fkdr - FakeStatsBackend.EXPECTED_FKDR) > 0.001) {

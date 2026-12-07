@@ -2,6 +2,7 @@ package com.bedwarsqol.harness;
 
 import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.ScraperBackendClient;
+import com.bedwarsqol.stats.StatsState;
 import com.bedwarsqol.stats.UrchinResult;
 import org.junit.After;
 import org.junit.Before;
@@ -132,7 +133,7 @@ public class BackendTrafficTest {
     @Test
     public void singleLookupParsesTheFakeBody() throws Exception {
         BedwarsStats s = ScraperBackendClient.fetch("Steve", base, "tok", false);
-        assertEquals(BedwarsStats.State.OK, s.state);
+        assertEquals(StatsState.OK, s.state);
         assertEquals(FakeStatsBackend.EXPECTED_FKDR, s.fkdr, 1e-9);
     }
 

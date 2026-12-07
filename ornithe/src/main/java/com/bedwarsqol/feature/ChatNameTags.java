@@ -8,6 +8,7 @@ import com.bedwarsqol.stats.BedwarsModeDetector;
 import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.HypixelContext;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ChatLine;
 import net.minecraft.client.gui.GuiNewChat;
@@ -293,7 +294,7 @@ public final class ChatNameTags {
         String suffix = "";
         if (reveal) {
             suffix = " §7(§f" + real + "§7)";
-        } else if (cfg.nickUtils && cfg.nickNotify && (real != null || (st != null && st.state == BedwarsStats.State.NICKED))) {
+        } else if (cfg.nickUtils && cfg.nickNotify && (real != null || (st != null && st.state == StatsState.NICKED))) {
             suffix = " §7(§cNicked§7)";
         }
         return new String[]{fkdrBracket(st, cfg), suffix};
