@@ -19,8 +19,8 @@ public final class MotionBlurShaders {
     public static final String U_TAPS = "u_taps";
     /** Every uniform the sources declare; the GL helper binds each. */
     public static final String[] UNIFORMS = {U_SCENE, U_SMEAR, U_TAPS};
-    /** The fragment loop's constant bound: the most taps any Strength asks for. */
-    public static final int LOOP_TAPS = 16;
+    /** The fragment loop's constant bound: the most taps any Strength and display factor asks for. */
+    public static final int LOOP_TAPS = 32;
 
     public static final String VERTEX = "#version 120\n"
             + "varying vec2 v_uv;\n"

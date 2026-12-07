@@ -48,6 +48,7 @@ public abstract class EntityRendererMotionBlurMixin {
         s.height = mc.displayHeight;
         s.fov = mc.gameSettings.fovSetting;
         s.strength = c.mbStrength;
+        s.refreshHz = MotionBlur.refreshHz(s.nanos, s.width, s.height);
         MotionBlur.render(s);
     }
 }

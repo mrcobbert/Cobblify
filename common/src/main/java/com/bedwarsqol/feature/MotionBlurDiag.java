@@ -19,13 +19,17 @@ public final class MotionBlurDiag {
     private long startNanos, lastNanos;
     private int frames, maxTaps, strength, width, height;
     private double maxSmearPx, sumSmearPx;
+    private int refreshHz;
+    private double fpsSmoothed, factor;
     private int logged;
 
     /**
      * One decided frame. Returns the turn's summary line when a turn just ended (the pass went from on to off) and is
-     * worth logging, else null.
+     * worth logging, else null. The display's refresh, the smoothed frame rate and the exposure factor are the last
+     * turn frame's.
      */
-    public String onFrame(boolean active, double smearPx, int taps, long nanos, int strength, int width, int height) {
+    public String onFrame(boolean active, double smearPx, int taps, long nanos, int strength, int width, int height,
+                          int refreshHz, double fpsSmoothed, double factor) {
         if (active) {
             if (!inTurn) {
                 inTurn = true;
@@ -43,6 +47,9 @@ public final class MotionBlurDiag {
             this.strength = strength;
             this.width = width;
             this.height = height;
+            this.refreshHz = refreshHz;
+            this.fpsSmoothed = fpsSmoothed;
+            this.factor = factor;
             return null;
         }
         if (!inTurn) return null;
@@ -52,7 +59,9 @@ public final class MotionBlurDiag {
         double seconds = (lastNanos - startNanos) / 1e9;
         double fps = seconds > 0 ? (frames - 1) / seconds : 0;
         return String.format(Locale.ROOT,
-                "motion-blur: turn %.0fms frames=%d fps=%.0f smearMax=%.1fpx smearMean=%.1fpx tapsMax=%d str=%d size=%dx%d",
-                seconds * 1000, frames, fps, maxSmearPx, sumSmearPx / frames, maxTaps, strength, width, height);
+                "motion-blur: turn %.0fms frames=%d fps=%.0f smearMax=%.1fpx smearMean=%.1fpx tapsMax=%d str=%d size=%dx%d"
+                        + " hz=%d fpsSmoothed=%.0f f=%.2f",
+                seconds * 1000, frames, fps, maxSmearPx, sumSmearPx / frames, maxTaps, strength, width, height,
+                refreshHz, fpsSmoothed, factor);
     }
 }
