@@ -1,6 +1,7 @@
 package com.bedwarsqol.ornithe;
 
 import com.bedwarsqol.event.EventDispatcher;
+import com.bedwarsqol.feature.HypixelLocationCodec;
 import com.bedwarsqol.feature.SessionChatLine;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
 import net.minecraft.client.Minecraft;
@@ -51,6 +52,11 @@ public final class ModEvents {
      * every kind it hands Session Stats, plus LOSS when the player's own team is eliminated. Observe-only.
      */
     public static final EventDispatcher<SessionChatLine.Kind> GAME_LINE = new EventDispatcher<>();
+    /**
+     * A decoded Hypixel Mod API location event, client thread, posted by {@code stats.HypixelLocationWatch} right
+     * after it updated the current place, in the same task that read the packet. Observe-only.
+     */
+    public static final EventDispatcher<HypixelLocationCodec.Location> LOCATION = new EventDispatcher<>();
 
     private ModEvents() {
     }

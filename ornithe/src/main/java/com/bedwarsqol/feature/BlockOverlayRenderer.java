@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 import com.bedwarsqol.BedwarsQol;
-import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.game.Games;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
@@ -40,8 +40,8 @@ public class BlockOverlayRenderer {
 
     public void onDrawBlockHighlight(BlockHighlightEvent event) {
         if (BedwarsQol.config == null || !BedwarsQol.config.blockOverlayEnabled) return;
-        // In Game Only: outside a Bed Wars game the vanilla outline is left alone
-        if (BedwarsQol.config.blockOverlayInGameOnly && !HypixelContext.isInActiveBedwarsGame()) return;
+        // In Game Only: outside a match (a Bed Wars game) the vanilla outline is left alone
+        if (BedwarsQol.config.blockOverlayInGameOnly && !Games.inMatch()) return;
 
         MovingObjectPosition target = event.target;
         if (target == null || target.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;

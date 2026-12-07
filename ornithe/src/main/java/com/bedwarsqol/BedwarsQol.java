@@ -34,11 +34,13 @@ import com.bedwarsqol.feature.SweatReport;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
 import com.bedwarsqol.feature.TntFuseDisplay;
 import com.bedwarsqol.feature.UrchinAlert;
+import com.bedwarsqol.game.DuelsProbeWatch;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.ornithe.ClientCommands;
 import com.bedwarsqol.ornithe.ModEvents;
 import com.bedwarsqol.stats.BedwarsModeDetector;
 import com.bedwarsqol.stats.GameSessionTracker;
+import com.bedwarsqol.stats.HypixelLocationWatch;
 import net.minecraft.client.settings.KeyBinding;
 import net.ornithemc.osl.entrypoints.api.client.ClientModInitializer;
 import net.ornithemc.osl.keybinds.api.KeybindEvents;
@@ -124,7 +126,8 @@ public class BedwarsQol implements ClientModInitializer {
 
         // Registration order is dispatch order within a priority. Only GameRosterChat,
         // SessionStatsWatch and TeamUpgradesWatch listen to chat at HIGHEST with receiveCanceled,
-        // so no other listener can hide a line from them.
+        // so no other listener can hide a line from them; the read-only Duels probe joins them
+        // there, so it logs each line before a lower-priority listener can edit it.
         SettingsKeyHandler settingsKey = new SettingsKeyHandler(settingsKeyBinding);
         ModEvents.CLIENT_TICK.register(mc -> settingsKey.onClientTick());
         PauseKeyHandler pauseKey = new PauseKeyHandler(pauseKeyBinding);
@@ -196,10 +199,20 @@ public class BedwarsQol implements ClientModInitializer {
         SessionStatsWatch sessionStats = new SessionStatsWatch();
         ModEvents.CHAT.register(EventPriority.HIGHEST, true, sessionStats::onChat);
         ModEvents.CLIENT_TICK.register(mc -> sessionStats.onClientTick());
+        // The one Hypixel location reader: registered just ahead of Height Limit, so its tap sits where Height
+        // Limit's payload read sat, and Height Limit gets each location through LOCATION in the same task.
+        ModEvents.SERVER_CONNECT.register(HypixelLocationWatch::onServerConnect);
+        ModEvents.CLIENT_TICK.register(mc -> HypixelLocationWatch.onClientTick(mc == null ? null : mc.theWorld));
         HeightLimitWatch heightLimit = new HeightLimitWatch();
         ModEvents.SERVER_CONNECT.register(heightLimit::onServerConnect);
+        ModEvents.LOCATION.register(heightLimit::onLocation);
         ModEvents.CHAT.register(heightLimit::onChat);
         ModEvents.CLIENT_TICK.register(mc -> heightLimit.onClientTick());
+        // Duels diagnostic trail (game seam cycle 1, gate G2): reads only, writes ~/.cobblify/duels-probe.log.
+        DuelsProbeWatch duelsProbe = new DuelsProbeWatch(VERSION);
+        ModEvents.LOCATION.register(duelsProbe::onLocation);
+        ModEvents.CHAT.register(EventPriority.HIGHEST, true, duelsProbe::onChat);
+        ModEvents.CLIENT_TICK.register(duelsProbe::onClientTick);
         PartyRosterWatch partyRoster = new PartyRosterWatch();
         ModEvents.SERVER_CONNECT.register(partyRoster::onServerConnect);
         ModEvents.CHAT.register(partyRoster::onChat);

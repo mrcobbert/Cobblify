@@ -23,8 +23,9 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
- * Fetches Bedwars stats from the BedwarsQol Cloudflare Worker (forum scrape backend).
- * No Hypixel API key; Hypixel only sees Cloudflare egress, not the player's home IP.
+ * Fetches a game's stats from the BedwarsQol Cloudflare Worker (forum scrape backend), from the route its
+ * {@link StatsGame} names and parsed by that game; the overloads without a game are Bed Wars
+ * ({@link BedwarsStatsGame}). No Hypixel API key; Hypixel only sees Cloudflare egress, not the player's home IP.
  *
  * <p>Two shapes: {@link #fetch} for a single player (the immediate USER path), and
  * {@link #fetchBatch} for many players in one request (the background-lobby path). The Worker
@@ -92,6 +93,12 @@ public final class ScraperBackendClient {
      */
     public static BedwarsStats fetch(String playerName, String baseUrl, String token, boolean fresh,
             String urchinUuid, Consumer<UrchinResult> onUrchin, boolean highPriority) throws IOException {
+        return fetch(BedwarsStatsGame.INSTANCE, playerName, baseUrl, token, fresh, urchinUuid, onUrchin, highPriority);
+    }
+
+    /** As above, for {@code game}: the request goes to {@code <base>/<game.route()>/<name>} and is parsed by the game. */
+    public static <S extends PlayerStats> S fetch(StatsGame<S> game, String playerName, String baseUrl, String token,
+            boolean fresh, String urchinUuid, Consumer<UrchinResult> onUrchin, boolean highPriority) throws IOException {
         if (playerName == null || playerName.trim().isEmpty()) {
             throw new BackendException("Empty player name");
         }
@@ -109,7 +116,7 @@ public final class ScraperBackendClient {
         }
         if (highPriority) query.append(query.length() == 0 ? '?' : '&').append("prio=1");
         // fresh=1 tells the Worker to bypass (and refresh) its edge cache for an up-to-date scrape.
-        String url = base + "/bedwars/" + encoded + query;
+        String url = base + "/" + game.route() + "/" + encoded + query;
         PlaybackGate.Permit permit = PlaybackGate.global().admit();
         try {
             HttpURLConnection conn = open(url, token, READ_TIMEOUT_MS, permit);
@@ -121,7 +128,7 @@ public final class ScraperBackendClient {
                 UrchinResult r = parseUrchin(po);
                 if (r != null) onUrchin.accept(r);
             }
-            return statsFromPlayerObject(po, playerName.trim());
+            return game.parse(po, playerName.trim());
         } catch (IOException e) {
             throw permit.failure(e);
         } finally {
@@ -164,6 +171,14 @@ public final class ScraperBackendClient {
     public static void fetchBatchStreaming(List<String> names, String baseUrl, String token,
             BiConsumer<String, BedwarsStats> onResult,
             String uuidsCsv, BiConsumer<String, UrchinResult> onUrchin, boolean highPriority) throws IOException {
+        fetchBatchStreaming(BedwarsStatsGame.INSTANCE, names, baseUrl, token, onResult, uuidsCsv, onUrchin,
+                highPriority);
+    }
+
+    /** As above, for {@code game}: the request goes to {@code <base>/<game.route()>/batch} and each line is parsed by the game. */
+    public static <S extends PlayerStats> void fetchBatchStreaming(StatsGame<S> game, List<String> names,
+            String baseUrl, String token, BiConsumer<String, ? super S> onResult,
+            String uuidsCsv, BiConsumer<String, UrchinResult> onUrchin, boolean highPriority) throws IOException {
         if (names == null || names.isEmpty()) return;
         String base = normalizeBase(baseUrl);
         if (base == null) throw new BackendException("No stats backend URL configured");
@@ -181,12 +196,12 @@ public final class ScraperBackendClient {
         boolean haveUuids = uuidsCsv != null && !uuidsCsv.isEmpty();
         boolean wantUrchin = haveUuids && onUrchin != null;
 
-        String url = base + "/bedwars/batch?names=" + param;
+        String url = base + "/" + game.route() + "/batch?names=" + param;
         if (wantUrchin) url += "&uuids=" + uuidsCsv;
         if (highPriority) url += "&prio=1";
         PlaybackGate.Permit permit = PlaybackGate.global().admit();
         try {
-            streamBatch(url, token, wantUrchin, onResult, onUrchin, permit);
+            streamBatch(game, url, token, wantUrchin, onResult, onUrchin, permit);
         } catch (IOException e) {
             throw permit.failure(e);
         } finally {
@@ -195,8 +210,8 @@ public final class ScraperBackendClient {
     }
 
     /** The batch request and its NDJSON stream, under {@code permit}. */
-    private static void streamBatch(String url, String token, boolean wantUrchin,
-            BiConsumer<String, BedwarsStats> onResult, BiConsumer<String, UrchinResult> onUrchin,
+    private static <S extends PlayerStats> void streamBatch(StatsGame<S> game, String url, String token,
+            boolean wantUrchin, BiConsumer<String, ? super S> onResult, BiConsumer<String, UrchinResult> onUrchin,
             PlaybackGate.Permit permit) throws IOException {
         HttpURLConnection conn = open(url, token, BATCH_READ_TIMEOUT_MS, permit);
         conn.setRequestProperty("Accept", "application/x-ndjson");
@@ -235,7 +250,7 @@ public final class ScraperBackendClient {
                 // and overwrite an already-resolved player with FKDR 0.00. Skipping it costs
                 // nothing: the player keeps the stats its base line already delivered.
                 if (string(po, "state") == null) continue;
-                onResult.accept(name, statsFromPlayerObject(po, name));
+                onResult.accept(name, game.parse(po, name));
                 if (onUrchin != null) {
                     UrchinResult ur = parseUrchin(po); // inline resolution on a base line
                     if (ur != null) onUrchin.accept(name, ur);
@@ -291,76 +306,13 @@ public final class ScraperBackendClient {
         }
     }
 
-    /** Build a {@link BedwarsStats} from one player object (the single body, or one entry of a batch). */
-    private static BedwarsStats statsFromPlayerObject(JsonObject root, String requestedName) {
-        if (!bool(root, "success", true)) {
-            String state = string(root, "state");
-            if ("NICKED".equals(state)) return BedwarsStats.nicked();
-            return BedwarsStats.error();
-        }
-
-        String state = string(root, "state");
-        String displayName = string(root, "displayName");
-        if (displayName == null || displayName.isEmpty()) displayName = requestedName;
-
-        if ("NEVER_PLAYED".equals(state)) {
-            return BedwarsStats.neverPlayed(displayName);
-        }
-        if ("NICKED".equals(state)) {
-            return BedwarsStats.nicked();
-        }
-        if (state != null && !"OK".equals(state)) {
-            return BedwarsStats.error();
-        }
-
-        String rankCode = string(root, "rank");
-        String rankPrefix = HypixelRanks.prefix(rankCode);
-        // Coerce null → "" so a successfully-fetched rankless (Default) account is KNOWN non-elevated,
-        // distinct from a null code (old cache / unknown) which forces a denick refetch.
-        JsonObject modes = obj(root, "modes");
-        BedwarsStats stats = BedwarsStats.ok(
-                displayName,
-                rankPrefix,
-                rankCode == null ? "" : rankCode,
-                readOverall(root),
-                readMode(modes, "solo"),
-                readMode(modes, "doubles"),
-                readMode(modes, "threes"),
-                readMode(modes, "fours"));
-        // Optional star, sent only on fallback-served bodies; absent (0) renders exactly as today.
-        int level = number(root, "bedwarsLevel");
-        if (level > 0) stats = stats.withLevel(level);
-        return stats;
-    }
-
-    private static JsonObject obj(JsonObject root, String key) {
+    static JsonObject obj(JsonObject root, String key) {
         if (root == null || key == null || !root.has(key)) return null;
         JsonElement el = root.get(key);
         return el != null && el.isJsonObject() ? el.getAsJsonObject() : null;
     }
 
-    private static BedwarsStats.ModeStats readMode(JsonObject modes, String key) {
-        JsonObject o = obj(modes, key);
-        return o == null ? BedwarsStats.ModeStats.EMPTY : modeFrom(o);
-    }
-
-    /** Overall stats from the {@code overall} object, falling back to flat top-level fields. */
-    private static BedwarsStats.ModeStats readOverall(JsonObject root) {
-        JsonObject o = obj(root, "overall");
-        return modeFrom(o != null ? o : root);
-    }
-
-    private static BedwarsStats.ModeStats modeFrom(JsonObject o) {
-        return new BedwarsStats.ModeStats(
-                number(o, "finalKills"),
-                number(o, "finalDeaths"),
-                number(o, "wins"),
-                number(o, "losses"),
-                number(o, "kills"),
-                number(o, "deaths"));
-    }
-
-    private static boolean bool(JsonObject root, String key, boolean fallback) {
+    static boolean bool(JsonObject root, String key, boolean fallback) {
         if (root == null || key == null || !root.has(key)) return fallback;
         try {
             return root.get(key).getAsBoolean();
@@ -369,7 +321,7 @@ public final class ScraperBackendClient {
         }
     }
 
-    private static String string(JsonObject root, String key) {
+    static String string(JsonObject root, String key) {
         if (root == null || key == null || !root.has(key)) return null;
         JsonElement el = root.get(key);
         if (el == null || el.isJsonNull()) return null;
@@ -380,7 +332,7 @@ public final class ScraperBackendClient {
         }
     }
 
-    private static int number(JsonObject root, String key) {
+    static int number(JsonObject root, String key) {
         if (root == null || key == null || !root.has(key)) return 0;
         JsonElement el = root.get(key);
         if (el == null || el.isJsonNull()) return 0;

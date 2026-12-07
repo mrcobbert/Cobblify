@@ -3,6 +3,7 @@ package com.bedwarsqol.stats;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.NickUtils;
+import com.bedwarsqol.game.Games;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 
@@ -10,7 +11,8 @@ import net.minecraft.client.multiplayer.ServerData;
  * Single owner of the "which game are we in" session id and the per-tick {@link EligibilitySnapshot}.
  *
  * <p>Pure core: {@link #tick(Object, boolean, long)} advances a session id with inputs
- * {@code (worldObjectIdentity, isInActiveBedwarsGame, nowMs)} — no world-unload event needed. The id increments on (a) a change of the world object reference (including → null on
+ * {@code (worldObjectIdentity, inMatch, nowMs)} (a registered game is in a match, {@link Games#inMatch()}) —
+ * no world-unload event needed. The id increments on (a) a change of the world object reference (including → null on
  * disconnect), or (b) the rising edge of the active-game gate after ≥ 5 s continuously false, but only
  * when no world-change increment has happened since active was last true (a world change OWNS the
  * transition and swallows the following first rising edge). Rising-edge increments exist solely for
@@ -88,7 +90,7 @@ public final class GameSessionTracker {
             HypixelContext.clearBedwarsGrace();
             lastWorldForGrace = worldObj;
         }
-        boolean activeGame = HypixelContext.isInActiveBedwarsGame();
+        boolean activeGame = Games.inMatch();
 
         int before = CURRENT;
         int id = INSTANCE.tick(worldObj, activeGame, now);

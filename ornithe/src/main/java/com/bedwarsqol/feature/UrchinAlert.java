@@ -2,10 +2,12 @@ package com.bedwarsqol.feature;
 
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
-import com.bedwarsqol.stats.BedwarsStats;
+import com.bedwarsqol.game.GameModule;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.game.SurfaceGate;
 import com.bedwarsqol.stats.EligibilitySnapshot;
 import com.bedwarsqol.stats.GameSessionTracker;
-import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.stats.PlayerStats;
 import com.bedwarsqol.stats.StatsCache;
 import com.bedwarsqol.stats.UrchinTag;
 import com.mojang.authlib.GameProfile;
@@ -44,7 +46,9 @@ public final class UrchinAlert {
         if (cfg == null || !cfg.urchinOn()) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
-        if (!HypixelContext.isSupportedBedwarsSurface() || !HypixelContext.isInActiveBedwarsGame()) return;
+        // A match whose game allows alerts (Bed Wars: a supported surface, asked first as always).
+        GameModule game = Games.forSurface(SurfaceGate.Surface.URCHIN_ALERT);
+        if (game == null) return;
 
         int session = GameSessionTracker.currentSessionId();
         if (session != currentSession) {
@@ -68,9 +72,9 @@ public final class UrchinAlert {
 
             // Population: keep the Urchin fetch moving for every eligible tab player, even with both
             // badge surfaces off (so the chat alert alone still works).
-            StatsCache.ensureFetched(uuid, StatsCache.PRIORITY_TAB, true);
+            StatsCache.ensureFetched(game.stats(), uuid, StatsCache.PRIORITY_TAB, true);
 
-            BedwarsStats stats = StatsCache.getCached(uuid);
+            PlayerStats stats = StatsCache.getCached(game.stats(), uuid);
             if (stats == null) continue;
             UrchinTag tag = stats.priorityUrchinTag(now);
             if (tag == null) continue;
@@ -84,7 +88,7 @@ public final class UrchinAlert {
         }
     }
 
-    private void announceAlert(Minecraft mc, ClientSettings cfg, String name, BedwarsStats stats,
+    private void announceAlert(Minecraft mc, ClientSettings cfg, String name, PlayerStats stats,
                                UrchinTag tag, long now) {
         String line = UrchinAlertFormat.formatOrdinary(TeamColors.nameColor(name), name, tag);
         if (line == null) return;
@@ -101,9 +105,9 @@ public final class UrchinAlert {
     }
 
     /** The hover tooltip: one line per active tag (name + reason + added date) plus an appeal footer. */
-    private static String tooltip(BedwarsStats stats, long now) {
+    private static String tooltip(PlayerStats stats, long now) {
         StringBuilder sb = new StringBuilder();
-        List<UrchinTag> tags = UrchinTag.activeTags(stats.urchinTags, now);
+        List<UrchinTag> tags = UrchinTag.activeTags(stats.urchinTags(), now);
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         for (UrchinTag t : tags) {
             sb.append(t.color()).append(t.displayName());

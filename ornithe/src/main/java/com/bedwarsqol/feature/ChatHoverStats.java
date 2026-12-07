@@ -2,9 +2,10 @@ package com.bedwarsqol.feature;
 
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
-import com.bedwarsqol.stats.BedwarsModeDetector;
-import com.bedwarsqol.stats.BedwarsStats;
-import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.game.GameModule;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.game.SurfaceGate;
+import com.bedwarsqol.stats.PlayerStats;
 import com.bedwarsqol.stats.StatsCache;
 import net.minecraft.event.HoverEvent;
 import net.minecraft.util.ChatStyle;
@@ -18,10 +19,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Appends a player's BedWars stats to the chat hover card. Driven by two mixins: {@code GuiScreenMixin}
- * (for lines Hypixel decorates with its own rank-card hover, i.e. lobby chat) and {@code GuiChatMixin}
- * (for everything Hypixel leaves un-decorated — in-game/queue, party, guild, whispers). Both call
- * {@link #buildTooltip} every frame while the cursor sits over a chat component.
+ * Appends a player's stats to the chat hover card: the game the player is in, else Bed Wars. Driven by
+ * two mixins: {@code GuiScreenMixin} (for lines Hypixel decorates with its own rank-card hover, i.e. lobby
+ * chat) and {@code GuiChatMixin} (for everything Hypixel leaves un-decorated — in-game/queue, party, guild,
+ * whispers). Both call {@link #buildTooltip} every frame while the cursor sits over a chat component.
  *
  * <p>Rather than rewrite incoming chat (which would bake a stale, async-empty result into the message
  * forever), we recompute the merged card live: read Hypixel's existing hover lines, look up the cached
@@ -55,7 +56,8 @@ public final class ChatHoverStats {
         ClientSettings cfg = BedwarsQol.config;
         if (cfg == null || !cfg.playerStats || !cfg.playerStatsChatHover) return null;
         if (hovered == null) return null;
-        if (!HypixelContext.isOnHypixel()) return null;
+        GameModule game = Games.forSurface(SurfaceGate.Surface.CHAT_HOVER); // on Hypixel only
+        if (game == null) return null;
         // No backend configured (user-set or baked) -> we could never fill the card; leave vanilla alone.
         if (!cfg.backendTarget().isConfigured()) return null;
 
@@ -65,7 +67,7 @@ public final class ChatHoverStats {
         // Start from Hypixel's own hover card (rank/guild) so we extend it instead of replacing it.
         List<String> lines = existingHoverLines(hovered);
 
-        BedwarsStats stats = lookup(name);
+        PlayerStats stats = lookup(game, name);
         if (stats == null) {
             if (!lines.isEmpty()) lines.add("");
             lines.add("§6§lBedWars §r§7stats §oloading…");
@@ -74,8 +76,7 @@ public final class ChatHoverStats {
 
         // Same resolver and label rule as every other stats surface (forced /bw mode, else live
         // per-game detection): a forced 4s names (4s), or (All) when the player has no 4s games.
-        List<String> statLines = stats.formatForHoverCard(BedwarsModeDetector.displayMode(cfg),
-                cfg.playerStatsShowRank, BedwarsModeDetector.isForced(cfg));
+        List<String> statLines = game.text(cfg).hoverCard(stats);
         if (statLines.isEmpty()) return lines.isEmpty() ? null : lines;
         if (!lines.isEmpty()) lines.add("");
         lines.addAll(statLines);
@@ -88,14 +89,14 @@ public final class ChatHoverStats {
      * guild members in another lobby). Triggers an async fetch when nothing is cached yet, and returns
      * {@code null} until it lands so the caller can show a "loading" line.
      */
-    private static BedwarsStats lookup(String name) {
+    private static PlayerStats lookup(GameModule game, String name) {
         String pinKey = name.toLowerCase(Locale.ROOT);
         UUID uuid = ChatSender.uuidInTab(name);
         if (uuid != null) {
             if (TAB_UUID_PIN.size() >= MAX_PINS) TAB_UUID_PIN.clear();
             TAB_UUID_PIN.put(pinKey, uuid);
-            BedwarsStats s = StatsCache.getCached(uuid);
-            if (s == null) StatsCache.ensureFetched(uuid, StatsCache.PRIORITY_USER);
+            PlayerStats s = StatsCache.getCached(game.stats(), uuid);
+            if (s == null) StatsCache.ensureFetched(game.stats(), uuid, StatsCache.PRIORITY_USER);
             return s;
         }
         // Tab churn (remove->re-add on updates, death/spectate) blips a present player out of the map
@@ -105,11 +106,11 @@ public final class ChatHoverStats {
         // name path, since the player may genuinely be gone and only a name fetch can resolve them.
         UUID pinned = TAB_UUID_PIN.get(pinKey);
         if (pinned != null) {
-            BedwarsStats s = StatsCache.getCached(pinned);
+            PlayerStats s = StatsCache.getCached(game.stats(), pinned);
             if (s != null) return s;
         }
-        BedwarsStats s = StatsCache.getCachedByName(name);
-        if (s == null) StatsCache.ensureFetchedByName(name, StatsCache.PRIORITY_USER);
+        PlayerStats s = StatsCache.getCachedByName(game.stats(), name);
+        if (s == null) StatsCache.ensureFetchedByName(game.stats(), name, StatsCache.PRIORITY_USER);
         return s;
     }
 

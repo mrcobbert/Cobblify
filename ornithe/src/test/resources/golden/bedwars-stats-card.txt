@@ -1,0 +1,232 @@
+== card okAllModes level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eRealName §b[MVP§c+§b]
+§6Overall
+§7Final Kills: §f12,345 §8| §7Final Deaths: §f1,234 §8| §7FKDR: §c10.00
+§7Wins: §f2,345 §8| §7Losses: §f678 §8| §7WLR: §f3.46
+§7Kills: §f23,456 §8| §7Deaths: §f12,000 §8| §7K/D: §f1.95
+§6Modes
+§7Solo §8| §7FKDR §f1.67 §8| §7WLR §f0.60 §8| §7Finals §f500 §8| §7Wins §f120
+§7Doubles §8| §7FKDR §e3.00 §8| §7WLR §f2.67 §8| §7Finals §f3,000 §8| §7Wins §f800
+§73v3v3v3 §8| §7FKDR §67.00 §8| §7WLR §f3.00 §8| §7Finals §f700 §8| §7Wins §f60
+§74v4v4v4 §8| §7FKDR §c2500.00 §8| §7WLR §f400.00 §8| §7Finals §f2,500 §8| §7Wins §f400
+§7§m------------------------------
+== card okAllModes level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eRealName §b[MVP§c+§b]
+§6Overall
+§7Final Kills: §f12,345 §8| §7Final Deaths: §f1,234 §8| §7FKDR: §c10.00
+§7Wins: §f2,345 §8| §7Losses: §f678 §8| §7WLR: §f3.46
+§7Kills: §f23,456 §8| §7Deaths: §f12,000 §8| §7K/D: §f1.95
+§6Modes
+§7Solo §8| §7FKDR §f1.67 §8| §7WLR §f0.60 §8| §7Finals §f500 §8| §7Wins §f120
+§7Doubles §8| §7FKDR §e3.00 §8| §7WLR §f2.67 §8| §7Finals §f3,000 §8| §7Wins §f800
+§73v3v3v3 §8| §7FKDR §67.00 §8| §7WLR §f3.00 §8| §7Finals §f700 §8| §7Wins §f60
+§74v4v4v4 §8| §7FKDR §c2500.00 §8| §7WLR §f400.00 §8| §7Finals §f2,500 §8| §7Wins §f400
+§7§m------------------------------
+== card okAllModes level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eRealName §b[MVP§c+§b]
+§6Overall
+§7Final Kills: §f12,345 §8| §7Final Deaths: §f1,234 §8| §7FKDR: §c10.00
+§7Wins: §f2,345 §8| §7Losses: §f678 §8| §7WLR: §f3.46
+§7Kills: §f23,456 §8| §7Deaths: §f12,000 §8| §7K/D: §f1.95
+§6Modes
+§7Solo §8| §7FKDR §f1.67 §8| §7WLR §f0.60 §8| §7Finals §f500 §8| §7Wins §f120
+§7Doubles §8| §7FKDR §e3.00 §8| §7WLR §f2.67 §8| §7Finals §f3,000 §8| §7Wins §f800
+§73v3v3v3 §8| §7FKDR §67.00 §8| §7WLR §f3.00 §8| §7Finals §f700 §8| §7Wins §f60
+§74v4v4v4 §8| §7FKDR §c2500.00 §8| §7WLR §f400.00 §8| §7Finals §f2,500 §8| §7Wins §f400
+§7§m------------------------------
+== card okAllModes level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eRealName §b[MVP§c+§b]
+§6Overall
+§7Final Kills: §f12,345 §8| §7Final Deaths: §f1,234 §8| §7FKDR: §c10.00
+§7Wins: §f2,345 §8| §7Losses: §f678 §8| §7WLR: §f3.46
+§7Kills: §f23,456 §8| §7Deaths: §f12,000 §8| §7K/D: §f1.95
+§6Modes
+§7Solo §8| §7FKDR §f1.67 §8| §7WLR §f0.60 §8| §7Finals §f500 §8| §7Wins §f120
+§7Doubles §8| §7FKDR §e3.00 §8| §7WLR §f2.67 §8| §7Finals §f3,000 §8| §7Wins §f800
+§73v3v3v3 §8| §7FKDR §67.00 §8| §7WLR §f3.00 §8| §7Finals §f700 §8| §7Wins §f60
+§74v4v4v4 §8| §7FKDR §c2500.00 §8| §7WLR §f400.00 §8| §7Finals §f2,500 §8| §7Wins §f400
+§7§m------------------------------
+== card okTwoModes level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eTwoModes §a[VIP]
+§6Overall
+§7Final Kills: §f900 §8| §7Final Deaths: §f400 §8| §7FKDR: §e2.25
+§7Wins: §f150 §8| §7Losses: §f140 §8| §7WLR: §f1.07
+§7Kills: §f2,000 §8| §7Deaths: §f1,900 §8| §7K/D: §f1.05
+§6Modes
+§7Solo §8| §7FKDR §f1.11 §8| §7WLR §f0.67 §8| §7Finals §f100 §8| §7Wins §f20
+§74v4v4v4 §8| §7FKDR §e2.58 §8| §7WLR §f1.18 §8| §7Finals §f800 §8| §7Wins §f130
+§7§m------------------------------
+== card okTwoModes level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eTwoModes §a[VIP]
+§6Overall
+§7Final Kills: §f900 §8| §7Final Deaths: §f400 §8| §7FKDR: §e2.25
+§7Wins: §f150 §8| §7Losses: §f140 §8| §7WLR: §f1.07
+§7Kills: §f2,000 §8| §7Deaths: §f1,900 §8| §7K/D: §f1.05
+§6Modes
+§7Solo §8| §7FKDR §f1.11 §8| §7WLR §f0.67 §8| §7Finals §f100 §8| §7Wins §f20
+§74v4v4v4 §8| §7FKDR §e2.58 §8| §7WLR §f1.18 §8| §7Finals §f800 §8| §7Wins §f130
+§7§m------------------------------
+== card okTwoModes level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eTwoModes §a[VIP]
+§6Overall
+§7Final Kills: §f900 §8| §7Final Deaths: §f400 §8| §7FKDR: §e2.25
+§7Wins: §f150 §8| §7Losses: §f140 §8| §7WLR: §f1.07
+§7Kills: §f2,000 §8| §7Deaths: §f1,900 §8| §7K/D: §f1.05
+§6Modes
+§7Solo §8| §7FKDR §f1.11 §8| §7WLR §f0.67 §8| §7Finals §f100 §8| §7Wins §f20
+§74v4v4v4 §8| §7FKDR §e2.58 §8| §7WLR §f1.18 §8| §7Finals §f800 §8| §7Wins §f130
+§7§m------------------------------
+== card okTwoModes level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eTwoModes §a[VIP]
+§6Overall
+§7Final Kills: §f900 §8| §7Final Deaths: §f400 §8| §7FKDR: §e2.25
+§7Wins: §f150 §8| §7Losses: §f140 §8| §7WLR: §f1.07
+§7Kills: §f2,000 §8| §7Deaths: §f1,900 §8| §7K/D: §f1.05
+§6Modes
+§7Solo §8| §7FKDR §f1.11 §8| §7WLR §f0.67 §8| §7Finals §f100 §8| §7Wins §f20
+§74v4v4v4 §8| §7FKDR §e2.58 §8| §7WLR §f1.18 §8| §7Finals §f800 §8| §7Wins §f130
+§7§m------------------------------
+== card okOverallOnly level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eOverallOnly
+§6Overall
+§7Final Kills: §f42 §8| §7Final Deaths: §f50 §8| §7FKDR: §f0.84
+§7Wins: §f3 §8| §7Losses: §f9 §8| §7WLR: §f0.33
+§7Kills: §f77 §8| §7Deaths: §f80 §8| §7K/D: §f0.96
+§7§m------------------------------
+== card okOverallOnly level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eOverallOnly
+§6Overall
+§7Final Kills: §f42 §8| §7Final Deaths: §f50 §8| §7FKDR: §f0.84
+§7Wins: §f3 §8| §7Losses: §f9 §8| §7WLR: §f0.33
+§7Kills: §f77 §8| §7Deaths: §f80 §8| §7K/D: §f0.96
+§7§m------------------------------
+== card okOverallOnly level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eOverallOnly
+§6Overall
+§7Final Kills: §f42 §8| §7Final Deaths: §f50 §8| §7FKDR: §f0.84
+§7Wins: §f3 §8| §7Losses: §f9 §8| §7WLR: §f0.33
+§7Kills: §f77 §8| §7Deaths: §f80 §8| §7K/D: §f0.96
+§7§m------------------------------
+== card okOverallOnly level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eOverallOnly
+§6Overall
+§7Final Kills: §f42 §8| §7Final Deaths: §f50 §8| §7FKDR: §f0.84
+§7Wins: §f3 §8| §7Losses: §f9 §8| §7WLR: §f0.33
+§7Kills: §f77 §8| §7Deaths: §f80 §8| §7K/D: §f0.96
+§7§m------------------------------
+== card neverPlayed level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eFreshAccount §7has never played Bedwars.
+§7§m------------------------------
+== card neverPlayed level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eFreshAccount §7has never played Bedwars.
+§7§m------------------------------
+== card neverPlayed level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eFreshAccount §7has never played Bedwars.
+§7§m------------------------------
+== card neverPlayed level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eFreshAccount §7has never played Bedwars.
+§7§m------------------------------
+== card nicked level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eSteve §7is nicked or not found.
+§7§m------------------------------
+== card nicked level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§exX_Nick_Xx §7is nicked or not found.
+§7§m------------------------------
+== card nicked level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eSteve §7is nicked or not found.
+§7§m------------------------------
+== card nicked level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§exX_Nick_Xx §7is nicked or not found.
+§7§m------------------------------
+== card error level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§cCould not fetch stats for §eSteve§c.
+§7§m------------------------------
+== card error level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§cCould not fetch stats for §exX_Nick_Xx§c.
+§7§m------------------------------
+== card error level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§cCould not fetch stats for §eSteve§c.
+§7§m------------------------------
+== card error level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§cCould not fetch stats for §exX_Nick_Xx§c.
+§7§m------------------------------
+== card neverPlayedNoDisplayName level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eSteve §7has never played Bedwars.
+§7§m------------------------------
+== card neverPlayedNoDisplayName level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§exX_Nick_Xx §7has never played Bedwars.
+§7§m------------------------------
+== card neverPlayedNoDisplayName level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eSteve §7has never played Bedwars.
+§7§m------------------------------
+== card neverPlayedNoDisplayName level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§exX_Nick_Xx §7has never played Bedwars.
+§7§m------------------------------
+== card okNoDisplayName level=0 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eSteve §6[MVP§0++§6]
+§6Overall
+§7Final Kills: §f10 §8| §7Final Deaths: §f20 §8| §7FKDR: §f0.50
+§7Wins: §f1 §8| §7Losses: §f2 §8| §7WLR: §f0.50
+§7Kills: §f30 §8| §7Deaths: §f40 §8| §7K/D: §f0.75
+§6Modes
+§7Doubles §8| §7FKDR §f0.50 §8| §7WLR §f0.50 §8| §7Finals §f10 §8| §7Wins §f1
+§7§m------------------------------
+== card okNoDisplayName level=0 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§exX_Nick_Xx §6[MVP§0++§6]
+§6Overall
+§7Final Kills: §f10 §8| §7Final Deaths: §f20 §8| §7FKDR: §f0.50
+§7Wins: §f1 §8| §7Losses: §f2 §8| §7WLR: §f0.50
+§7Kills: §f30 §8| §7Deaths: §f40 §8| §7K/D: §f0.75
+§6Modes
+§7Doubles §8| §7FKDR §f0.50 §8| §7WLR §f0.50 §8| §7Finals §f10 §8| §7Wins §f1
+§7§m------------------------------
+== card okNoDisplayName level=245 requested=Steve
+§7§m----------§r §6§lBedwars §r§7§m----------
+§eSteve §6[MVP§0++§6]
+§6Overall
+§7Final Kills: §f10 §8| §7Final Deaths: §f20 §8| §7FKDR: §f0.50
+§7Wins: §f1 §8| §7Losses: §f2 §8| §7WLR: §f0.50
+§7Kills: §f30 §8| §7Deaths: §f40 §8| §7K/D: §f0.75
+§6Modes
+§7Doubles §8| §7FKDR §f0.50 §8| §7WLR §f0.50 §8| §7Finals §f10 §8| §7Wins §f1
+§7§m------------------------------
+== card okNoDisplayName level=245 requested=xX_Nick_Xx
+§7§m----------§r §6§lBedwars §r§7§m----------
+§exX_Nick_Xx §6[MVP§0++§6]
+§6Overall
+§7Final Kills: §f10 §8| §7Final Deaths: §f20 §8| §7FKDR: §f0.50
+§7Wins: §f1 §8| §7Losses: §f2 §8| §7WLR: §f0.50
+§7Kills: §f30 §8| §7Deaths: §f40 §8| §7K/D: §f0.75
+§6Modes
+§7Doubles §8| §7FKDR §f0.50 §8| §7WLR §f0.50 §8| §7Finals §f10 §8| §7Wins §f1
+§7§m------------------------------
