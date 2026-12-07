@@ -7,6 +7,12 @@ package com.bedwarsqol.feature;
  * <p>Strength {@code s} maps to a PolyBlur-equivalent world strength {@code Pw = 3 * (10/3)^((s - 5) / 4)} (0.9 at 1,
  * 3 at 5, 10 at 9). From it: the longest smear, {@code 0.008 * Pw} of the screen; the exposure, the time whose turn
  * the smear shows, {@code (1/240 s) * (1 + max(0, Pw - 3) * 3/7)}; and the most taps, {@code floor(4 + 1.2 * Pw)}.
+ *
+ * <p>Those are the numbers for a 240 Hz display, where 1/240 s is one displayed frame. On a slower display, or when the
+ * game draws fewer frames than the display shows, the displayed rate {@code hz = min(refresh, smoothed FPS)} (held to
+ * 60..240; an unknown refresh counts as 240) gives the factor {@code f = 240 / hz} (1..4): the exposure is multiplied
+ * by f, the longest smear by f up to {@link #MAX_SMEAR_CEILING 0.08} of the screen, and the most taps by f up to
+ * {@link MotionBlurShaders#LOOP_TAPS 32}. At f = 1 every number is exactly the 240 Hz one.
  * The per-frame state lives in {@link MotionBlurFrame}.
  */
 public final class MotionBlurRules {
@@ -36,6 +42,13 @@ public final class MotionBlurRules {
     public static final int MIN_TAPS = 2;
     /** One tap for every this many pixels of smear. */
     public static final double PX_PER_TAP = 6.0;
+    /** The slowest and fastest displayed rate the factor uses, Hz: f is 4 at most and 1 at least. */
+    public static final double MIN_DISPLAY_HZ = 60.0;
+    public static final double MAX_DISPLAY_HZ = 240.0;
+    /** The longest smear at any Strength and factor, as a fraction of the screen (Strength 9 at f = 1). */
+    public static final double MAX_SMEAR_CEILING = 0.08;
+    /** The smoothed frame rate keeps {@code exp(-dt / FPS_SMOOTH_SECONDS)} of its old value each frame. */
+    public static final double FPS_SMOOTH_SECONDS = 0.5;
 
     private MotionBlurRules() {
     }
@@ -55,14 +68,50 @@ public final class MotionBlurRules {
         return 0.008 * polyBlurStrength(s);
     }
 
+    /** {@link #maxSmear(int)} times the factor {@code f}, at most {@link #MAX_SMEAR_CEILING 0.08}. */
+    public static double maxSmear(int s, double f) {
+        return Math.min(MAX_SMEAR_CEILING, maxSmear(s) * f);
+    }
+
     /** The exposure in seconds: one 240 FPS frame up to Strength 5, longer above it (4/240 s at 9). */
     public static double exposureSeconds(int s) {
         return (1.0 / REFERENCE_FPS) * (1.0 + Math.max(0.0, polyBlurStrength(s) - 3.0) * 3.0 / 7.0);
     }
 
+    /** {@link #exposureSeconds(int)} times the factor {@code f}. */
+    public static double exposureSeconds(int s, double f) {
+        return exposureSeconds(s) * f;
+    }
+
     /** The most taps a pass takes: {@code floor(4 + 1.2 * Pw)} (7 at Strength 5, 16 at 9). */
     public static int maxTaps(int s) {
         return (int) Math.floor(4.0 + 1.2 * polyBlurStrength(s));
+    }
+
+    /** {@link #maxTaps(int)} times the factor {@code f}, rounded down, at most {@link MotionBlurShaders#LOOP_TAPS}. */
+    public static int maxTaps(int s, double f) {
+        return Math.min(MotionBlurShaders.LOOP_TAPS, (int) Math.floor(maxTaps(s) * f));
+    }
+
+    /**
+     * The displayed frame rate: the display's refresh ({@code <= 0}: unknown, counts as 240), lowered to the smoothed
+     * real frame rate when that is known ({@code > 0}) and lower, held to 60..240.
+     */
+    public static double displayedHz(int refreshHz, double fpsSmoothed) {
+        double hz = refreshHz <= 0 ? MAX_DISPLAY_HZ : refreshHz;
+        if (fpsSmoothed > 0 && fpsSmoothed < hz) hz = fpsSmoothed;
+        return Math.max(MIN_DISPLAY_HZ, Math.min(MAX_DISPLAY_HZ, hz));
+    }
+
+    /** The factor {@code 240 / hz}, hz held to 60..240 ({@code <= 0}: unknown, 240): 1..4, exactly 1 at 240 and up. */
+    public static double exposureFactor(double hz) {
+        if (!(hz > 0)) return 1.0;
+        return MAX_DISPLAY_HZ / Math.max(MIN_DISPLAY_HZ, Math.min(MAX_DISPLAY_HZ, hz));
+    }
+
+    /** The share of its old value the smoothed frame rate keeps after {@code dtSeconds}: {@code exp(-dt / 0.5 s)}. */
+    public static double fpsKeep(double dtSeconds) {
+        return Math.exp(-dtSeconds / FPS_SMOOTH_SECONDS);
     }
 
     /** The taps for a smear of {@code smearPx} pixels: one per 6 px, rounded up, held to 2..{@code maxTaps}. */
@@ -126,6 +175,11 @@ public final class MotionBlurRules {
     /** The longest smear in pixels on a {@code width} x {@code height} screen. */
     public static double maxSmearPx(int s, int width, int height) {
         return maxSmear(s) * Math.max(width, height);
+    }
+
+    /** {@link #maxSmearPx(int, int, int)} at the factor {@code f}. */
+    public static double maxSmearPx(int s, int width, int height, double f) {
+        return maxSmear(s, f) * Math.max(width, height);
     }
 
     /** How long after the camera stops the pass ends at most, from a smear of {@code smearPx}: {@code 8 ms * log2(px / 0.1)}. */

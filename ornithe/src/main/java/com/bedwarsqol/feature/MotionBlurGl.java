@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.shader.Framebuffer;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.Display;
+import org.lwjgl.opengl.DisplayMode;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -206,14 +207,37 @@ final class MotionBlurGl {
             Framebuffer main = mc.getFramebuffer();
             String mainFb = main == null ? "none" : main.framebufferWidth + "x" + main.framebufferHeight + " tex "
                     + main.framebufferTextureWidth + "x" + main.framebufferTextureHeight + " id " + main.framebufferObject;
-            DiagLog.log("motion-blur: gl pass " + width + "x" + height + " viewport " + viewport + " boundFbo " + fbo
+            MotionBlur.glDiag("motion-blur: gl pass " + width + "x" + height + " viewport " + viewport + " boundFbo " + fbo
                     + " mainFb " + mainFb + " fboEnabled " + OpenGlHelper.isFramebufferEnabled()
                     + " display " + Display.getWidth() + "x" + Display.getHeight()
+                    + " refresh " + MotionBlur.cachedRefreshHz() + "Hz (mode " + mode(Display.getDisplayMode())
+                    + " desktop " + mode(Display.getDesktopDisplayMode()) + ")"
                     + " renderer " + GL11.glGetString(GL11.GL_RENDERER) + " | " + GL11.glGetString(GL11.GL_VERSION));
             drainErrors();
         } catch (Throwable t) {
             // Diagnostic only: never let it break the pass.
             DiagLog.log("motion-blur: gl size log failed " + t);
+        }
+    }
+
+    private static String mode(DisplayMode m) {
+        return m == null ? "none" : m.getWidth() + "x" + m.getHeight() + "@" + m.getFrequency();
+    }
+
+    /**
+     * The display's current refresh rate in Hz, or 0 when unknown. Under Pylon, {@code Display.getDisplayMode()} is
+     * the window's display's current SDL mode, its refresh rounded (59.94 reads 60), but 60 when SDL does not know;
+     * {@code getDesktopDisplayMode()} keeps SDL's raw value (0 when unknown), so a 0 there marks the 60 as a guess.
+     * Under plain LWJGL 2 the current mode is the one Minecraft set, with no frequency (0). Never throws.
+     */
+    static int readRefreshHz() {
+        try {
+            DisplayMode desktop = Display.getDesktopDisplayMode();
+            if (desktop == null || desktop.getFrequency() <= 0) return 0;
+            DisplayMode current = Display.getDisplayMode();
+            return current == null ? 0 : Math.max(0, current.getFrequency());
+        } catch (Throwable t) {
+            return 0;
         }
     }
 
