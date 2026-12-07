@@ -95,11 +95,12 @@ public final class MotionBlurRules {
 
     /**
      * The displayed frame rate: the display's refresh ({@code <= 0}: unknown, counts as 240), lowered to the smoothed
-     * real frame rate when that is known ({@code > 0}) and lower, held to 60..240.
+     * real frame rate when that is known ({@code > 0}) and clearly lower (under 95% of the refresh), held to 60..240.
+     * The margin keeps a game capped at its refresh, whose measured rate hovers a hair under it, exactly on the refresh.
      */
     public static double displayedHz(int refreshHz, double fpsSmoothed) {
         double hz = refreshHz <= 0 ? MAX_DISPLAY_HZ : refreshHz;
-        if (fpsSmoothed > 0 && fpsSmoothed < hz) hz = fpsSmoothed;
+        if (fpsSmoothed > 0 && fpsSmoothed < hz * 0.95) hz = fpsSmoothed;
         return Math.max(MIN_DISPLAY_HZ, Math.min(MAX_DISPLAY_HZ, hz));
     }
 

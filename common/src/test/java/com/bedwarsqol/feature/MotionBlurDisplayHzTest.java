@@ -59,7 +59,11 @@ public class MotionBlurDisplayHzTest {
         assertEquals(120.0, MotionBlurRules.displayedHz(120, 144), 0);
         assertEquals(60.0, MotionBlurRules.displayedHz(0, 60), 0);
         assertEquals(60.0, MotionBlurRules.displayedHz(240, 10), 0);
-        assertEquals(236.5, MotionBlurRules.displayedHz(240, 236.5), 0);
+        assertEquals("capped at the refresh, measured a hair under it: exactly the refresh", 240.0,
+                MotionBlurRules.displayedHz(240, 236.5), 0);
+        assertEquals(240.0, MotionBlurRules.displayedHz(240, 239.9), 0);
+        assertEquals(120.0, MotionBlurRules.displayedHz(120, 119.2), 0);
+        assertEquals("clearly under the refresh: the frame rate", 200.0, MotionBlurRules.displayedHz(240, 200), 0);
         assertEquals("an unknown frame rate (0) leaves the refresh", 120.0, MotionBlurRules.displayedHz(120, 0), 0);
         assertEquals(240.0, MotionBlurRules.displayedHz(0, 0), 0);
     }
