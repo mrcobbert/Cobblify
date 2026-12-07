@@ -3,18 +3,14 @@ package com.bedwarsqol.gui;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.MotionBlur;
-import com.bedwarsqol.feature.MotionBlurRules;
-import com.bedwarsqol.feature.ParticleRules;
 import com.bedwarsqol.feature.SessionHoldKey;
 import com.bedwarsqol.feature.SessionStatsWatch;
-import com.bedwarsqol.gui.render.GuiTheme;
 import com.bedwarsqol.gui.sheet.SheetSchema;
 import com.bedwarsqol.gui.sheet.SheetValues;
 import com.bedwarsqol.gui.sheet.SheetLayout;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.hud.HudModuleState;
 import com.bedwarsqol.hud.HudModules;
-import com.bedwarsqol.hud.TextModules;
 import com.bedwarsqol.rewind.RewindDir;
 import com.bedwarsqol.stats.StatsCache;
 import net.minecraft.client.Minecraft;
@@ -32,9 +28,6 @@ import java.util.Map;
  * HUD item ({@link SheetSchema#hudItem}) through {@link HudModules}.
  */
 final class SettingsBindings implements SheetValues {
-
-    private static final String[] SIZES = {"Small", "Medium", "Large"};
-    private static final int[] TNT_RADII = {5, 10, 15, 20, 30};
 
     static ClientSettings settings() {
         if (BedwarsQol.config == null) {
@@ -117,7 +110,7 @@ final class SettingsBindings implements SheetValues {
         String item = SheetSchema.hudItem(id);
         if (item != null) return HudModules.background(c, item);
         if (id == null) throw new NullPointerException(); // as the switch on the id did
-        SheetSchema.Flag flag = SheetSchema.flag(id);
+        SheetSchema.Stored<Boolean> flag = SheetSchema.flag(id);
         return flag != null && flag.get(c);
     }
 
@@ -139,7 +132,7 @@ final class SettingsBindings implements SheetValues {
             if (v) BedwarsHudRenderer.show(Minecraft.getMinecraft(), c, items);
             else BedwarsHudRenderer.pinShownAuto(Minecraft.getMinecraft(), c, items);
         }
-        SheetSchema.Flag flag = SheetSchema.flag(id);
+        SheetSchema.Stored<Boolean> flag = SheetSchema.flag(id);
         if (flag == null) return;
         flag.set(c, v);
         switch (id) {
@@ -159,99 +152,55 @@ final class SettingsBindings implements SheetValues {
     @Override
     public String choice(String id) {
         ClientSettings c = settings();
-        switch (id) {
-            case "tntRadius": return String.valueOf(TNT_RADII[nearest(TNT_RADII, c.tntFuseRadius)]);
-            case "boStyle": return SheetSchema.row(id).options()[clamp(c.blockOverlayStyle, 0, 2)];
-            case "teamUpgradesLayout": return SheetSchema.row(id).options()[clamp(c.teamUpgradesLayout, 0, 1)];
-            case "fpsLabel": return TextModules.Label.of(c.fpsLabel).text;
-            case "cpsLabel": return TextModules.Label.of(c.cpsLabel).text;
-            case "pingLabel": return TextModules.Label.of(c.pingLabel).text;
-            case "pingUpdate": return SheetSchema.row(id).options()[c.pingUpdate == ClientSettings.PING_UPDATE_FAST ? 1 : 0];
-            case "ptMultiplier": return SheetSchema.row(id).options()[ParticleRules.clampMultiplier(c.ptMultiplier) - 1];
-            case "hudSize": return SIZES[clamp(c.defaultTextSize, 0, 2)];
-            case "guiSize": return SIZES[clamp(c.guiSize, 0, 2)];
-            case "font": return c.minecraftFont() ? "Minecraft" : "Modern";
-            default: return "";
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        return r == null || r.choice() == null ? "" : r.choice().get(c);
     }
 
     @Override
     public void setChoice(String id, String option) {
         ClientSettings c = settings();
-        String[] opts = SheetSchema.row(id).options();
+        SheetSchema.Row r = SheetSchema.row(id);
+        String[] opts = r.options(); // an unknown or null id throws here, as it always did
         int i = 0;
         while (i < opts.length && !opts[i].equals(option)) i++;
         if (i == opts.length) return;
-        switch (id) {
-            case "tntRadius": c.tntFuseRadius = TNT_RADII[i]; break;
-            case "boStyle": c.blockOverlayStyle = i; break;
-            case "teamUpgradesLayout": c.teamUpgradesLayout = i; break;
-            case "fpsLabel": c.fpsLabel = TextModules.Label.named(option).ordinal(); break;
-            case "cpsLabel": c.cpsLabel = TextModules.Label.named(option).ordinal(); break;
-            case "pingLabel": c.pingLabel = TextModules.Label.named(option).ordinal(); break;
-            case "pingUpdate": c.pingUpdate = i == 1 ? ClientSettings.PING_UPDATE_FAST : ClientSettings.PING_UPDATE_NORMAL; break;
-            case "ptMultiplier": c.ptMultiplier = ParticleRules.MIN_MULTIPLIER + i; break;
-            case "hudSize": c.setHudSize(i); break;
-            case "guiSize": c.guiSize = i; break;
-            case "font": c.guiFont = "Minecraft".equals(option) ? GuiTheme.FONT_MINECRAFT : GuiTheme.FONT_MODERN; break;
-            default: return;
-        }
+        if (r.choice() == null) return;
+        r.choice().set(c, i, option);
         c.save();
     }
 
     @Override
     public int color(String id) {
         ClientSettings c = settings();
-        switch (id) {
-            case "accent": return GuiTheme.color(c.guiAccent) & 0xFFFFFF;
-            case "boColor": return c.blockOverlayColor & 0xFFFFFF;
-            default: return 0xFFFFFF;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        return r == null || r.tint() == null ? 0xFFFFFF : r.tint().get(c);
     }
 
     /** Like a number, a colour is written by {@link #save()}: a drag across the picker writes the file once. */
     @Override
     public void setColor(String id, int rgb) {
         ClientSettings c = settings();
-        switch (id) {
-            case "accent": c.guiAccent = GuiTheme.hexToken(rgb); break;
-            case "boColor": c.blockOverlayColor = (c.blockOverlayColor & 0xFF000000) | (rgb & 0xFFFFFF); break;
-            default: break;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        if (r != null && r.tint() != null) r.tint().set(c, rgb);
     }
 
     @Override
     public double number(String id) {
         ClientSettings c = settings();
-        switch (id) {
-            case "handX": return c.handPosX;
-            case "handY": return c.handPosY;
-            case "handZ": return c.handPosZ;
-            case "handScale": return c.handScale;
-            case "stackWindow": return c.chatStackWindowSec;
-            // the highlight's alpha as a percentage
-            case "boOpacity": return Math.round(((c.blockOverlayColor >>> 24) & 0xFF) * 100.0 / 255.0);
-            case "mbStrength": return MotionBlurRules.clampStrength(c.mbStrength);
-            default: return 0;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        return r == null || r.number() == null ? 0 : r.number().get(c);
     }
 
     @Override
     public void setNumber(String id, double v) {
         ClientSettings c = settings();
-        float f = (float) v;
-        switch (id) {
-            case "handX": c.handPosX = f; break;
-            case "handY": c.handPosY = f; break;
-            case "handZ": c.handPosZ = f; break;
-            case "handScale": c.handScale = f; break;
-            case "stackWindow": c.chatStackWindowSec = f; break;
-            case "boOpacity":
-                c.blockOverlayColor = (c.blockOverlayColor & 0x00FFFFFF) | ((int) Math.round(v * 255.0 / 100.0) << 24);
-                break;
-            case "mbStrength": c.mbStrength = MotionBlurRules.clampStrength((int) Math.round(v)); break;
-            default: break;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        if (r != null && r.number() != null) r.number().set(c, v);
     }
 
     @Override
@@ -299,17 +248,5 @@ final class SettingsBindings implements SheetValues {
         BedwarsHudRenderer.resetPositions(Minecraft.getMinecraft(), c);
         c.save();
         EditHudGui.offerUndo(before, HudModules.snapshot(c));
-    }
-
-    private static int nearest(int[] values, int v) {
-        int best = 0;
-        for (int i = 1; i < values.length; i++) {
-            if (Math.abs(values[i] - v) < Math.abs(values[best] - v)) best = i;
-        }
-        return best;
-    }
-
-    private static int clamp(int v, int lo, int hi) {
-        return v < lo ? lo : Math.min(hi, v);
     }
 }

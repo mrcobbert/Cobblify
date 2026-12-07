@@ -20,8 +20,9 @@ import static org.junit.Assert.assertTrue;
  * a write through {@link SettingsBindings} changes what the matching read returns. A row added without storage fails
  * here instead of drawing a control that does nothing.
  *
- * <p>Background rows and modules are skipped: their storage is their HUD item, which {@link SettingsBindings} routes
- * before any row storage is looked up. Key and action rows hold no value of this kind.
+ * <p>Switches, choices, sliders and colours are walked. Background rows and modules are skipped: their storage is
+ * their HUD item, which {@link SettingsBindings} routes before any row storage is looked up. Key and action rows hold
+ * no value of these kinds.
  */
 public class SettingsSchemaWalkTest {
 
@@ -96,8 +97,16 @@ public class SettingsSchemaWalkTest {
                 if (r.hudItem() != null) return 0; // a Background row: its storage is the HUD item
                 if (r.flag() == null || SheetSchema.flag(r.id) != r.flag()) missing.add("toggle " + r.id);
                 return 1;
-            // SEG, SLIDER and COLOR rows still keep their storage in SettingsBindings; their cases go here once the
-            // rows declare it. KEY and ACTION rows hold no value of these kinds.
+            case SEG:
+                if (r.choice() == null) missing.add("choice " + r.id);
+                return 1;
+            case SLIDER:
+                if (r.number() == null) missing.add("slider " + r.id);
+                return 1;
+            case COLOR:
+                if (r.tint() == null) missing.add("colour " + r.id);
+                return 1;
+            // KEY and ACTION rows hold no value of these kinds.
             default:
                 return 0;
         }
@@ -110,7 +119,16 @@ public class SettingsSchemaWalkTest {
                 if (r.hudItem() != null) return 0;
                 flipSwitch("toggle " + r.id, r.id, stuck);
                 return 1;
-            // SEG, SLIDER and COLOR rows: see storageOf.
+            case SEG:
+                pickOther(r, stuck);
+                return 1;
+            case SLIDER:
+                slideOther(r, stuck);
+                return 1;
+            case COLOR:
+                tintOther(r, stuck);
+                return 1;
+            // KEY and ACTION rows: see storageOf.
             default:
                 return 0;
         }
@@ -127,6 +145,57 @@ public class SettingsSchemaWalkTest {
         values.setOn(id, !before);
         boolean after = values.on(id);
         if (after == before) stuck.add(label + " (read " + before + ", wrote " + !before + ", read " + after + ")");
+    }
+
+    /** From fresh sanitized defaults, picks the first option of choice row {@code r} that it does not read. */
+    private void pickOther(SheetSchema.Row r, List<String> stuck) {
+        BedwarsQol.config = freshDefaults();
+        String before = values.choice(r.id);
+        String other = null;
+        for (String o : r.options()) {
+            if (!o.equals(before)) {
+                other = o;
+                break;
+            }
+        }
+        if (other == null) {
+            stuck.add("choice " + r.id + " (read " + before + ", no other option)");
+            return;
+        }
+        values.setChoice(r.id, other);
+        String after = values.choice(r.id);
+        if (after.equals(before)) {
+            stuck.add("choice " + r.id + " (read " + before + ", wrote " + other + ", read " + after + ")");
+        }
+    }
+
+    /** From fresh sanitized defaults, writes slider row {@code r}'s min (its max if it reads the min); no save. */
+    private void slideOther(SheetSchema.Row r, List<String> stuck) {
+        BedwarsQol.config = freshDefaults();
+        double before = values.number(r.id);
+        double other = before == r.min() ? r.max() : r.min();
+        values.setNumber(r.id, other);
+        double after = values.number(r.id);
+        if (after == before) {
+            stuck.add("slider " + r.id + " (read " + before + ", wrote " + other + ", read " + after + ")");
+        }
+    }
+
+    /** From fresh sanitized defaults, writes a colour that colour row {@code r} does not read; no save. */
+    private void tintOther(SheetSchema.Row r, List<String> stuck) {
+        BedwarsQol.config = freshDefaults();
+        int before = values.color(r.id);
+        int other = before == 0x123456 ? 0x654321 : 0x123456;
+        values.setColor(r.id, other);
+        int after = values.color(r.id);
+        if (after == before) {
+            stuck.add("colour " + r.id + " (read " + hex(before) + ", wrote " + hex(other)
+                    + ", read " + hex(after) + ")");
+        }
+    }
+
+    private static String hex(int rgb) {
+        return String.format("%06X", rgb);
     }
 
     private static ClientSettings freshDefaults() {
