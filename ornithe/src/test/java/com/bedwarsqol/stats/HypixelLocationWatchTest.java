@@ -82,7 +82,7 @@ public class HypixelLocationWatchTest {
         HypixelLocationWatch.onPayload(HypixelLocationCodec.HELLO_CHANNEL, new byte[0], world, register);
         assertEquals(1, registers.get());
         assertTrue("a hello is not a location", POSTED.isEmpty());
-        assertSame(GamePlace.NONE, HypixelLocationWatch.place());
+        assertSame(GamePlace.NONE, HypixelLocationWatch.place(world));
         HypixelLocationWatch.onPayload(HypixelLocationCodec.HELLO_CHANNEL, new byte[0], world, register);
         assertEquals("one register per hello", 2, registers.get());
     }
@@ -97,13 +97,15 @@ public class HypixelLocationWatchTest {
         assertEquals(1, POSTED.size());
         assertEquals("BEDWARS_FOUR_FOUR", POSTED.get(0).mode);
         assertEquals("Aquarium", POSTED.get(0).map);
-        GamePlace p = HypixelLocationWatch.place();
+        GamePlace p = HypixelLocationWatch.place(world);
         assertTrue(p.isType("BEDWARS"));
         assertEquals("BEDWARS_FOUR_FOUR", p.mode());
         assertEquals("Aquarium", p.map());
 
-        HypixelLocationWatch.onClientTick(new Object());
-        assertSame("a world change clears the place", GamePlace.NONE, HypixelLocationWatch.place());
+        Object next = new Object();
+        HypixelLocationWatch.onClientTick(next);
+        assertSame("a world change clears the place", GamePlace.NONE, HypixelLocationWatch.place(next));
+        assertSame(GamePlace.NONE, HypixelLocationWatch.place(world));
     }
 
     @Test
@@ -112,7 +114,7 @@ public class HypixelLocationWatchTest {
         HypixelLocationWatch.onClientTick(world);
         HypixelLocationWatch.onPayload(HypixelLocationCodec.LOCATION_CHANNEL,
                 location("mini9B", "BEDWARS", "BEDWARS_FOUR_FOUR", "Aquarium"), world, register);
-        GamePlace before = HypixelLocationWatch.place();
+        GamePlace before = HypixelLocationWatch.place(world);
         POSTED.clear();
 
         HypixelLocationWatch.onPayload(HypixelLocationCodec.LOCATION_CHANNEL, new byte[]{1}, world, register);
@@ -121,7 +123,20 @@ public class HypixelLocationWatchTest {
         HypixelLocationWatch.onPayload(null, null, world, register);
         assertEquals(0, registers.get());
         assertTrue(POSTED.isEmpty());
-        assertSame(before, HypixelLocationWatch.place());
+        assertSame(before, HypixelLocationWatch.place(world));
+    }
+
+    @Test
+    public void aReadInANewWorldBeforeItsTickDoesNotSeeTheOldPlace() {
+        // Code review I1: Duels in world A, then a switch to world B and a read there before B's first client tick.
+        Object a = new Object();
+        Object b = new Object();
+        HypixelLocationWatch.onClientTick(a);
+        HypixelLocationWatch.onPayload(HypixelLocationCodec.LOCATION_CHANNEL,
+                location("mini104B", "DUELS", "DUELS_UHC_DUEL", "Arena"), a, register);
+        assertTrue(HypixelLocationWatch.place(a).isType("DUELS"));
+        assertSame(GamePlace.NONE, HypixelLocationWatch.place(b));
+        assertSame("not brought back for the old world either", GamePlace.NONE, HypixelLocationWatch.place(a));
     }
 
     // ----- the single sender, read from the sources -----

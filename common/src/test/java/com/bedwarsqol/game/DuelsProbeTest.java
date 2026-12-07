@@ -91,6 +91,24 @@ public class DuelsProbeTest {
         assertEquals(4, lines.size());
     }
 
+    @Test
+    public void chatInANewWorldBeforeItsTickIsNotLoggedOnTheOldWorldsPlace() {
+        // Code review I1, as the watch composes it: the place read for the chat line's own world.
+        PlaceTracker tracker = new PlaceTracker();
+        Object duelsWorld = new Object();
+        Object mainLobby = new Object();
+        tracker.onTick(duelsWorld);
+        tracker.onLocation(duelsWorld, duelsLoc());
+        probe.onChat(duelsWorld, 0, tracker.current(duelsWorld), null, "in the duel");
+        assertEquals(1, lines.size());
+
+        // World switch to the main lobby; a chat line arrives before the end-of-tick onTick and before B's location.
+        probe.onChat(mainLobby, 50, tracker.current(mainLobby), "\u00a7e\u00a7lHYPIXEL", "[MVP+] Someone: hi");
+        probe.onChat(mainLobby, 60, tracker.current(mainLobby), null, "Someone joined the lobby!");
+        assertEquals(Collections.singletonList("duels: chat w1 +0.0s raw=\"in the duel\" plain=\"in the duel\""),
+                lines);
+    }
+
     // ------------------------------------------------------------------ line formats
 
     @Test

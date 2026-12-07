@@ -36,9 +36,21 @@ public final class HypixelLocationWatch {
     private HypixelLocationWatch() {
     }
 
-    /** Where the server last said the player is, for the current world; never null. Client thread. */
+    /**
+     * Where the server last said the player is, for the client's current world ({@code mc.theWorld}); never null.
+     * Client thread.
+     */
     public static GamePlace place() {
-        return TRACKER.current();
+        return place(world());
+    }
+
+    /**
+     * The place for {@code world}: {@link GamePlace#NONE} unless the last location arrived in exactly that world, so
+     * a read between a world switch and the next client tick never sees the old world's place. Callers that also
+     * hand the world elsewhere pass the same object here. Client thread.
+     */
+    public static GamePlace place(Object world) {
+        return TRACKER.current(world);
     }
 
     public static void onServerConnect(ServerConnectEvent event) {

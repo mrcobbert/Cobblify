@@ -96,6 +96,25 @@ public class PlaceTrackerTest {
     }
 
     @Test
+    public void aReadForANewWorldBeforeItsFirstTickSeesNoPlace() {
+        // Code review I1: a world switch, then a read (a chat line in the new world) before the end-of-tick onTick.
+        PlaceTracker t = new PlaceTracker();
+        Object a = new Object();
+        Object b = new Object();
+        t.onTick(a);
+        t.onLocation(a, game());
+        assertEquals("the place's own world reads it", "BEDWARS_EIGHT_TWO", t.current(a).mode());
+        assertSame("another world reads nothing, before any tick of it", GamePlace.NONE, t.current(b));
+        assertSame("and the old world's place is gone for good", GamePlace.NONE, t.current(a));
+        assertSame(GamePlace.NONE, t.current());
+        t.onTick(b);
+        assertSame(GamePlace.NONE, t.current(b));
+        t.onLocation(b, lobby());
+        assertTrue("a location in the new world is read normally", t.current(b).isLobby());
+        assertSame("no world reads nothing", GamePlace.NONE, t.current(null));
+    }
+
+    @Test
     public void aLobbyPacketReadsAsLobby() {
         PlaceTracker t = new PlaceTracker();
         Object world = new Object();

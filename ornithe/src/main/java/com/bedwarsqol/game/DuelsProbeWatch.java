@@ -49,8 +49,9 @@ public final class DuelsProbeWatch {
     public void onLocation(HypixelLocationCodec.Location loc) {
         try {
             Minecraft mc = Minecraft.getMinecraft();
-            if (loc == null || mc == null || mc.theWorld == null || !HypixelContext.isOnHypixel()) return;
-            probe.onLocation(mc.theWorld, now(), loc, sidebarTitle(sidebar(mc)));
+            Object world = mc == null ? null : mc.theWorld;
+            if (loc == null || world == null || !HypixelContext.isOnHypixel()) return;
+            probe.onLocation(world, now(), loc, sidebarTitle(sidebar(mc)));
         } catch (RuntimeException e) {
             failed(e);
         }
@@ -61,8 +62,11 @@ public final class DuelsProbeWatch {
         try {
             if (event == null || event.message == null || event.type == 2) return;
             Minecraft mc = Minecraft.getMinecraft();
-            if (mc == null || mc.theWorld == null || !HypixelContext.isOnHypixel()) return;
-            probe.onChat(mc.theWorld, now(), HypixelLocationWatch.place(), sidebarTitle(sidebar(mc)),
+            Object world = mc == null ? null : mc.theWorld;
+            if (world == null || !HypixelContext.isOnHypixel()) return;
+            // The place for this same world: a line that arrives after a world switch, before the next tick, must
+            // not be judged by the previous world's place.
+            probe.onChat(world, now(), HypixelLocationWatch.place(world), sidebarTitle(sidebar(mc)),
                     event.message.getFormattedText());
         } catch (RuntimeException e) {
             failed(e);
@@ -71,15 +75,16 @@ public final class DuelsProbeWatch {
 
     public void onClientTick(Minecraft mc) {
         try {
-            if (mc == null || mc.theWorld == null || !HypixelContext.isOnHypixel()) return;
+            Object world = mc == null ? null : mc.theWorld;
+            if (world == null || !HypixelContext.isOnHypixel()) return;
             long now = now();
-            String due = probe.dueDump(mc.theWorld, now);
+            String due = probe.dueDump(world, now);
             if (due == null) return;
             ScoreObjective sidebar = sidebar(mc);
             String title = sidebarTitle(sidebar);
-            GamePlace place = HypixelLocationWatch.place();
+            GamePlace place = HypixelLocationWatch.place(world);
             if (!DuelsProbe.active(place, title)) return; // skip reading the tab list outside Duels
-            probe.dump(mc.theWorld, now, due, place, title, sidebarLines(mc, sidebar), tab(mc));
+            probe.dump(world, now, due, place, title, sidebarLines(mc, sidebar), tab(mc));
         } catch (RuntimeException e) {
             failed(e);
         }
