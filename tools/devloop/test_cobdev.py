@@ -2196,8 +2196,9 @@ class AgentJar(unittest.TestCase):
         self.write(os.path.join(self.src, "cobdev", "DevAgent.java"), b"class DevAgent {}\n")
         self.write(os.path.join(self.src, "cobdev", "Guard.java"), b"class Guard {}\n")
         self.builds = []
+        self.real_build_agent = cobdev.build_agent
         for target, value in (("HERE", self.here), ("SHARED", self.shared),
-                              ("build_agent", lambda jar: self.builds.append(jar))):
+                              ("build_agent", lambda src, jar: self.builds.append(jar))):
             p = mock.patch.object(cobdev, target, value)
             p.start()
             self.addCleanup(p.stop)
@@ -2236,7 +2237,7 @@ class AgentJar(unittest.TestCase):
         self.assertIsNone(cobdev.agent_sources_hash(empty))
 
     def test_the_jar_is_named_after_the_adjacent_sources(self):
-        self.assertEqual(cobdev.agent_jar_path(),
+        self.assertEqual(cobdev.ensure_agent(),
                          self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src)))
 
     def test_worktree_switch_builds_this_worktrees_agent(self):
@@ -2251,7 +2252,7 @@ class AgentJar(unittest.TestCase):
         self.assertEqual((legacy.st_size, int(legacy.st_mtime)), (len(b"other worktree's agent"), 4102444800))
 
     def test_an_existing_jar_is_not_rebuilt(self):
-        want = cobdev.agent_jar_path()
+        want = self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src))
         self.write(want, b"built before")
         self.assertEqual(cobdev.ensure_agent(), want)
         self.assertEqual(self.builds, [])
@@ -2260,13 +2261,13 @@ class AgentJar(unittest.TestCase):
         shutil.rmtree(os.path.join(self.here, "agent"))
         self.write(self.agent("installed"), b"fedcba9876543210\n")
         self.write(self.agent("devagent-fedcba9876543210.jar"), b"jar")
-        self.assertEqual(cobdev.agent_jar_path(), self.agent("devagent-fedcba9876543210.jar"))
         self.assertEqual(cobdev.ensure_agent(), self.agent("devagent-fedcba9876543210.jar"))
         self.assertEqual(self.builds, [])
 
     def test_installed_copy_stops_without_a_record_or_its_jar(self):
         shutil.rmtree(os.path.join(self.here, "agent"))
-        self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.agent_jar_path))
+        self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.ensure_agent))
+        self.write(self.agent("installed"), b"not a hash\n")
         self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.ensure_agent))
         self.write(self.agent("installed"), b"fedcba9876543210\n")
         self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.ensure_agent))
@@ -2304,6 +2305,115 @@ class AgentJar(unittest.TestCase):
             jar = cobdev.require_setup()
         self.assertEqual(jar, self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src)))
         self.assertEqual(self.builds, [jar])
+
+    # Sources changing while cobdev works (code review round 1, I1 and I2): the jar's name, its bytes and the
+    # installed pointer all come from one read of the live tree.
+
+    def tree_hash(self, files):
+        """agent_sources_hash of a tree holding exactly `files` ({relative path: bytes})."""
+        root = tempfile.mkdtemp(dir=self.tmp.name)
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+            self.write(os.path.join(root, rel), data)
+        return cobdev.agent_sources_hash(root)
+
+    def live_files(self):
+        out = {}
+        for r, _, fs in os.walk(self.src):
+            for n in fs:
+                with open(os.path.join(r, n), "rb") as f:
+                    out[os.path.relpath(os.path.join(r, n), self.src).replace(os.sep, "/")] = f.read()
+        return out
+
+    def fake_jdk(self, given):
+        """subprocess.run stand-in for javac and jar, so the real build_agent runs without a JDK. At javac it first
+        saves a change into the LIVE tree, then records the bytes of the sources javac was handed; jar writes them
+        into the jar it was asked to make."""
+        guard = os.path.join(self.src, "cobdev", "Guard.java")
+
+        def run(cmd, *args, **kwargs):
+            tool = os.path.basename(cmd[0])
+            if tool == "javac":
+                self.write(guard, b"class Guard { int savedDuringTheBuild; }\n")
+                for p in cmd:
+                    if p.endswith(".java"):
+                        with open(p, "rb") as f:
+                            given[os.path.basename(os.path.dirname(p)) + "/" + os.path.basename(p)] = f.read()
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            if tool == "jar":
+                self.write(cmd[2], json.dumps({k: v.decode() for k, v in given.items()}).encode())
+                return mock.Mock(returncode=0)
+            raise AssertionError("unexpected command %r" % (cmd,))
+        return run
+
+    def test_a_save_during_the_build_cannot_put_other_bytes_under_the_name(self):
+        before = self.live_files()
+        given = {}
+        with mock.patch.object(cobdev, "build_agent", self.real_build_agent), \
+                mock.patch.object(cobdev.subprocess, "run", side_effect=self.fake_jdk(given)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            jar = cobdev.ensure_agent()
+        self.assertNotEqual(self.live_files(), before)  # the save really happened mid-build
+        self.assertEqual(given, before)                 # javac was handed the bytes from before the save
+        self.assertEqual(os.path.basename(jar), "devagent-%s.jar" % self.tree_hash(given))
+        with open(jar) as f:
+            self.assertEqual(json.load(f), {k: v.decode() for k, v in before.items()})
+
+    def test_setup_records_the_jar_it_ensured_even_after_a_save_during_the_build(self):
+        for name in ("start.sh", "cobdev", "devloop.init.gradle"):
+            self.write(os.path.join(self.here, name), b"#")
+        before = self.live_files()
+        given = {}
+        with mock.patch.object(cobdev, "build_agent", self.real_build_agent), \
+                mock.patch.object(cobdev.subprocess, "run", side_effect=self.fake_jdk(given)), \
+                mock.patch.object(cobdev, "check_java"), mock.patch.object(cobdev, "fetch_pins"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            cobdev.cmd_setup(None)
+        with open(self.agent("installed")) as f:
+            h = f.read().strip()
+        self.assertEqual(h, self.tree_hash(before))
+        self.assertTrue(os.path.exists(self.agent("devagent-%s.jar" % h)))
+        # The installed copy (no sources beside it) stages exactly that jar.
+        with mock.patch.object(cobdev, "HERE", os.path.join(self.shared, "bin")):
+            self.assertEqual(cobdev.ensure_agent(), self.agent("devagent-%s.jar" % h))
+
+    def test_a_snapshot_hashes_like_the_tree_it_was_copied_from(self):
+        os.makedirs(os.path.join(self.src, "cobdev", "deep"))
+        self.write(os.path.join(self.src, "cobdev", "deep", "Nested.java"), b"class Nested {}\n")
+        self.write(os.path.join(self.src, "cobdev", "notes.txt"), b"not a source")
+        snap = os.path.join(self.tmp.name, "snap")
+        os.makedirs(snap)
+        cobdev.snapshot_agent_sources(self.src, snap)
+        self.assertEqual(cobdev.agent_sources_hash(snap), cobdev.agent_sources_hash(self.src))
+        self.assertFalse(os.path.exists(os.path.join(snap, "cobdev", "notes.txt")))  # only what javac compiles
+        # So an unchanged tree keeps the jar name it had before snapshots.
+        self.assertEqual(cobdev.ensure_agent(), self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src)))
+
+    @unittest.skipUnless(os.path.exists(cobdev.JAVA_HOME + "/bin/javac") and os.path.exists(cobdev.JAVA_HOME + "/bin/jar"),
+                         "no JDK at cobdev's JAVA_HOME")
+    def test_real_javac_compiles_the_snapshot_not_a_later_save(self):
+        for name in os.listdir(os.path.join(self.src, "cobdev")):
+            os.remove(os.path.join(self.src, "cobdev", name))
+        probe = os.path.join(self.src, "cobdev", "Probe.java")
+        self.write(probe, b'package cobdev; public class Probe { public static final String V = "BEFORE_SAVE"; }\n')
+        self.write(os.path.join(self.src, "cobdev", "Other.java"),
+                   b"package cobdev; class Other { String v() { return Probe.V; } }\n")
+        before = cobdev.agent_sources_hash(self.src)
+        real_run = cobdev.subprocess.run
+
+        def run(cmd, *args, **kwargs):
+            if os.path.basename(cmd[0]) == "javac":  # after the snapshot, before the compile
+                self.write(probe, b'package cobdev; public class Probe { public static final String V = "AFTER_SAVE"; }\n')
+            return real_run(cmd, *args, **kwargs)
+        with mock.patch.object(cobdev, "build_agent", self.real_build_agent), \
+                mock.patch.object(cobdev.subprocess, "run", side_effect=run), \
+                contextlib.redirect_stdout(io.StringIO()):
+            jar = cobdev.ensure_agent()
+        self.assertEqual(jar, self.agent("devagent-%s.jar" % before))
+        with zipfile.ZipFile(jar) as z:
+            code = z.read("cobdev/Probe.class")
+        self.assertIn(b"BEFORE_SAVE", code)
+        self.assertNotIn(b"AFTER_SAVE", code)
 
 
 if __name__ == "__main__":
