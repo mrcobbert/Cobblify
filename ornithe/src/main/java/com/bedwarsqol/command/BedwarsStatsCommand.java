@@ -14,6 +14,8 @@ import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.IChatComponent;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -109,51 +111,58 @@ public final class BedwarsStatsCommand {
     }
 
     private static void printCard(PlaybackGate.Ticket ticket, String name, BedwarsStats stats) {
+        for (String line : cardLines(name, stats)) sendChat(ticket, line);
+    }
+
+    /** The card's lines in print order. Builds strings only, no client state, so a test can call it. */
+    static List<String> cardLines(String name, BedwarsStats stats) {
+        List<String> out = new ArrayList<String>();
         String header = "§7§m----------§r §6§lBedwars §r§7§m----------";
         String footer = "§7§m------------------------------";
-        sendChat(ticket, header);
+        out.add(header);
         switch (stats.state) {
             case NICKED:
-                sendChat(ticket, "§e" + name + " §7is nicked or not found.");
-                sendChat(ticket, footer);
-                return;
+                out.add("§e" + name + " §7is nicked or not found.");
+                out.add(footer);
+                return out;
             case ERROR:
-                sendChat(ticket, "§cCould not fetch stats for §e" + name + "§c.");
-                sendChat(ticket, footer);
-                return;
+                out.add("§cCould not fetch stats for §e" + name + "§c.");
+                out.add(footer);
+                return out;
             case NEVER_PLAYED:
-                sendChat(ticket, "§e" + (stats.displayName != null ? stats.displayName : name) + " §7has never played Bedwars.");
-                sendChat(ticket, footer);
-                return;
+                out.add("§e" + (stats.displayName != null ? stats.displayName : name) + " §7has never played Bedwars.");
+                out.add(footer);
+                return out;
             default: break;
         }
 
         String displayName = stats.displayName != null ? stats.displayName : name;
         StringBuilder nameLine = new StringBuilder("§e").append(displayName);
         if (!stats.rankPrefix.isEmpty()) nameLine.append(" ").append(stats.rankPrefix);
-        sendChat(ticket, nameLine.toString());
+        out.add(nameLine.toString());
 
         BedwarsStats.ModeStats o = stats.overall;
-        sendChat(ticket, "§6Overall");
-        sendChat(ticket, line("Final Kills", num(o.finalKills))
+        out.add("§6Overall");
+        out.add(line("Final Kills", num(o.finalKills))
                 + sep() + label("Final Deaths") + ": §f" + num(o.finalDeaths)
                 + sep() + label("FKDR") + ": " + BedwarsStats.fkdrColor(o.fkdr) + fmt2(o.fkdr));
-        sendChat(ticket, line("Wins", num(o.wins))
+        out.add(line("Wins", num(o.wins))
                 + sep() + label("Losses") + ": §f" + num(o.losses)
                 + sep() + label("WLR") + ": §f" + fmt2(o.wlr));
-        sendChat(ticket, line("Kills", num(o.kills))
+        out.add(line("Kills", num(o.kills))
                 + sep() + label("Deaths") + ": §f" + num(o.deaths)
                 + sep() + label("K/D") + ": §f" + fmt2(o.kd));
 
         if (stats.solo.hasGames() || stats.doubles.hasGames()
                 || stats.threes.hasGames() || stats.fours.hasGames()) {
-            sendChat(ticket, "§6Modes");
-            if (stats.solo.hasGames())    sendChat(ticket, modeLine("Solo", stats.solo));
-            if (stats.doubles.hasGames()) sendChat(ticket, modeLine("Doubles", stats.doubles));
-            if (stats.threes.hasGames())  sendChat(ticket, modeLine("3v3v3v3", stats.threes));
-            if (stats.fours.hasGames())   sendChat(ticket, modeLine("4v4v4v4", stats.fours));
+            out.add("§6Modes");
+            if (stats.solo.hasGames())    out.add(modeLine("Solo", stats.solo));
+            if (stats.doubles.hasGames()) out.add(modeLine("Doubles", stats.doubles));
+            if (stats.threes.hasGames())  out.add(modeLine("3v3v3v3", stats.threes));
+            if (stats.fours.hasGames())   out.add(modeLine("4v4v4v4", stats.fours));
         }
-        sendChat(ticket, footer);
+        out.add(footer);
+        return out;
     }
 
     /** One compact line summarizing a single mode. */
