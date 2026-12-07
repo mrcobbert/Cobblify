@@ -129,7 +129,7 @@ test("lookups send the CALLER's key upstream (headers captured per provider)", a
   assert.equal(captured[0].headers["X-API-Key"], "FRIEND-URCHIN-KEY-01");
 });
 
-test("the URCHIN_KEY secret covers the OWNER identity only; 409 only for the owner", async () => {
+test("a slotless identity falls back to the URCHIN_KEY secret; 409 only for the owner", async () => {
   const OWNER_T = "Owner_secret_0123456789a";
   const FRIEND_T = "Friend_secret_0123456789";
   const post = (key) => new Request("https://x/key", { method: "POST", body: JSON.stringify({ key }) });
@@ -139,7 +139,8 @@ test("the URCHIN_KEY secret covers the OWNER identity only; 409 only for the own
   assert.equal((await urchinKeySet(post("any-key-0123456789"), env, ctx, authOf(OWNER_T, true))).status, 409);
   assert.equal((await urchinKeySet(post("friend-key-0123456789"), env, ctx, authOf(FRIEND_T))).status, 200);
 
-  // Key selection: the owner's lookup uses the secret; the (slotless) friend has NO key.
+  // Key selection: the owner's lookup uses the secret; a slotless identity (the shipped
+  // build token) falls back to it too.
   const captured = [];
   globalThis.fetch = async (url, init) => {
     captured.push((init && init.headers) || {});
@@ -149,9 +150,9 @@ test("the URCHIN_KEY secret covers the OWNER identity only; 409 only for the own
   await urchinTagsForUuids(["c".repeat(32)], lookupEnv, ctx, authOf(OWNER_T, true));
   assert.equal(captured.length, 1);
   assert.equal(captured[0]["X-API-Key"], "owner-secret-key-0001");
-  const friendRes = await urchinTagsForUuids(["d".repeat(32)], lookupEnv, ctx, authOf(FRIEND_T));
-  assert.equal(captured.length, 1, "a slotless friend must make no upstream call off the owner's secret");
-  assert.equal(friendRes.get("d".repeat(32)).state, "unavailable");
+  await urchinTagsForUuids(["d".repeat(32)], lookupEnv, ctx, authOf(FRIEND_T));
+  assert.equal(captured.length, 2, "a slotless identity looks up with the owner's secret");
+  assert.equal(captured[1]["X-API-Key"], "owner-secret-key-0001");
 });
 
 // ---- route level: streaming /bedwars/batch concurrency ---------------------
