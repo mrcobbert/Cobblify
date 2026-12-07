@@ -256,18 +256,77 @@ public class DuelsProbeTest {
         assertEquals("duels: chat w3 +0.0s raw=\"c0\" plain=\"c0\"", lines.get(125));
     }
 
+    private static List<DuelsProbe.TabEntry> lobbyTab(int n) {
+        List<DuelsProbe.TabEntry> tab = new ArrayList<DuelsProbe.TabEntry>();
+        for (int i = 0; i < n; i++) {
+            tab.add(new DuelsProbe.TabEntry("p" + i, new UUID(0x4000L, 0x8000000000000000L | i), null, null, null));
+        }
+        return tab;
+    }
+
     @Test
-    public void aBigTabDumpStopsAtTheBudget() {
+    public void aTabDumpListsTwelveEntriesThenCountsTheRest() {
         Object world = new Object();
         probe.dueDump(world, 0);
-        List<DuelsProbe.TabEntry> lobby = new ArrayList<DuelsProbe.TabEntry>();
-        for (int i = 0; i < 200; i++) {
-            lobby.add(new DuelsProbe.TabEntry("p" + i, new UUID(0x4000L, 0x8000000000000000L | i), null, null, null));
+        probe.dump(world, 5200, "5s", DUELS_LOBBY, null, Collections.<String>emptyList(), lobbyTab(80));
+        assertEquals(12, DuelsProbe.TAB_ENTRIES_PER_DUMP);
+        assertEquals(15, lines.size());
+        assertEquals("duels: sidebar@5s w1 +5.2s none", lines.get(0));
+        assertEquals("duels: tab@5s w1 +5.2s entries=80", lines.get(1));
+        assertEquals("duels: tab@5s w1 +5.2s entry 1 name=\"p0\" uuid=00000000-0000-4000-8000-000000000000 v4"
+                + " display=null prefix=null suffix=null", lines.get(2));
+        assertEquals("duels: tab@5s w1 +5.2s entry 12 name=\"p11\" uuid=00000000-0000-4000-8000-00000000000b v4"
+                + " display=null prefix=null suffix=null", lines.get(13));
+        assertEquals("duels: tab@5s w1 +5.2s more=68 (not listed)", lines.get(14));
+    }
+
+    @Test
+    public void exactlyTwelveEntriesNeedNoMoreLine() {
+        Object world = new Object();
+        probe.dueDump(world, 0);
+        probe.dump(world, 1000, "1s", DUELS, null, Collections.<String>emptyList(), lobbyTab(12));
+        assertEquals(14, lines.size());
+        assertTrue(lines.get(13).startsWith("duels: tab@1s w1 +1.0s entry 12 "));
+    }
+
+    @Test
+    public void aFullLobbyStillGetsEverySidebarAndEveryCappedTabDump() {
+        Object world = new Object();
+        probe.onLocation(world, 0, new HypixelLocationCodec.Location("dynamiclobby3", "DUELS", "duelslobby1",
+                null, null), DUELS_TITLE);
+        List<String> sidebar = new ArrayList<String>();
+        for (int i = 0; i < 10; i++) sidebar.add("\u00a77line " + i);
+        for (long t = 0; t <= 20000; t += 50) {
+            String due = probe.dueDump(world, t);
+            if (due != null) probe.dump(world, t, due, DUELS_LOBBY, DUELS_TITLE, sidebar, lobbyTab(80));
         }
-        probe.dump(world, 1000, "1s", DUELS, DUELS_TITLE, Collections.<String>emptyList(), lobby);
+        // 1 location + 3 x (title + 10 lines + entries + 12 entries + more) = 76, inside the budget.
+        assertEquals(76, lines.size());
+        for (String l : lines) assertFalse(l, l.startsWith("duels: budget"));
+        for (String label : new String[]{"1s", "5s", "15s"}) {
+            assertTrue(label, lines.contains("duels: sidebar@" + label + " w1 +" + label.replace("s", ".0s")
+                    + " title raw=\"&e&lDUELS\" plain=\"DUELS\""));
+            assertTrue(label, lines.contains("duels: sidebar@" + label + " w1 +" + label.replace("s", ".0s")
+                    + " line 10 raw=\"&7line 9\" plain=\"line 9\""));
+            assertTrue(label, lines.contains("duels: tab@" + label + " w1 +" + label.replace("s", ".0s")
+                    + " more=68 (not listed)"));
+        }
+    }
+
+    @Test
+    public void theBudgetCanStillCutADump() {
+        // Chat first fills 110 of the world's 120 lines; the 1 s dump then gets the rest, sidebar first.
+        Object world = new Object();
+        probe.dueDump(world, 0);
+        for (int i = 0; i < 110; i++) probe.onChat(world, 100, DUELS, null, "c" + i);
+        probe.dump(world, 1000, "1s", DUELS, DUELS_TITLE, Arrays.asList("\u00a77Map: Arena"), lobbyTab(80));
         assertEquals(120, lines.size());
-        assertEquals("duels: tab@1s w1 +1.0s entries=200", lines.get(1));
-        assertTrue(lines.get(119).startsWith("duels: budget w1 "));
+        assertEquals("duels: sidebar@1s w1 +1.0s title raw=\"&e&lDUELS\" plain=\"DUELS\"", lines.get(110));
+        assertEquals("duels: sidebar@1s w1 +1.0s line 1 raw=\"&7Map: Arena\" plain=\"Map: Arena\"", lines.get(111));
+        assertEquals("duels: tab@1s w1 +1.0s entries=80", lines.get(112));
+        assertEquals("duels: tab@1s w1 +1.0s entry 6 name=\"p5\" uuid=00000000-0000-4000-8000-000000000005 v4"
+                + " display=null prefix=null suffix=null", lines.get(118));
+        assertEquals("duels: budget w1 +1.0s 120 lines used, quiet until the next world", lines.get(119));
     }
 
     @Test

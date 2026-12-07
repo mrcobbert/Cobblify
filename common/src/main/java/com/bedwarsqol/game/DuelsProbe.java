@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
  *   <li>Per world (a new world object): at most {@value #LINES_PER_WORLD} lines, the last of which says the budget
  *       ran out when it does.</li>
  *   <li>Written: every location event; at 1 s, 5 s and 15 s after the world was first seen, the sidebar (title and
- *       lines) and the tab list (name, UUID and its version, display name, team prefix and suffix); every chat line
+ *       lines), then the tab list (name, UUID and its version, display name, team prefix and suffix; at most
+ *       {@value #TAB_ENTRIES_PER_DUMP} entries, the rest counted on one line); every chat line
  *       in the first 20 s of the world, later only lines naming a winner, a victory, an opponent, a duel or a join.
  *       </li>
  * </ul>
@@ -31,6 +32,8 @@ public final class DuelsProbe {
 
     /** Lines one world may produce, the "budget used" line included. */
     public static final int LINES_PER_WORLD = 120;
+    /** Tab entries one dump lists; the rest are counted on one {@code more=} line (a full lobby has 80+). */
+    public static final int TAB_ENTRIES_PER_DUMP = 12;
     /** How long after a world is first seen every chat line is kept. */
     public static final long EARLY_CHAT_MS = 20000L;
 
@@ -114,8 +117,9 @@ public final class DuelsProbe {
     }
 
     /**
-     * The sidebar and tab dump for {@code label}. {@code sidebarTitle} null means no sidebar; {@code sidebarLines}
-     * are formatted, top line first.
+     * The sidebar and tab dump for {@code label}, sidebar first so the tab list cannot starve it. {@code sidebarTitle}
+     * null means no sidebar; {@code sidebarLines} are formatted, top line first. The {@code entries=} line carries
+     * the true tab size; past {@value #TAB_ENTRIES_PER_DUMP} entries one {@code more=} line counts the rest.
      */
     public void dump(Object world, long nowMs, String label, GamePlace place, String sidebarTitle,
                      List<String> sidebarLines, List<TabEntry> tab) {
@@ -142,6 +146,10 @@ public final class DuelsProbe {
         for (TabEntry e : tab) {
             n++;
             if (used >= LINES_PER_WORLD) return;
+            if (n > TAB_ENTRIES_PER_DUMP) {
+                emit(tb, nowMs, "more=" + (count - TAB_ENTRIES_PER_DUMP) + " (not listed)");
+                return;
+            }
             emit(tb, nowMs, "entry " + n + " name=" + quote(e.name)
                     + " uuid=" + (e.id == null ? "null v?" : e.id + " v" + e.id.version())
                     + " display=" + quote(e.displayName)
