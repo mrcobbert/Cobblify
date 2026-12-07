@@ -51,7 +51,7 @@ public class QueuedWorkScanTest {
     private static final Set<String> CALLBACK_SITES = set(
             "feature/QueueAlert.java", "feature/ChatNameTags.java", "feature/HeightLimitWatch.java",
             "feature/TeamUpgradesWatch.java", "feature/PartyRosterWatch.java", "command/BedwarsQolCommand.java",
-            "command/BedwarsStatsCommand.java", "feature/ChatRelay.java");
+            "command/BedwarsStatsCommand.java", "feature/ChatRelay.java", "stats/HypixelLocationWatch.java");
 
     /**
      * The only classes that may open a URL connection. {@code ChatAuthClient} (Cobblify Chat, PLAN 2026-12-01
@@ -206,8 +206,10 @@ public class QueuedWorkScanTest {
         assertEquals("tickets taken inline at the effect instead of at submission",
                 Collections.<String>emptyList(), inlineTicket);
         assertEquals("the reviewed callback sites", CALLBACK_SITES, sites.keySet());
-        assertEquals("HeightLimitWatch: payload and placement", Integer.valueOf(2),
+        assertEquals("HeightLimitWatch: placement", Integer.valueOf(1),
                 sites.get("feature/HeightLimitWatch.java"));
+        assertEquals("HypixelLocationWatch: payload", Integer.valueOf(1),
+                sites.get("stats/HypixelLocationWatch.java"));
     }
 
     @Test

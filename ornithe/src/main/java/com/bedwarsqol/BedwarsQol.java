@@ -39,6 +39,7 @@ import com.bedwarsqol.ornithe.ClientCommands;
 import com.bedwarsqol.ornithe.ModEvents;
 import com.bedwarsqol.stats.BedwarsModeDetector;
 import com.bedwarsqol.stats.GameSessionTracker;
+import com.bedwarsqol.stats.HypixelLocationWatch;
 import net.minecraft.client.settings.KeyBinding;
 import net.ornithemc.osl.entrypoints.api.client.ClientModInitializer;
 import net.ornithemc.osl.keybinds.api.KeybindEvents;
@@ -196,8 +197,13 @@ public class BedwarsQol implements ClientModInitializer {
         SessionStatsWatch sessionStats = new SessionStatsWatch();
         ModEvents.CHAT.register(EventPriority.HIGHEST, true, sessionStats::onChat);
         ModEvents.CLIENT_TICK.register(mc -> sessionStats.onClientTick());
+        // The one Hypixel location reader: registered just ahead of Height Limit, so its tap sits where Height
+        // Limit's payload read sat, and Height Limit gets each location through LOCATION in the same task.
+        ModEvents.SERVER_CONNECT.register(HypixelLocationWatch::onServerConnect);
+        ModEvents.CLIENT_TICK.register(mc -> HypixelLocationWatch.onClientTick(mc == null ? null : mc.theWorld));
         HeightLimitWatch heightLimit = new HeightLimitWatch();
         ModEvents.SERVER_CONNECT.register(heightLimit::onServerConnect);
+        ModEvents.LOCATION.register(heightLimit::onLocation);
         ModEvents.CHAT.register(heightLimit::onChat);
         ModEvents.CLIENT_TICK.register(mc -> heightLimit.onClientTick());
         PartyRosterWatch partyRoster = new PartyRosterWatch();
