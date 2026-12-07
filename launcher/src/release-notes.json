@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.19.0-dev.129",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Changed", [
+        "Groundwork for Duels stats. Nothing should look or work differently in Bed Wars: tab, nametag, chat hover, /bw stats, tags, Height Limit and Team Upgrades behave as before. Tell us if anything does.",
+        "While you are in Duels, Cobblify notes what Hypixel shows there (location, sidebar, tab and early chat lines) in the file duels-probe.log in your .cobblify folder. The file stays on your computer and this is temporary."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.128",
     "channel": "dev",
     "date": "2026-12-07",
