@@ -27,7 +27,12 @@ import java.util.Map;
  * {@code StatsCache.ensureFetchedByName} — the name-keyed path a lobby chat line actually uses when
  * the sender has no tab UUID ({@code ChatNameTags.java:329}) — against {@link FakeStatsBackend}.
  *
- * <p>Usage: {@code LaneContrastHarness <USER|VISIBLE|TAB|MIXED> <warmFraction> <configDir>}
+ * <p>Usage: {@code LaneContrastHarness <USER|VISIBLE|TAB|MIXED> <warmFraction> [timeScale]}
+ * (the config dir comes from {@code -Dcobblify.test.configDir}).
+ *
+ * <p>{@code timeScale} (default 1) divides every modelled time alike: the recorded arrival gaps, the
+ * MIXED background wave delays, and the origin gate spacing and scrape time given to
+ * {@link FakeStatsBackend}. The quiesce timeout and the client's own constants are not scaled.
  *
  * <p>{@code MIXED} replays the arrivals at VISIBLE while a second thread enqueues a background
  * TAB-only set, so {@code mixedRequests} can prove the dispatcher never puts two lanes in one
@@ -50,6 +55,7 @@ public final class LaneContrastHarness {
     public static void main(String[] args) throws Exception {
         String lane = args[0];
         double warmFraction = Double.parseDouble(args[1]);
+        final double timeScale = args.length > 2 ? Double.parseDouble(args[2]) : 1.0;
         boolean mixed = "MIXED".equals(lane);
         final int priority;
         if ("USER".equals(lane)) priority = StatsCache.PRIORITY_USER;
@@ -57,7 +63,8 @@ public final class LaneContrastHarness {
         else priority = StatsCache.PRIORITY_TAB;
 
         List<Arrival> arrivals = loadArrivals();
-        FakeStatsBackend backend = new FakeStatsBackend(GATE_SPACING_MS, SCRAPE_MS);
+        FakeStatsBackend backend = new FakeStatsBackend(
+                scaled(GATE_SPACING_MS, timeScale), scaled(SCRAPE_MS, timeScale));
 
         // Warm a deterministic prefix of the distinct senders (the swept cache-warmth input).
         List<String> distinct = new ArrayList<String>();
@@ -115,7 +122,7 @@ public final class LaneContrastHarness {
                 background = new Thread(() -> {
                     try {
                         for (int wave = 0; wave < BG_WAVES; wave++) {
-                            Thread.sleep(wave == 0 ? BG_FIRST_WAVE_MS : BG_WAVE_GAP_MS);
+                            Thread.sleep(scaled(wave == 0 ? BG_FIRST_WAVE_MS : BG_WAVE_GAP_MS, timeScale));
                             for (int i = 0; i < BG_PER_WAVE; i++) {
                                 StatsCache.ensureFetchedByName(
                                         BG_PREFIX + (wave * BG_PER_WAVE + i), StatsCache.PRIORITY_TAB);
@@ -132,7 +139,7 @@ public final class LaneContrastHarness {
             long t0 = System.currentTimeMillis();
             long virtual = 0;
             for (Arrival a : arrivals) {
-                virtual += a.gapMs;
+                virtual += scaled(a.gapMs, timeScale);
                 long due = t0 + virtual;
                 long sleep = due - System.currentTimeMillis();
                 if (sleep > 0) Thread.sleep(sleep);
@@ -184,6 +191,11 @@ public final class LaneContrastHarness {
         // StatsCache's dispatcher/flusher are daemon threads, but be explicit: this process exists
         // only to print one RESULT line, and the parent blocks on our exit.
         System.exit(0);
+    }
+
+    /** A modelled duration at the run's time scale; the identity at scale 1. */
+    private static long scaled(long ms, double timeScale) {
+        return timeScale == 1.0 ? ms : Math.round(ms / timeScale);
     }
 
     /** Requests carrying both a background (TAB) name and a replayed (VISIBLE) one. */
