@@ -116,96 +116,9 @@ final class SettingsBindings implements SheetValues {
         ClientSettings c = settings();
         String item = SheetSchema.hudItem(id);
         if (item != null) return HudModules.background(c, item);
-        switch (id) {
-            case "potion": return c.potionStatusEnabled;
-            case "potionInGame": return c.potionInGameOnly;
-            case "armor": return c.armorTypeEnabled;
-            case "armorInGame": return c.armorInGameOnly;
-            case "inventory": return c.inventoryHudEnabled;
-            case "inventoryInGame": return c.inventoryInGameOnly;
-            case "genTimers": return c.genTimersEnabled;
-            case "genTimersInGame": return c.genTimersInGameOnly;
-            case "keystrokes": return c.keystrokesEnabled;
-            case "keystrokesInGame": return c.keystrokesInGameOnly;
-            case "session": return c.sessionStatsEnabled;
-            case "sessionHold": return c.sessionStatsHoldKey;
-            case "mapInfo": return c.heightLimitEnabled;
-            case "mapInfoInGame": return c.heightLimitInGameOnly;
-            case "teamUpgrades": return c.teamUpgradesEnabled;
-            case "fps": return c.fpsEnabled;
-            case "cps": return c.cpsEnabled;
-            case "ping": return c.pingEnabled;
-            case "fpsBrackets": return c.fpsBrackets;
-            case "cpsBrackets": return c.cpsBrackets;
-            case "pingBrackets": return c.pingBrackets;
-            case "handPos": return c.handPositionEnabled;
-            case "tnt": return c.tntFuseEnabled;
-            case "noEsc": return c.suppressEscMenu;
-            case "clutch": return c.clutchPractice;
-            case "clutchBlocks": return c.clutchBlockDamage;
-            case "zoom": return c.zoomEnabled;
-            case "noHurtCam": return c.noHurtCam;
-            case "toggleSprint": return c.toggleSprintEnabled;
-            case "dynamicFov": return c.dynamicFov;
-            case "blockOverlay": return c.blockOverlayEnabled;
-            case "boSee": return c.blockOverlaySeeThrough;
-            case "boInGame": return c.blockOverlayInGameOnly;
-            case "ownNametag": return c.ownNametag;
-            case "fullbright": return c.fullbright;
-            case "itemPhysics": return c.itemPhysics;
-            case "oldAnimations": return c.oldAnimations;
-            case "oaBlockHit": return c.oaBlockHit;
-            case "oaItemPosition": return c.oaItemPosition;
-            case "oaSmoothSneak": return c.oaSmoothSneak;
-            case "oaHearts": return c.oaHearts;
-            case "oaRedArmor": return c.oaRedArmor;
-            case "particles": return c.particles;
-            case "motionBlur": return c.motionBlur;
-            case "ptAlwaysCrit": return c.ptAlwaysCrit;
-            case "ptHideOwnPotion": return c.ptHideOwnPotion;
-            case "ptHideBlockBreak": return c.ptHideBlockBreak;
-            case "tabHF": return c.tabHideHeaderFooter;
-            case "chatStack": return c.chatStackSpam;
-            case "stackTime": return c.chatStackTimeBased;
-            case "stackBlanks": return c.chatStackIgnoreBlanks;
-            case "chatNotify": return c.chatNotifications;
-            case "notifyMention": return c.chatNotifyMention;
-            case "notifyInc": return c.chatNotifyInc;
-            case "notifyBed": return c.chatNotifyBed;
-            case "notifyBg": return c.chatNotifyBg;
-            case "chatUnlimited": return c.chatUnlimited;
-            case "chatKeep": return c.chatKeepHistory;
-            case "chatCopy": return c.chatCopy;
-            case "chatLong": return c.chatLongMessages;
-            case "incKey": return c.pcIncKey;
-            case "stats": return c.playerStats;
-            case "statsNametag": return c.playerStatsNametag;
-            case "statsTab": return c.playerStatsTab;
-            case "statsHover": return c.playerStatsChatHover;
-            case "statsChat": return c.playerStatsChat;
-            case "statsRank": return c.playerStatsShowRank;
-            case "statsReport": return c.statsSweatReport;
-            case "nickUtils": return c.nickUtils;
-            case "nickNotify": return c.nickNotify;
-            case "autoDenick": return c.autoDenick;
-            case "tagUtils": return c.tagUtils;
-            case "tagUrchin": return c.urchinTags;
-            case "tagTab": return c.tagBadgeTab;
-            case "tagNametag": return c.tagBadgeNametag;
-            case "tagChat": return c.tagChatAlert;
-            case "tagSound": return c.tagAlertSound;
-            case "autoGg": return c.autoGg;
-            case "partyJoin": return c.partyJoinAlert;
-            case "split": return c.splitEnabled;
-            case "splitInbound": return c.splitInbound;
-            case "rewind": return c.rewind;
-            case "rewindRecord": return c.rewindRecordGames;
-            // Cobblify Chat's own switch is on while either channel is (both off: no connection).
-            case "cobblifyChat": return c.chatParty || c.chatGlobal;
-            case "chatParty": return c.chatParty;
-            case "chatGlobal": return c.chatGlobal;
-            default: return false;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Flag flag = SheetSchema.flag(id);
+        return flag != null && flag.get(c);
     }
 
     @Override
@@ -226,107 +139,19 @@ final class SettingsBindings implements SheetValues {
             if (v) BedwarsHudRenderer.show(Minecraft.getMinecraft(), c, items);
             else BedwarsHudRenderer.pinShownAuto(Minecraft.getMinecraft(), c, items);
         }
+        SheetSchema.Flag flag = SheetSchema.flag(id);
+        if (flag == null) return;
+        flag.set(c, v);
         switch (id) {
-            case "potion": c.potionStatusEnabled = v; break;
-            case "potionInGame": c.potionInGameOnly = v; break;
-            case "armor": c.armorTypeEnabled = v; break;
-            case "armorInGame": c.armorInGameOnly = v; break;
-            case "inventory": c.inventoryHudEnabled = v; break;
-            case "inventoryInGame": c.inventoryInGameOnly = v; break;
-            case "genTimers": c.genTimersEnabled = v; break;
-            case "genTimersInGame": c.genTimersInGameOnly = v; break;
-            case "keystrokes": c.keystrokesEnabled = v; break;
-            case "keystrokesInGame": c.keystrokesInGameOnly = v; break;
-            case "session": c.sessionStatsEnabled = v; break;
-            case "sessionHold": c.sessionStatsHoldKey = v; break;
-            case "mapInfo": c.heightLimitEnabled = v; break;
-            case "mapInfoInGame": c.heightLimitInGameOnly = v; break;
-            case "teamUpgrades": c.teamUpgradesEnabled = v; break;
-            case "fps": c.fpsEnabled = v; break;
-            case "cps": c.cpsEnabled = v; break;
-            case "ping": c.pingEnabled = v; break;
-            case "fpsBrackets": c.fpsBrackets = v; break;
-            case "cpsBrackets": c.cpsBrackets = v; break;
-            case "pingBrackets": c.pingBrackets = v; break;
-            case "handPos": c.handPositionEnabled = v; break;
-            case "tnt": c.tntFuseEnabled = v; break;
-            case "noEsc": c.suppressEscMenu = v; break;
-            case "clutch": c.clutchPractice = v; break;
-            case "clutchBlocks": c.clutchBlockDamage = v; break;
-            case "zoom": c.zoomEnabled = v; break;
-            case "noHurtCam": c.noHurtCam = v; break;
-            case "toggleSprint": c.toggleSprintEnabled = v; break;
-            case "dynamicFov": c.dynamicFov = v; break;
-            case "blockOverlay": c.blockOverlayEnabled = v; break;
-            case "boSee": c.blockOverlaySeeThrough = v; break;
-            case "boInGame": c.blockOverlayInGameOnly = v; break;
-            case "ownNametag": c.ownNametag = v; break;
-            case "fullbright": c.fullbright = v; break;
-            case "itemPhysics": c.itemPhysics = v; break;
-            case "oldAnimations": c.oldAnimations = v; break;
-            case "oaBlockHit": c.oaBlockHit = v; break;
-            case "oaItemPosition": c.oaItemPosition = v; break;
-            case "oaSmoothSneak": c.oaSmoothSneak = v; break;
-            case "oaHearts": c.oaHearts = v; break;
-            case "oaRedArmor": c.oaRedArmor = v; break;
-            case "particles": c.particles = v; break;
             case "motionBlur":
-                c.motionBlur = v;
                 if (!v) MotionBlur.release(); // frees the texture and program; the hook then never touches GL
                 break;
-            case "ptAlwaysCrit": c.ptAlwaysCrit = v; break;
-            case "ptHideOwnPotion": c.ptHideOwnPotion = v; break;
-            case "ptHideBlockBreak": c.ptHideBlockBreak = v; break;
-            case "tabHF": c.tabHideHeaderFooter = v; break;
-            case "chatStack": c.chatStackSpam = v; break;
-            case "stackTime": c.chatStackTimeBased = v; break;
-            case "stackBlanks": c.chatStackIgnoreBlanks = v; break;
-            case "chatNotify": c.chatNotifications = v; break;
-            case "notifyMention": c.chatNotifyMention = v; break;
-            case "notifyInc": c.chatNotifyInc = v; break;
-            case "notifyBed": c.chatNotifyBed = v; break;
-            case "notifyBg": c.chatNotifyBg = v; break;
-            case "chatUnlimited": c.chatUnlimited = v; break;
-            case "chatKeep": c.chatKeepHistory = v; break;
-            case "chatCopy": c.chatCopy = v; break;
-            case "chatLong": c.chatLongMessages = v; break;
-            case "incKey": c.pcIncKey = v; break;
-            case "stats": c.playerStats = v; break;
-            case "statsNametag": c.playerStatsNametag = v; break;
-            case "statsTab": c.playerStatsTab = v; break;
-            case "statsHover": c.playerStatsChatHover = v; break;
-            case "statsChat": c.playerStatsChat = v; break;
-            case "statsRank": c.playerStatsShowRank = v; break;
-            case "statsReport": c.statsSweatReport = v; break;
-            case "nickUtils": c.nickUtils = v; break;
-            case "nickNotify": c.nickNotify = v; break;
-            case "autoDenick": c.autoDenick = v; break;
             case "tagUtils":
-                c.tagUtils = v;
+            case "tagUrchin":
                 StatsCache.invalidateUrchinResolution();
                 break;
-            case "tagUrchin": c.urchinTags = v; StatsCache.invalidateUrchinResolution(); break;
-            case "tagTab": c.tagBadgeTab = v; break;
-            case "tagNametag": c.tagBadgeNametag = v; break;
-            case "tagChat": c.tagChatAlert = v; break;
-            case "tagSound": c.tagAlertSound = v; break;
-            case "autoGg": c.autoGg = v; break;
-            case "partyJoin": c.partyJoinAlert = v; break;
-            case "split": c.splitEnabled = v; break;
-            case "splitInbound": c.splitInbound = v; break;
-            case "rewind": c.rewind = v; break;
-            case "rewindRecord": c.rewindRecordGames = v; break;
-            case "cobblifyChat":
-                if (!v) {
-                    c.chatParty = false;
-                    c.chatGlobal = false;
-                } else if (!c.chatParty && !c.chatGlobal) {
-                    c.chatParty = true; // Global stays opt-in
-                }
+            default:
                 break;
-            case "chatParty": c.chatParty = v; break;
-            case "chatGlobal": c.chatGlobal = v; break;
-            default: return;
         }
         c.save();
     }
