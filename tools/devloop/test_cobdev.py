@@ -1,13 +1,17 @@
 """Game-free tests for cobdev's pure helpers. Run: python3 -I tools/devloop/test_cobdev.py (or cobdev selftest)."""
 import contextlib
+import http.server
 import importlib.machinery
 import io
 import importlib.util
 import io
 import json
 import os
+import shutil
 import tempfile
+import threading
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -2103,6 +2107,203 @@ class SplitSmoke(unittest.TestCase):
                 self.assertIn(want, tail, (fail_on, tail))
             self.assertEqual(fields["com.bedwarsqol.BedwarsQol.config.splitEnabled"], "false", fail_on)
             self.assertIn(("/scale", {"n": 3}), sent[-4:], fail_on)
+
+
+class ApiHeader(unittest.TestCase):
+    """The control API serves cobdev only: every call through cobdev's one API opener carries X-Cobdev: 1."""
+
+    def test_the_api_opener_sends_the_marker(self):
+        self.assertIn(("X-Cobdev", "1"), cobdev._http.addheaders)
+
+    def test_api_try_and_api_quiet_send_it_with_a_loopback_host_and_no_origin(self):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.reply()
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.reply()
+
+            def reply(self):
+                seen.append((self.command, self.path, self.headers.get("X-Cobdev"), self.headers.get("Origin"),
+                             self.headers.get("Host")))
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        host = "127.0.0.1:%d" % srv.server_port
+        try:
+            with mock.patch.object(cobdev, "API", "http://" + host):
+                cobdev.api_try("/status")
+                cobdev.api_try("/click", post={"x": 1})
+                cobdev.api_quiet("/status")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual([(m, p) for m, p, *_ in seen], [("GET", "/status"), ("POST", "/click"), ("GET", "/status")])
+        for call in seen:
+            self.assertEqual(call[2:], ("1", None, host), call)
+
+
+class StatusRefused(unittest.TestCase):
+    """A 403 from a guarded agent is reported as a refusal, not as a game that is not running."""
+
+    BODY = (b'{"ok":false,"error":"refused: no X-Cobdev header; this API serves cobdev only'
+            b' (update cobdev if this is cobdev)"}\n')
+
+    def forbidden(self, *args, **kwargs):
+        raise urllib.error.HTTPError(cobdev.API + "/status", 403, "Forbidden", {}, io.BytesIO(self.BODY))
+
+    def test_status_prints_the_agents_refusal(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cobdev, "SHARED", d), \
+                mock.patch.object(cobdev, "LOCK", os.path.join(d, "LOCK")), \
+                mock.patch.object(cobdev._http, "open", self.forbidden):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cobdev.cmd_status(None)
+        self.assertIn("refused: no X-Cobdev header; this API serves cobdev only", out.getvalue())
+        self.assertNotIn("not running", out.getvalue())
+
+    def test_other_callers_still_see_no_usable_game(self):
+        with mock.patch.object(cobdev._http, "open", self.forbidden):
+            st = cobdev.api_quiet("/status")
+        self.assertFalse(st)
+        self.assertIsNone((st or {}).get("ready"))
+
+
+class AgentJar(unittest.TestCase):
+    """A staged client gets the agent built from its own worktree's agent sources (PLAN section 3)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = self.tmp.name
+        self.here = os.path.join(root, "devloop")        # stands in for tools/devloop of a checkout
+        self.src = os.path.join(self.here, "agent", "src")
+        self.shared = os.path.join(root, "shared")       # stands in for /Users/Shared/cobblify-dev
+        os.makedirs(os.path.join(self.src, "cobdev"))
+        os.makedirs(os.path.join(self.shared, "agent"))
+        self.write(os.path.join(self.src, "cobdev", "DevAgent.java"), b"class DevAgent {}\n")
+        self.write(os.path.join(self.src, "cobdev", "Guard.java"), b"class Guard {}\n")
+        self.builds = []
+        for target, value in (("HERE", self.here), ("SHARED", self.shared),
+                              ("build_agent", lambda jar: self.builds.append(jar))):
+            p = mock.patch.object(cobdev, target, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    @staticmethod
+    def write(path, data):
+        with open(path, "wb") as f:
+            f.write(data)
+
+    def agent(self, name):
+        return os.path.join(self.shared, "agent", name)
+
+    def dies(self, fn):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            fn()
+        return err.getvalue()
+
+    def test_hash_follows_source_bytes_and_paths_not_mtimes(self):
+        h = cobdev.agent_sources_hash(self.src)
+        self.assertRegex(h, r"^[0-9a-f]{16}$")
+        os.utime(os.path.join(self.src, "cobdev", "Guard.java"), (1, 1))
+        self.assertEqual(cobdev.agent_sources_hash(self.src), h)
+        self.write(os.path.join(self.src, "cobdev", "Guard.java"), b"class Guard { }\n")
+        changed = cobdev.agent_sources_hash(self.src)
+        self.assertNotEqual(changed, h)
+        os.rename(os.path.join(self.src, "cobdev", "Guard.java"), os.path.join(self.src, "cobdev", "Gate.java"))
+        renamed = cobdev.agent_sources_hash(self.src)
+        self.assertNotEqual(renamed, changed)
+        self.write(os.path.join(self.src, "cobdev", "notes.txt"), b"not a source")  # javac never sees it
+        self.assertEqual(cobdev.agent_sources_hash(self.src), renamed)
+
+    def test_an_empty_tree_has_no_hash(self):
+        empty = os.path.join(self.tmp.name, "empty")
+        os.makedirs(empty)
+        self.assertIsNone(cobdev.agent_sources_hash(empty))
+
+    def test_the_jar_is_named_after_the_adjacent_sources(self):
+        self.assertEqual(cobdev.agent_jar_path(),
+                         self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src)))
+
+    def test_worktree_switch_builds_this_worktrees_agent(self):
+        # Another worktree built the legacy shared jar and its own hashed jar after this one last staged.
+        for name in ("devagent.jar", "devagent-0123456789abcdef.jar"):
+            self.write(self.agent(name), b"other worktree's agent")
+            os.utime(self.agent(name), (4102444800, 4102444800))  # newer than anything here
+        want = self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src))
+        self.assertEqual(cobdev.ensure_agent(), want)
+        self.assertEqual(self.builds, [want])
+        legacy = os.stat(self.agent("devagent.jar"))
+        self.assertEqual((legacy.st_size, int(legacy.st_mtime)), (len(b"other worktree's agent"), 4102444800))
+
+    def test_an_existing_jar_is_not_rebuilt(self):
+        want = cobdev.agent_jar_path()
+        self.write(want, b"built before")
+        self.assertEqual(cobdev.ensure_agent(), want)
+        self.assertEqual(self.builds, [])
+
+    def test_installed_copy_uses_the_hash_setup_recorded(self):
+        shutil.rmtree(os.path.join(self.here, "agent"))
+        self.write(self.agent("installed"), b"fedcba9876543210\n")
+        self.write(self.agent("devagent-fedcba9876543210.jar"), b"jar")
+        self.assertEqual(cobdev.agent_jar_path(), self.agent("devagent-fedcba9876543210.jar"))
+        self.assertEqual(cobdev.ensure_agent(), self.agent("devagent-fedcba9876543210.jar"))
+        self.assertEqual(self.builds, [])
+
+    def test_installed_copy_stops_without_a_record_or_its_jar(self):
+        shutil.rmtree(os.path.join(self.here, "agent"))
+        self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.agent_jar_path))
+        self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.ensure_agent))
+        self.write(self.agent("installed"), b"fedcba9876543210\n")
+        self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.ensure_agent))
+        self.assertEqual(self.builds, [])  # never javac without sources
+
+    def test_an_empty_source_tree_stops_instead_of_hashing_nothing(self):
+        for name in os.listdir(os.path.join(self.src, "cobdev")):
+            os.remove(os.path.join(self.src, "cobdev", name))
+        self.write(self.agent("installed"), b"fedcba9876543210\n")
+        self.assertIn("run tools/devloop/cobdev setup from a checkout", self.dies(cobdev.ensure_agent))
+        self.assertEqual(self.builds, [])
+
+    def test_setup_records_the_hash_and_leaves_the_legacy_jar_alone(self):
+        for name in ("start.sh", "cobdev", "devloop.init.gradle"):
+            self.write(os.path.join(self.here, name), b"#")
+        with mock.patch.object(cobdev, "check_java"), mock.patch.object(cobdev, "fetch_pins"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            cobdev.cmd_setup(None)
+        h = cobdev.agent_sources_hash(self.src)
+        with open(self.agent("installed")) as f:
+            self.assertEqual(f.read(), h + "\n")
+        self.assertEqual(self.builds, [self.agent("devagent-%s.jar" % h)])
+        self.assertFalse(os.path.exists(self.agent("devagent.jar")))
+
+    def test_stage_preflight_checks_and_builds_the_hashed_jar(self):
+        java_home = os.path.join(self.tmp.name, "jdk")
+        mods = os.path.join(self.shared, "cache", "mods")
+        start = os.path.join(self.shared, "bin", "start.sh")
+        for path in [os.path.join(java_home, "bin", "java"), start] + \
+                [os.path.join(mods, p["file"]) for p in cobdev.PINS]:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            self.write(path, b"")
+        with mock.patch.object(cobdev, "JAVA_HOME", java_home), mock.patch.object(cobdev, "MODS", mods), \
+                mock.patch.object(cobdev, "START", start):
+            jar = cobdev.require_setup()
+        self.assertEqual(jar, self.agent("devagent-%s.jar" % cobdev.agent_sources_hash(self.src)))
+        self.assertEqual(self.builds, [jar])
 
 
 if __name__ == "__main__":

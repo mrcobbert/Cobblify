@@ -33,8 +33,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SHOTS = os.path.join(HOME, ".cache", "cobdev", "shots")
 REPORTS = os.path.join(HOME, ".cache", "cobdev", "smoke")
 LOCK = os.path.join(SHARED, "LOCK")
-# The dev agent, built by `cobdev setup` and copied into every staged runtime.
-AGENT_JAR = os.path.join(SHARED, "agent", "devagent.jar")
+# The dev agent jar is named after its sources (agent_jar_path); every staged runtime gets a copy. The old shared
+# SHARED/agent/devagent.jar belongs to worktrees whose cobdev predates that and is never written here.
+SETUP_FROM_CHECKOUT = "no dev agent for this cobdev; run tools/devloop/cobdev setup from a checkout"
 MODS = os.path.join(SHARED, "cache", "mods")
 KEEP_RUNTIMES = 3
 SCREENS = {
@@ -97,12 +98,26 @@ PINS = [
 EXPECTED_MODS = {"dev": ["bedwarsqol", "cobdev-bridge", "pylon", "sarcio", "slipstream", "osl-entrypoints"],
                  "prod": ["bedwarsqol", "cobdev-bridge", "pylon", "argentum", "sarcio", "slipstream", "osl-entrypoints"]}
 
-# 127.0.0.1 must never go through an HTTP proxy from the environment.
+# 127.0.0.1 must never go through an HTTP proxy from the environment. The agent serves only requests that carry
+# X-Cobdev: 1 (agent/src/cobdev/Guard.java), so every API call goes through this one opener.
 _http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_http.addheaders = [("X-Cobdev", "1")]
 
 
 class ApiError(Exception):
     pass
+
+
+class Refusal(dict):
+    """api_quiet's answer when the agent refuses the request (HTTP 403): as falsy as None for every caller that
+    only asks whether the game is reachable; `status` prints its message."""
+
+    def __init__(self, message):
+        super().__init__()
+        self.message = message
+
+    def __bool__(self):
+        return False
 
 
 def die(msg):
@@ -138,10 +153,20 @@ def api(path, params=None, post=None, timeout=30, raw=False):
 
 
 def api_quiet(path, timeout=3):
-    """Status-style call that returns None instead of exiting when the game is unreachable."""
+    """Status-style call that returns None instead of exiting when the game is unreachable, and a (falsy) Refusal
+    when the agent refuses the request."""
     try:
         with _http.open(API + path, timeout=timeout) as r:
             return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        with e:
+            if e.code != 403:
+                return None
+            body = e.read()
+        try:
+            return Refusal(json.loads(body).get("error") or "HTTP 403")
+        except (ValueError, AttributeError):
+            return Refusal("HTTP 403 from " + path)
     except (urllib.error.URLError, OSError, ValueError):
         return None
 
@@ -233,10 +258,12 @@ def pins_for(mode):
 
 
 def require_setup():
-    missing = [p for p in (AGENT_JAR, START, JAVA_HOME + "/bin/java") if not os.path.exists(p)]
+    """Stage's preflight; returns this cobdev's agent jar (built here when only its sources exist)."""
+    missing = [p for p in (START, JAVA_HOME + "/bin/java") if not os.path.exists(p)]
     missing += [pin_path(p["name"]) for p in PINS if not os.path.exists(pin_path(p["name"]))]
     if missing:
         die("not set up yet (missing %s); run: tools/devloop/cobdev setup" % ", ".join(missing))
+    return ensure_agent()
 
 
 def gradle(wt, *args, init=True, extra_props=None):
@@ -296,7 +323,9 @@ def cmd_setup(args):
     for sub in ("bin", "cache", "runtimes", "agent", "cache/mods"):
         os.makedirs(os.path.join(SHARED, sub), mode=0o755, exist_ok=True)
     check_java()
-    build_agent()
+    ensure_agent()
+    # The copy installed in SHARED/bin has no agent sources beside it; it stages the agent built here.
+    write_text(os.path.join(SHARED, "agent", "installed"), agent_sources_hash(agent_src()) + "\n")
     fetch_pins()
     for name, mode in (("start.sh", 0o755), ("cobdev", 0o755), ("devloop.init.gradle", 0o644)):
         dst = os.path.join(SHARED, "bin", name)
@@ -317,9 +346,58 @@ def check_java():
     print("Java: %s %s (%s)" % (props.get("java.vendor"), props.get("java.version"), props.get("os.arch")))
 
 
-def build_agent():
+def agent_src():
+    return os.path.join(HERE, "agent", "src")
+
+
+def agent_sources_hash(src_dir):
+    """First 16 hex digits of SHA-256 over the sorted relative paths and bytes of every .java under src_dir;
+    None when there is none. Mtimes do not count."""
+    rels = sorted(os.path.relpath(os.path.join(r, n), src_dir).replace(os.sep, "/")
+                  for r, _, fs in os.walk(src_dir) for n in fs if n.endswith(".java"))
+    if not rels:
+        return None
+    h = hashlib.sha256()
+    for rel in rels:
+        with open(os.path.join(src_dir, *rel.split("/")), "rb") as f:
+            data = f.read()
+        h.update(b"%s\0%d\0" % (rel.encode("utf-8"), len(data)))
+        h.update(data)
+    return h.hexdigest()[:16]
+
+
+def agent_jar_path():
+    """SHARED/agent/devagent-<hash>.jar: the hash of the agent sources beside this script, or, for the copy setup
+    installed in SHARED/bin (no sources beside it), the hash setup recorded in SHARED/agent/installed."""
+    src = agent_src()
+    if os.path.isdir(src):
+        h = agent_sources_hash(src)
+    else:
+        try:
+            with open(os.path.join(SHARED, "agent", "installed")) as f:
+                h = f.read().strip()
+        except OSError:
+            h = None
+        if h and not re.fullmatch(r"[0-9a-f]{16}", h):
+            h = None
+    if not h:
+        die(SETUP_FROM_CHECKOUT)
+    return os.path.join(SHARED, "agent", "devagent-%s.jar" % h)
+
+
+def ensure_agent():
+    """The agent jar for this cobdev's sources, built when it does not exist yet; never javac without sources."""
+    jar = agent_jar_path()
+    if not os.path.exists(jar):
+        if not os.path.isdir(agent_src()):
+            die(SETUP_FROM_CHECKOUT)
+        build_agent(jar)
+    return jar
+
+
+def build_agent(jar_path):
     with tempfile.TemporaryDirectory() as tmp:
-        src = os.path.join(HERE, "agent", "src")
+        src = agent_src()
         sources = [os.path.join(r, n) for r, _, fs in os.walk(src) for n in fs if n.endswith(".java")]
         out = os.path.join(tmp, "classes")
         os.makedirs(out)
@@ -331,11 +409,12 @@ def build_agent():
             die("devagent compile failed")
         manifest = os.path.join(tmp, "MANIFEST.MF")
         write_text(manifest, "Premain-Class: cobdev.DevAgent\nCan-Redefine-Classes: true\n")
-        jar = AGENT_JAR + ".tmp-cobdev"
+        # Per process: two worktrees with the same agent sources may build the same jar at once.
+        jar = "%s.tmp-cobdev-%d" % (jar_path, os.getpid())
         subprocess.run([JAVA_HOME + "/bin/jar", "cfm", jar, manifest, "-C", out, "."], check=True)
         os.chmod(jar, 0o644)
-        os.replace(jar, AGENT_JAR)
-    print("devagent.jar: built")
+        os.replace(jar, jar_path)
+    print("%s: built" % os.path.basename(jar_path))
 
 
 def fetch_pins():
@@ -488,7 +567,7 @@ def make_exports_dir():
 
 def cmd_stage(args, wt=None):
     wt = wt or worktree(args)
-    require_setup()
+    agent_jar = require_setup()
     take_lock(wt, args.steal)
     mode = "prod" if getattr(args, "prod", False) else "dev"
     started = time.time()
@@ -517,7 +596,7 @@ def cmd_stage(args, wt=None):
         cfg = f.read()
 
     agent = os.path.join(launch, "devagent.jar")
-    copy_file(AGENT_JAR, agent)
+    copy_file(agent_jar, agent)
     bridge = os.path.join(runtime, "bridge", "cobdev-bridge.jar")
     copy_file(dump["bridgeJar"], bridge)
     if mode == "prod" and jar_has_encode_helper(dump["releaseJar"]):
@@ -757,6 +836,9 @@ def cmd_status(args):
     else:
         print("staged:  nothing")
     st = api_quiet("/status")
+    if isinstance(st, Refusal):
+        print("game:    refused by the control API: " + st.message)
+        return
     if not st:
         print("game:    not running (user starts it with " + START + ")")
         return
@@ -7213,7 +7295,20 @@ def cmd_smoke(args):
 # -------------------------------------------------------------------------------- self-test
 
 def cmd_selftest(args):
-    """Checks that need no game: the bridge's refusal rules, image helpers, launch.cfg rewriting, jar check."""
+    """Checks that need no game: the bridge's refusal rules, the agent's request guard (pure rule and a real HTTP
+    server running the agent's handler), image helpers, launch.cfg rewriting, jar check."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = [os.path.join(r, n) for r, _, fs in os.walk(agent_src()) for n in fs if n.endswith(".java")]
+        src += [os.path.join(HERE, "agent", "test", "cobdev", n) for n in ("GuardTest.java", "DevAgentHttpTest.java")]
+        p = subprocess.run([JAVA_HOME + "/bin/javac", "--release", "8", "-nowarn", "-Xlint:-options", "-d", tmp] + src,
+                           capture_output=True, text=True)
+        if p.returncode != 0:
+            die("agent test compile failed:\n" + p.stdout + p.stderr)
+        for test in ("cobdev.GuardTest", "cobdev.DevAgentHttpTest"):
+            p = subprocess.run([JAVA_HOME + "/bin/java", "-cp", tmp, test], capture_output=True, text=True)
+            print((p.stdout + p.stderr).strip())
+            if p.returncode != 0:
+                sys.exit(1)
     with tempfile.TemporaryDirectory() as tmp:
         src = [os.path.join(HERE, "bridge", "src", "cobdev", "bridge", n) for n in ("Policy.java", "Refused.java")]
         src.append(os.path.join(HERE, "bridge", "test", "cobdev", "bridge", "PolicyTest.java"))
@@ -7243,7 +7338,7 @@ def build_parser():
         p.set_defaults(fn=fn)
         return p
 
-    add("setup", cmd_setup, "one-time: check JDK 25, build devagent.jar, fetch pinned mods, install start.sh")
+    add("setup", cmd_setup, "one-time: check JDK 25, build the dev agent jar, fetch pinned mods, install start.sh")
     p = add("stage", cmd_stage, "build this worktree's ornithe/ client and stage it for the next game start")
     p.add_argument("--prod", action="store_true", help="the release jar in a production Fabric layout")
     p = add("swap", cmd_swap, "compile and hot-swap changed classes into the running game (dev mode)")
