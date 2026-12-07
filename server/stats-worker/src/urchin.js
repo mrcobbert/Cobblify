@@ -249,7 +249,7 @@ export function keyRouteAllowed(auth, env) {
   return Boolean(auth && auth.identity && env && env.STATS_KV);
 }
 
-/** The calling identity's key: the URCHIN_KEY secret for the OWNER only, else its KV slot. */
+/** The calling identity's key: the owner uses URCHIN_KEY; others use their KV slot, else URCHIN_KEY. */
 async function activeKey(env, auth) {
   if (!auth || !auth.identity) return { key: null, fromSecret: false };
   if (auth.isOwner && env && env.URCHIN_KEY) return { key: env.URCHIN_KEY, fromSecret: true };
@@ -259,6 +259,9 @@ async function activeKey(env, auth) {
       if (k) return { key: k, fromSecret: false };
     } catch (_) { /* ignore */ }
   }
+  // Shipped builds carry a non-owner token: without its own stored key, fall back to the
+  // owner's URCHIN_KEY so every authenticated player gets tags.
+  if (env && env.URCHIN_KEY) return { key: env.URCHIN_KEY, fromSecret: true };
   return { key: null, fromSecret: false };
 }
 
