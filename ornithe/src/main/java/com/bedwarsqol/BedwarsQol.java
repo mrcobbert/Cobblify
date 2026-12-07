@@ -34,6 +34,7 @@ import com.bedwarsqol.feature.SweatReport;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
 import com.bedwarsqol.feature.TntFuseDisplay;
 import com.bedwarsqol.feature.UrchinAlert;
+import com.bedwarsqol.game.DuelsProbeWatch;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.ornithe.ClientCommands;
 import com.bedwarsqol.ornithe.ModEvents;
@@ -125,7 +126,8 @@ public class BedwarsQol implements ClientModInitializer {
 
         // Registration order is dispatch order within a priority. Only GameRosterChat,
         // SessionStatsWatch and TeamUpgradesWatch listen to chat at HIGHEST with receiveCanceled,
-        // so no other listener can hide a line from them.
+        // so no other listener can hide a line from them; the read-only Duels probe joins them
+        // there, so it logs each line before a lower-priority listener can edit it.
         SettingsKeyHandler settingsKey = new SettingsKeyHandler(settingsKeyBinding);
         ModEvents.CLIENT_TICK.register(mc -> settingsKey.onClientTick());
         PauseKeyHandler pauseKey = new PauseKeyHandler(pauseKeyBinding);
@@ -206,6 +208,11 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.LOCATION.register(heightLimit::onLocation);
         ModEvents.CHAT.register(heightLimit::onChat);
         ModEvents.CLIENT_TICK.register(mc -> heightLimit.onClientTick());
+        // Duels diagnostic trail (game seam cycle 1, gate G2): reads only, writes ~/.cobblify/duels-probe.log.
+        DuelsProbeWatch duelsProbe = new DuelsProbeWatch(VERSION);
+        ModEvents.LOCATION.register(duelsProbe::onLocation);
+        ModEvents.CHAT.register(EventPriority.HIGHEST, true, duelsProbe::onChat);
+        ModEvents.CLIENT_TICK.register(duelsProbe::onClientTick);
         PartyRosterWatch partyRoster = new PartyRosterWatch();
         ModEvents.SERVER_CONNECT.register(partyRoster::onServerConnect);
         ModEvents.CHAT.register(partyRoster::onChat);
