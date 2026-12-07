@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.0-dev.128",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Fixed", [
+        "Motion Blur now shows on 60 and 120 Hz screens, such as Macs: the blur length follows the screen's refresh rate. On 240 Hz screens it looks the same as before."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.127",
     "channel": "dev",
     "date": "2026-12-04",
