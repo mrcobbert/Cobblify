@@ -28,6 +28,7 @@ public final class MotionBlur {
 
     private static final MotionBlurFrame FRAME = new MotionBlurFrame();
     private static final MotionBlurFrame.Sample SAMPLE = new MotionBlurFrame.Sample();
+    private static final MotionBlurDiag DIAG = new MotionBlurDiag();
 
     /** Bumped by hook C on every server position/look correction. */
     private static int cutSerial;
@@ -46,6 +47,15 @@ public final class MotionBlur {
     private static String resetReason;
     /** Every entry into {@link MotionBlurGl} that can touch GL. */
     private static long glEntries;
+    /** The last {@code motion-blur:} turn and GL size lines written to the diagnostic log, for the probe record. */
+    private static String lastTurnLine, lastGlLine;
+
+    /** How often the display's refresh is read again while the size stays the same (it is cached between reads). */
+    private static final long REFRESH_READ_NANOS = 2000000000L;
+    private static int refreshHz;
+    private static long refreshReadNanos;
+    private static int refreshWidth, refreshHeight;
+    private static boolean refreshRead;
 
     private MotionBlur() {
     }
@@ -110,6 +120,12 @@ public final class MotionBlur {
         resetReason = FRAME.resetReason();
         recordedCutSerial = s.cutSerial;
         worldPassRan = false;
+        String turn = DIAG.onFrame(active, smearPx, taps, s.nanos, MotionBlurRules.clampStrength(s.strength), s.width,
+                s.height, s.refreshHz, FRAME.fpsSmoothed(), FRAME.factor());
+        if (turn != null) {
+            lastTurnLine = turn;
+            DiagLog.log(turn);
+        }
         return pass;
     }
 
@@ -121,6 +137,33 @@ public final class MotionBlur {
         if (!decide(s)) return;
         worldPassRan = MotionBlurGl.run((float) MotionBlurRules.textureAxisU(FRAME.smearX()),
                 (float) MotionBlurRules.textureAxisV(FRAME.smearY(), s.perspective), FRAME.taps(), s.width, s.height);
+    }
+
+    /**
+     * Hook W, step 2: the display's current refresh rate in Hz (0 when unknown), read through the window layer at most
+     * every 2 s and again whenever the display size changes; cached in between, so no per-frame cost.
+     */
+    public static int refreshHz(long nanos, int width, int height) {
+        if (!refreshRead || width != refreshWidth || height != refreshHeight
+                || nanos - refreshReadNanos >= REFRESH_READ_NANOS) {
+            refreshRead = true;
+            refreshReadNanos = nanos;
+            refreshWidth = width;
+            refreshHeight = height;
+            refreshHz = MotionBlurGl.readRefreshHz();
+        }
+        return refreshHz;
+    }
+
+    /** The refresh rate from the last read, Hz (0 when unknown or not read yet). */
+    static int cachedRefreshHz() {
+        return refreshHz;
+    }
+
+    /** The GL size line: written to the diagnostic log and kept for the probe record. */
+    static void glDiag(String line) {
+        lastGlLine = line;
+        DiagLog.log(line);
     }
 
     /** Frees the texture and program; the module was switched off. No GL call when nothing is held. */
@@ -138,6 +181,7 @@ public final class MotionBlur {
         if (failed != null) return;
         failed = reason;
         LOGGER.warn("Motion Blur turned off for this session: {}", reason);
+        DiagLog.log("motion-blur: off for this session: " + reason);
     }
 
     public static long frameId() {
@@ -210,6 +254,12 @@ public final class MotionBlur {
         m.put("glEntries", glEntries);
         m.put("failed", failed);
         m.put("suppressed", suppressed);
+        m.put("refreshHz", refreshHz);
+        m.put("fpsSmoothed", FRAME.fpsSmoothed());
+        m.put("displayHz", FRAME.displayHz());
+        m.put("factor", FRAME.factor());
+        m.put("lastTurn", lastTurnLine);
+        m.put("lastGl", lastGlLine);
         return m;
     }
 }

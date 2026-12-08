@@ -9,15 +9,21 @@ package com.bedwarsqol.feature;
  *   <li>dt is the real time since the last frame, at least {@link MotionBlurRules#MIN_DT_SECONDS};</li>
  *   <li>the turn speed is the wrapped yaw change and the pitch change over dt;</li>
  *   <li>it is smoothed by time: the old value keeps {@link MotionBlurRules#keep 2^(-dt / 8 ms)};</li>
- *   <li>the smear is the smoothed speed times the exposure over the FOV (the horizontal FOV is FOV x aspect), and the
- *       smoothed speed is clamped after each step to the speed that gives the longest smear;</li>
+ *   <li>the frame rate {@code 1/dt} is smoothed by time too, slowly (the old value keeps
+ *       {@link MotionBlurRules#fpsKeep exp(-dt / 0.5 s)}, so it is frames over time and one hitch barely moves it);
+ *       with the display's refresh it gives the factor {@link MotionBlurRules#exposureFactor f} (1 at 240 Hz and FPS
+ *       and up);</li>
+ *   <li>the smear is the smoothed speed times the exposure (x f) over the FOV (the horizontal FOV is FOV x aspect),
+ *       and the smoothed speed is clamped after each step to the speed that gives the longest smear (x f, at most
+ *       0.08);</li>
  *   <li>the pass turns on at a smear of {@link MotionBlurRules#ON_PX 1 px} and off under
  *       {@link MotionBlurRules#OFF_PX 0.1 px}, which zeroes the smoothed speed; in between the state is kept, so a
  *       slow drift never toggles it;</li>
  *   <li>while on, the pass takes {@link MotionBlurRules#taps} taps.</li>
  * </ol>
  * A reset (a camera cut) zeroes the speed, turns the pass off and re-seeds the angles, so that frame is unblurred.
- * Same smear for the same turn at any frame rate, because every step is a function of elapsed time.
+ * Same smear for the same turn at any frame rate of 240 and up, because every step is a function of elapsed time;
+ * below 240 FPS (or Hz) the smear is longer by f, so it spans the same share of a displayed frame.
  */
 public final class MotionBlurFrame {
 
@@ -56,6 +62,8 @@ public final class MotionBlurFrame {
         public int cutSerial;
         /** The Strength setting; held to 1..9 here. */
         public int strength = MotionBlurRules.DEFAULT_STRENGTH;
+        /** The display's current refresh rate in Hz; 0 or less when unknown (counts as 240). */
+        public int refreshHz;
     }
 
     private boolean seeded;
@@ -68,6 +76,10 @@ public final class MotionBlurFrame {
     private double smearX, smearY, smearPx;
     private int taps;
     private String resetReason;
+    /** The smoothed frame rate, frames a second; 0 until the first measured frame. */
+    private double fpsSmoothed;
+    private double displayHz = MotionBlurRules.MAX_DISPLAY_HZ;
+    private double factor = 1.0;
 
     /** Makes the next {@link #update} a first frame (reset). Touches nothing else. */
     public void invalidate() {
@@ -77,7 +89,20 @@ public final class MotionBlurFrame {
     /** Advances one frame; returns {@link #pass()}. */
     public boolean update(Sample s) {
         String reason = resetReason(s);
-        double dtSeconds = Math.max(MotionBlurRules.MIN_DT_SECONDS, (s.nanos - lastNanos) / 1e9);
+        long gapNanos = s.nanos - lastNanos;
+        double dtSeconds = Math.max(MotionBlurRules.MIN_DT_SECONDS, gapNanos / 1e9);
+        // The frame rate: every frame since the last one counts, except a first frame and a pause.
+        if (seeded && gapNanos > 0 && gapNanos <= MotionBlurRules.MAX_GAP_NANOS) {
+            double rate = 1.0 / dtSeconds;
+            if (fpsSmoothed <= 0) {
+                fpsSmoothed = rate;
+            } else {
+                double k = MotionBlurRules.fpsKeep(dtSeconds);
+                fpsSmoothed = k * fpsSmoothed + (1 - k) * rate;
+            }
+        }
+        displayHz = MotionBlurRules.displayedHz(s.refreshHz, fpsSmoothed);
+        factor = MotionBlurRules.exposureFactor(displayHz);
         if (reason == null) {
             double dist = Math.sqrt(sq(s.x - lastX) + sq(s.y - lastY) + sq(s.z - lastZ));
             if (dist > MotionBlurRules.TELEPORT_BLOCKS && dist / dtSeconds > MotionBlurRules.TELEPORT_BLOCKS_PER_SECOND) {
@@ -104,12 +129,12 @@ public final class MotionBlurFrame {
         speedYaw = keep * speedYaw + (1 - keep) * rawYaw;
         speedPitch = keep * speedPitch + (1 - keep) * rawPitch;
 
-        double exposure = MotionBlurRules.exposureSeconds(strength);
+        double exposure = MotionBlurRules.exposureSeconds(strength, factor);
         double aspect = (double) s.width / s.height;
         double fx = MotionBlurRules.smearX(speedYaw, exposure, s.fov, aspect);
         double fy = MotionBlurRules.smearY(speedPitch, exposure, s.fov);
         double length = Math.sqrt(fx * fx + fy * fy);
-        double max = MotionBlurRules.maxSmear(strength);
+        double max = MotionBlurRules.maxSmear(strength, factor);
         if (length > max) {
             // Clamp the smoothed speed itself, so the decay after a flick starts at most from the cap.
             double scale = max / length;
@@ -133,7 +158,7 @@ public final class MotionBlurFrame {
         smearX = fx;
         smearY = fy;
         smearPx = px;
-        taps = active ? MotionBlurRules.taps(px, MotionBlurRules.maxTaps(strength)) : 0;
+        taps = active ? MotionBlurRules.taps(px, MotionBlurRules.maxTaps(strength, factor)) : 0;
         seed(s);
         return active;
     }
@@ -208,6 +233,21 @@ public final class MotionBlurFrame {
     /** The taps the pass takes; 0 when it does not run. */
     public int taps() {
         return taps;
+    }
+
+    /** The smoothed frame rate, frames a second (0 until a frame was measured). */
+    public double fpsSmoothed() {
+        return fpsSmoothed;
+    }
+
+    /** The displayed rate the factor came from, Hz (60..240). */
+    public double displayHz() {
+        return displayHz;
+    }
+
+    /** The exposure factor of the last frame, {@code 240 / displayHz} (1..4; exactly 1 at 240 Hz and FPS and up). */
+    public double factor() {
+        return factor;
     }
 
     /** Why the last frame reset (one of the {@code RESET_*} ids), or null if it did not. */

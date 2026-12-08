@@ -1,5 +1,80 @@
 [
   {
+    "version": "0.19.0",
+    "channel": "stable",
+    "date": "2026-12-07",
+    "sections": [
+      ["New", [
+        "Prism is now the only setup. Cobblify runs in its own Prism instance with Java 25 and performance mods built in. Forge and Lunar setups are gone; the launcher shows one Set up Prism button.",
+        "Rewind: every game is recorded in the background. Watch it back from your own view, another player's view or a free camera, and export any part as an MP4 with sound.",
+        "Split: when a teammate dies and will respawn, a SPLIT countdown shows over your forge.",
+        "Cobblify Chat: /cp messages your partymates who use Cobblify, and /cg messages every Cobblify player with Global Chat on. Neither is sent to Hypixel.",
+        "Team Upgrades: a HUD panel of your team's upgrades and traps.",
+        "New visuals: Motion Blur, Fullbright, Item Physics, 1.7 Animations, Particles options, Zoom (hold C), No Hurt Cam, and your own name tag in F5.",
+        "Pick any colour for the Accent and for Block Overlay, which also gets an Opacity slider.",
+        "FPS, CPS and Ping HUD modules. Ping shows your real ping in Hypixel games.",
+        "Bed Alert and BG Alert: a sound when a teammate or your party calls bed or bg.",
+        "Clutch Practice: throwable fireballs, unlimited items and a void reset."
+      ]],
+      ["Changes", [
+        "Your Party in the overlay comes straight from Hypixel, with no /pl needed.",
+        "Cobblify never slows down party chat.",
+        "Party Join Alert no longer counts your own partymates."
+      ]],
+      ["Fixes", [
+        "Session Stats no longer reset when Hypixel moves you between servers."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.128",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Fixed", [
+        "Motion Blur now shows on 60 and 120 Hz screens, such as Macs: the blur length follows the screen's refresh rate. On 240 Hz screens it looks the same as before."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.127",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Changed", [
+        "Motion Blur notes each turn's blur size and frame rate in the Cobblify diagnostic log, to track down why it looks weaker on Mac."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.124",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Fixed", [
+        "SPLIT no longer goes missing when a teammate dies while you're respawning.",
+        "SPLIT stays up until your teammate is actually back, also after a rejoin."
+      ]],
+      ["Changed", [
+        "Near your forge, SPLIT shows above your crosshair whichever way you face.",
+        "The Crosshair Cue switch is gone; that behaviour is now always on."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.122",
+    "channel": "dev",
+    "date": "2026-12-04",
+    "sections": [
+      ["Fixed", [
+        "Ping shows your real ping in Hypixel games instead of 1. While the Ping HUD is on screen it checks the server every 10 seconds, and backs off if the server stops answering."
+      ]],
+      ["New", [
+        "Ping has an Update setting: Normal checks every 10 seconds, Fast every 5."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.121",
     "channel": "dev",
     "date": "2026-12-04",
@@ -246,19 +321,6 @@
         "Particles (Prism): always show crits, hide your own potion swirls, hide block-break particles, and a 1x to 3x crit multiplier. Off by default."
       ]],
       ["Fixes", ["What's New on a dev build shows only what's new since the version you had."]]
-    ]
-  },
-  {
-    "version": "0.19.0",
-    "channel": "stable",
-    "date": "2026-11-12",
-    "sections": [
-      ["New", [
-        "Prism runs Cobblify on Ornithe with Java 25 and the Pylon, Argentum and Sarcio performance mods (plus Slipstream on macOS), in a new instance of its own.",
-        "Zoom (hold C) and No Hurt Cam on Prism.",
-        "Clutch Practice works on Prism too."
-      ]],
-      ["Fixes", ["Session Stats no longer reset when Hypixel moves you between servers."]]
     ]
   },
   {

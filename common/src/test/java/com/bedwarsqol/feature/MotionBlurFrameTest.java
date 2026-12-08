@@ -58,10 +58,16 @@ public class MotionBlurFrameTest {
         return nanos((double) n / fps) / 1e9;
     }
 
-    /** The constant yaw speed whose smear is {@code px} on screen (16:9, FOV 70). */
-    private static double speedForPx(double px, int strength, int width, int height) {
+    /** The exposure factor of a steady {@code fps} on an unknown (240) display: 1 at 240 FPS and up, 240 / fps below. */
+    private static double factorAt(int fps) {
+        return MotionBlurRules.exposureFactor(Math.min(240, fps));
+    }
+
+    /** The constant yaw speed whose smear is {@code px} on screen (16:9, FOV 70) at a steady {@code fps}. */
+    private static double speedForPx(double px, int strength, int width, int height, int fps) {
         double aspect = (double) width / height;
-        return px / (MotionBlurRules.smearX(1.0, MotionBlurRules.exposureSeconds(strength), FOV, aspect) * width);
+        return px / (MotionBlurRules.smearX(1.0, MotionBlurRules.exposureSeconds(strength, factorAt(fps)), FOV, aspect)
+                * width);
     }
 
     private static boolean speedIsZero(MotionBlurFrame f) {
@@ -70,18 +76,20 @@ public class MotionBlurFrameTest {
 
     // ------------------------------------------------------------------ A4: frame-rate independence
 
+    /** Same smear at 240, 1,000 and 2,000 FPS; at 60 FPS (f = 4, cycle 2026-12-04-motion-blur-mac) f times it. */
     @Test
-    public void smearSameAt60_240_1000_2000Fps() {
+    public void smearSameAt240_1000_2000FpsAndFTimesAt60() {
         int[] rates = {60, 240, 1000, 2000};
         double aspect = 1920.0 / 1080.0;
-        double exposure = MotionBlurRules.exposureSeconds(5);
         for (double omega : new double[]{300, 1500}) {
             for (double at : new double[]{0.050, 0.100}) {
-                double ideal = Math.min(omega * (1 - Math.pow(2, -at / 0.008)) * exposure / (FOV * aspect),
-                        MotionBlurRules.maxSmear(5));
-                if (omega == 1500) assertEquals("1,500 deg/s is capped", MotionBlurRules.maxSmear(5), ideal, 0);
-                else assertTrue("300 deg/s is under the cap", ideal < MotionBlurRules.maxSmear(5));
                 for (int fps : rates) {
+                double f = factorAt(fps);
+                double exposure = MotionBlurRules.exposureSeconds(5, f);
+                double ideal = Math.min(omega * (1 - Math.pow(2, -at / 0.008)) * exposure / (FOV * aspect),
+                        MotionBlurRules.maxSmear(5, f));
+                if (omega == 1500) assertEquals("1,500 deg/s is capped", MotionBlurRules.maxSmear(5, f), ideal, 0);
+                else assertTrue("300 deg/s is under the cap", ideal < MotionBlurRules.maxSmear(5, f));
                     Run r = new Run();
                     int last = (int) Math.round(at * fps);
                     assertEquals("frame boundary", at, (double) last / fps, 1e-12);
@@ -154,11 +162,10 @@ public class MotionBlurFrameTest {
 
     @Test
     public void stopsWithinTailAfterTurn() {
-        int[] rates = {60, 240, 1000};
+        // 240 first: its smear is the reference; 60 FPS (f = 4) is checked against f times it, up to its own cap.
+        int[] rates = {240, 1000, 60};
         for (int s : new int[]{5, 9}) {
             for (int[] size : SIZES) {
-                double bound = MotionBlurRules.stopTailSeconds(MotionBlurRules.maxSmearPx(s, size[0], size[1]));
-                assertTrue("tail bound " + bound, bound <= 0.090);
                 // A 300 deg/s turn for 500 ms, and a 10,000 deg/s flick for 50 ms (capped from its first frame).
                 for (double[] turn : new double[][]{{300, 0.5}, {10000, 0.05}}) {
                     double omega = turn[0];
@@ -166,6 +173,10 @@ public class MotionBlurFrameTest {
                     double refPx = Double.NaN;
                     for (int fps : rates) {
                         String what = omega + " deg/s, s=" + s + ", " + size[1] + "p, " + fps + " FPS";
+                        double f = factorAt(fps);
+                        double capPx = MotionBlurRules.maxSmearPx(s, size[0], size[1], f);
+                        double bound = MotionBlurRules.stopTailSeconds(capPx);
+                        assertTrue("tail bound " + bound, bound <= 0.090);
                         Run r = new Run(s, size[0], size[1]);
                         int stopFrame = (int) Math.round(stop * fps);
                         assertEquals(what + " stop on a frame", stop, (double) stopFrame / fps, 1e-12);
@@ -182,13 +193,15 @@ public class MotionBlurFrameTest {
                             if (pass) lastPass = t;
                         }
                         if (Double.isNaN(refPx)) refPx = pxAtStop;
-                        assertEquals(what + " same smear at the stop at every rate", refPx, pxAtStop, refPx * 1e-6);
+                        double expectPx = Math.min(f * refPx, capPx);
+                        assertEquals(what + " same smear at the stop at every rate (f times below 240)", expectPx,
+                                pxAtStop, expectPx * 1e-6);
                         if (omega == 10000) {
-                            assertEquals(what + " flick is capped", MotionBlurRules.maxSmearPx(s, size[0], size[1]),
-                                    pxAtStop, pxAtStop * 1e-9);
+                            // 1e-6: on the nanosecond grid 240 FPS smooths to a hair under 240, so f is 1 + ~1e-7.
+                            assertEquals(what + " flick is capped", capPx, pxAtStop, pxAtStop * 1e-6);
                         }
                         // The pass ends when the decaying smear falls under 0.1 px: the same time at every rate.
-                        double ideal = stop + 0.008 * Math.log(refPx / MotionBlurRules.OFF_PX) / Math.log(2);
+                        double ideal = stop + 0.008 * Math.log(pxAtStop / MotionBlurRules.OFF_PX) / Math.log(2);
                         double interval = 1.0 / fps;
                         assertTrue(what + " last pass " + lastPass + " <= " + ideal, lastPass <= ideal + 1e-9);
                         assertTrue(what + " last pass " + lastPass + " within a frame of " + ideal,
@@ -216,7 +229,7 @@ public class MotionBlurFrameTest {
     /** Count of active-flag changes over a constant turn of {@code px} smear for {@code seconds}. */
     private static int changesAtConstant(double px, int fps, double seconds) {
         Run r = new Run();
-        double omega = speedForPx(px, 5, 1920, 1080);
+        double omega = speedForPx(px, 5, 1920, 1080, fps);
         boolean was = false;
         int changes = 0;
         for (int n = 0; n <= Math.round(seconds * fps); n++) {
@@ -241,7 +254,7 @@ public class MotionBlurFrameTest {
 
             // Up from rest to 2 px over 1 s, down to 0 over 1 s, then still for 0.5 s.
             Run ramp = new Run();
-            double top = speedForPx(2.0, 5, 1920, 1080);
+            double top = speedForPx(2.0, 5, 1920, 1080, fps);
             double yaw = 0;
             boolean was = false;
             int changes = 0;
@@ -264,7 +277,7 @@ public class MotionBlurFrameTest {
         int fps = 2000;
         for (double px : new double[]{0.95, 0.99, 1.0, 1.01, 1.05}) {
             Run r = new Run();
-            double omega = speedForPx(px, 5, 1920, 1080);
+            double omega = speedForPx(px, 5, 1920, 1080, fps);
             double yaw = 0;
             boolean was = false;
             int changes = 0;
@@ -282,7 +295,7 @@ public class MotionBlurFrameTest {
     public void underOnePixelNeverStarts() {
         for (int fps : new int[]{60, 240, 1000, 2000}) {
             Run r = new Run();
-            double omega = speedForPx(0.99, 5, 1920, 1080);
+            double omega = speedForPx(0.99, 5, 1920, 1080, fps);
             for (int n = 0; n <= 2 * fps; n++) {
                 double t = time(n, fps);
                 assertFalse(fps + " FPS frame " + n, r.at(t, omega * t, 0));

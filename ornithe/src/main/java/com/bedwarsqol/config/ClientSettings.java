@@ -138,7 +138,10 @@ public class ClientSettings {
     public boolean cpsBrackets = false;
     public int cpsLabel = 0;
 
-    /** Ping: your own latency from the tab list, in a small box; "--" in singleplayer. */
+    /**
+     * Ping: the measured latency to the server (status ping, {@code PingProbe}), else the tab-list value when above
+     * 1, else "--".
+     */
     public boolean pingEnabled = false;
     public int pingHudX = 0;
     public int pingHudY = 0;
@@ -146,6 +149,10 @@ public class ClientSettings {
     public float pingHudScale = 1.0f;
     public boolean pingBrackets = false;
     public int pingLabel = 0;
+    /** Ping's Update row: {@link #PING_UPDATE_NORMAL} (a probe every 10 s, default) or {@link #PING_UPDATE_FAST} (5 s). */
+    public int pingUpdate = PING_UPDATE_NORMAL;
+    public static final int PING_UPDATE_NORMAL = 0;
+    public static final int PING_UPDATE_FAST = 1;
 
     /**
      * Per-item Background switch of every HUD item (the HUD modules and the scoreboard, chat and tab list), by HUD
@@ -195,9 +202,12 @@ public class ClientSettings {
     /** Party Join Alert: red "Party Joined" in chat when a premade team queues a 2s/3s/4s game. */
     public boolean partyJoinAlert = true;
 
-    /** Split: a red "SPLIT 5..1" over your home forge for 5 seconds after a teammate's non-final death. */
+    /**
+     * Split: a red "SPLIT 5..1" after a teammate's non-final death, then "SPLIT" until they are back; above the
+     * crosshair near the home forge, over the forge farther out.
+     */
     public boolean splitEnabled = true;
-    /** Split's Crosshair Cue row: the same countdown above the crosshair right after your own respawn. */
+    /** The removed Crosshair Cue row's switch. No longer read; kept so old config files load. */
     public boolean splitHudCue = true;
     /** Split's Teammate Returning row: a yellow "CHECK" when a teammate comes back to base toward the forge. Off by default. */
     public boolean splitInbound = false;
@@ -586,6 +596,7 @@ public class ClientSettings {
         fpsLabel = TextModules.Label.of(fpsLabel).ordinal();
         cpsLabel = TextModules.Label.of(cpsLabel).ordinal();
         pingLabel = TextModules.Label.of(pingLabel).ordinal();
+        if (pingUpdate != PING_UPDATE_FAST) pingUpdate = PING_UPDATE_NORMAL;
         teamUpgradesHudAnchor = clamp(teamUpgradesHudAnchor, HudPlacement.AUTO, 8);
         if (teamUpgradesHudScale < 0.3f || teamUpgradesHudScale > 10.0f) teamUpgradesHudScale = defaultTextSizeScale();
 

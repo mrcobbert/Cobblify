@@ -352,6 +352,53 @@ public class SessionChatLineTest {
         assertNull(SessionChatLine.deathVictim(null));
     }
 
+    // ---- final-kill victim (Split's window cancel; code review round 1 I1) ----
+
+    @Test
+    public void finalKillVictimNamesTheVictimOfEveryFinalShape() {
+        assertEquals("Steve", SessionChatLine.finalKillVictim("Steve was killed by Alex. FINAL KILL!"));
+        assertEquals("Steve", SessionChatLine.finalKillVictim("Steve fell into the void. FINAL KILL!"));
+        assertEquals("Steve", SessionChatLine.finalKillVictim("Steve died. FINAL KILL!"));
+        // possessive victim (BM:130): the shape GameChatLine's final pattern does not take
+        assertEquals("Mate", SessionChatLine.finalKillVictim("Mate's heart was pierced by Foe. FINAL KILL!"));
+        assertEquals("Steve", SessionChatLine.finalKillVictim(
+                "Steve was banished into the ether by Alex's holiday spirit. FINAL KILL!"));   // BM:99
+        assertEquals("Steve", SessionChatLine.finalKillVictim("Steve was fried by Alex's Golem. FINAL KILL!"));
+        assertEquals("Steve", SessionChatLine.finalKillVictim("Steve was Alex's final #12. FINAL KILL!"));
+        assertEquals("Steve", SessionChatLine.finalKillVictim("Steve was shot into limbo by Alex FINAL KILL!"));
+        assertEquals("Steve", SessionChatLine.finalKillVictim("  Steve was struck down by Alex. FINAL KILL!  "));
+        // every final GameChatLine already took still resolves to the same victim
+        String[] gameChatFinals = {
+                "coolkid2013 was killed by Tenko. FINAL KILL!",
+                "coolkid2013 fell into the void. FINAL KILL!",
+                "coolkid2013 was knocked into the void by Tenko. FINAL KILL!",
+                "coolkid2013 hit the ground too hard whilst trying to escape Tenko. FINAL KILL!",
+                "coolkid2013 died. FINAL KILL!",
+                "coolkid2013 was struck down by Tenko. FINAL KILL!",
+        };
+        for (String line : gameChatFinals) {
+            assertEquals(line, "coolkid2013", SessionChatLine.finalKillVictim(line));
+        }
+    }
+
+    @Test
+    public void finalKillVictimIgnoresEverythingElse() {
+        assertNull(SessionChatLine.finalKillVictim("Steve was killed by Alex."));
+        assertNull(SessionChatLine.finalKillVictim("Mate's heart was pierced by Foe."));
+        assertNull(SessionChatLine.finalKillVictim("Steve disconnected."));
+        assertNull(SessionChatLine.finalKillVictim("Steve reconnected."));
+        assertNull(SessionChatLine.finalKillVictim("Tenko: coolkid2013 fell into the void. FINAL KILL!"));
+        assertNull(SessionChatLine.finalKillVictim("[RED] Tenko: coolkid2013 fell into the void. FINAL KILL!"));
+        assertNull(SessionChatLine.finalKillVictim("Party > Tenko: coolkid2013 died. FINAL KILL!"));
+        assertNull(SessionChatLine.finalKillVictim("[SHOUT] [MVP+] Tenko: FINAL KILL!"));
+        assertNull(SessionChatLine.finalKillVictim("Tenko FINAL KILL!"));
+        assertNull(SessionChatLine.finalKillVictim("Tenko > died. FINAL KILL!"));
+        assertNull(SessionChatLine.finalKillVictim("TEAM ELIMINATED > Blue Team has been eliminated!"));
+        assertNull(SessionChatLine.finalKillVictim("BED DESTRUCTION > Blue Bed was destroyed by Steve!"));
+        assertNull(SessionChatLine.finalKillVictim(""));
+        assertNull(SessionChatLine.finalKillVictim(null));
+    }
+
     @Test
     public void killerExtraction() {
         assertEquals("Self", SessionChatLine.killerOf("was killed by Self"));

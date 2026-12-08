@@ -197,7 +197,6 @@ final class SettingsBindings implements SheetValues {
             case "autoGg": return c.autoGg;
             case "partyJoin": return c.partyJoinAlert;
             case "split": return c.splitEnabled;
-            case "splitHud": return c.splitHudCue;
             case "splitInbound": return c.splitInbound;
             case "rewind": return c.rewind;
             case "rewindRecord": return c.rewindRecordGames;
@@ -314,7 +313,6 @@ final class SettingsBindings implements SheetValues {
             case "autoGg": c.autoGg = v; break;
             case "partyJoin": c.partyJoinAlert = v; break;
             case "split": c.splitEnabled = v; break;
-            case "splitHud": c.splitHudCue = v; break;
             case "splitInbound": c.splitInbound = v; break;
             case "rewind": c.rewind = v; break;
             case "rewindRecord": c.rewindRecordGames = v; break;
@@ -343,6 +341,7 @@ final class SettingsBindings implements SheetValues {
             case "fpsLabel": return TextModules.Label.of(c.fpsLabel).text;
             case "cpsLabel": return TextModules.Label.of(c.cpsLabel).text;
             case "pingLabel": return TextModules.Label.of(c.pingLabel).text;
+            case "pingUpdate": return SheetSchema.row(id).options()[c.pingUpdate == ClientSettings.PING_UPDATE_FAST ? 1 : 0];
             case "ptMultiplier": return SheetSchema.row(id).options()[ParticleRules.clampMultiplier(c.ptMultiplier) - 1];
             case "hudSize": return SIZES[clamp(c.defaultTextSize, 0, 2)];
             case "guiSize": return SIZES[clamp(c.guiSize, 0, 2)];
@@ -365,6 +364,7 @@ final class SettingsBindings implements SheetValues {
             case "fpsLabel": c.fpsLabel = TextModules.Label.named(option).ordinal(); break;
             case "cpsLabel": c.cpsLabel = TextModules.Label.named(option).ordinal(); break;
             case "pingLabel": c.pingLabel = TextModules.Label.named(option).ordinal(); break;
+            case "pingUpdate": c.pingUpdate = i == 1 ? ClientSettings.PING_UPDATE_FAST : ClientSettings.PING_UPDATE_NORMAL; break;
             case "ptMultiplier": c.ptMultiplier = ParticleRules.MIN_MULTIPLIER + i; break;
             case "hudSize": c.setHudSize(i); break;
             case "guiSize": c.guiSize = i; break;

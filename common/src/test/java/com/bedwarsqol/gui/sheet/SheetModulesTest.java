@@ -127,6 +127,18 @@ public class SheetModulesTest {
         assertEquals("fps", SheetSearch.search("fps", full()).get(0).module.id);
     }
 
+    @Test
+    public void pingHasAnUpdateRowNormalOrFast() {
+        assertEquals(4, SheetSchema.module("ping").rows.size());
+        assertEquals(3, SheetSchema.module("fps").rows.size());
+        assertEquals(3, SheetSchema.module("cps").rows.size());
+        SheetSchema.Row update = SheetSchema.module("ping").rows.get(3);
+        assertEquals("pingUpdate", update.id);
+        assertEquals("Update", update.name);
+        assertEquals(SheetSchema.Kind.SEG, update.kind);
+        assertArrayEquals(new String[]{"Normal", "Fast"}, update.options());
+    }
+
     /**
      * Background module id, its name, its category, the module it follows and the HUD item it switches: the
      * scoreboard, tab list and chat have no on/off of their own, so their Background is a module whose toggle is it.
@@ -302,15 +314,10 @@ public class SheetModulesTest {
         assertEquals("Split", m.name);
         assertEquals("SPLIT over your forge when a teammate dies", m.desc);
         assertTrue("split has search keywords", m.kw != null && m.kw.contains("forge"));
-        assertEquals("two sub-rows", 2, m.rows.size());
-        SheetSchema.Row hud = m.rows.get(0);
-        assertEquals("splitHud", hud.id);
-        assertEquals(SheetSchema.Kind.TOGGLE, hud.kind);
-        assertEquals("Crosshair Cue", hud.name);
-        assertEquals("Also above your crosshair right after you respawn", hud.desc);
-        assertEquals("hud respawn", hud.kw);
-        assertTrue(SheetSchema.row("splitHud") == hud);
-        SheetSchema.Row inbound = m.rows.get(1);
+        assertEquals("one sub-row: the Crosshair Cue row is gone", 1, m.rows.size());
+        assertTrue("no Crosshair Cue row", SheetSchema.row("splitHud") == null);
+        assertTrue("search no longer finds a Crosshair Cue row", SheetSearch.search("crosshair cue", full()).isEmpty());
+        SheetSchema.Row inbound = m.rows.get(0);
         assertEquals("splitInbound", inbound.id);
         assertEquals(SheetSchema.Kind.TOGGLE, inbound.kind);
         assertEquals("Teammate Returning", inbound.name);

@@ -112,6 +112,7 @@ cobdev probe hud-boxes        # Edit HUD boxes, module states and the open edito
 cobdev probe sheet-node resetPositions             # where the open settings sheet draws a node (GUI + display px)
 cobdev probe sheet-node keystrokes MODULE_TOGGLE   # TYPE picks between nodes sharing an id (header vs switch)
 cobdev probe open-shop full                        # a chest window from bridge/resources/team-upgrades-full.json
+cobdev probe split-diag MARK                       # split: lines of ~/.cobblify/chat-diag.log after "cobdev-mark MARK"
 ```
 
 `hud-boxes` returns `{scale, sw, sh, boxes, states, editor}`: every `getEditorBoxes` box (content box
@@ -145,7 +146,7 @@ to get a real world load; `cobdev world` opens it again.
 
 ## Smoke checks
 
-`cobdev smoke [--prod] [--boot-only] [--only overlays|team-upgrades|motion-blur]` runs PLAN Verification A3-A6,
+`cobdev smoke [--prod] [--boot-only] [--only overlays|team-upgrades|motion-blur|split|...]` runs PLAN Verification A3-A6,
 the Clutch Practice check, the HUD look step `HL`, the overlay steps `OV-*`, the Team Upgrades steps (synthetic
 Bed Wars scoreboard, chat lines, titles and shop windows, then an Edit HUD sweep over window sizes, GUI scales
 and HUD Size that checks Team Upgrades' default spot against every switched-on module and the hotbar, with the
@@ -210,6 +211,32 @@ A frame driver thread keeps one task queued on the game thread while a turn or a
 of the game loop, between frames: it sets the turn's yaw from the time since the start (current and previous yaw
 alike, so the camera's interpolated yaw is exactly that at any partial tick) and logs the frame just drawn. Above
 roughly 1,000 FPS the log can skip a frame; `MB-cut` then fails with "frames skipped" rather than guessing.
+
+`cobdev smoke --only split` runs the boot and world steps, then `SP` (cycle 2026-12-04-split-robust, TASK A3, A4,
+A8), dev mode only (prod reports "not available yet"). It is not part of the full smoke. Split counts a teammate's
+death only on Hypixel, so dev runtimes are staged with the **dev-only fake-Hypixel switch**
+`-Dcobblify.dev.fakeHypixel=split` (`launch_flags`). The game honours it only when
+`FabricLoader.isDevelopmentEnvironment()` is true (never in a release install), only in singleplayer, and only in
+Split's own host check (`HypixelContext.isOnHypixelFor("split")`, decided by `DevFakeHypixel` in `common/`); stats,
+Urchin, the chat relay and the party roster keep the real `isOnHypixel()`. The step:
+- writes a marker line `cobdev-mark split-<time>` into the diagnostic log (`invoke DiagLog.log`), waits 3.6 s with no
+  game (the engine's gate grace), then builds the game: teams `cobsplit` (red: the player and the fake teammate
+  `SplitMate`, a scoreboard entry only) and `cobsplitdead` (gray), survival mode (the forge learner skips a player who
+  can fly), an iron ingot nobody can pick up at `0.5 4 3.5`, and the Team Upgrades `BED WARS` sidebar plus below-name
+  objective. Checks through `invoke` on `SplitWatch.ENGINE`: game on, forge locked on the ingot, own colour `c`,
+  `SplitMate` a teammate.
+- sends `§cSplitMate§7 was killed by §9Eve§7.` with `/tellraw`, then moves `SplitMate` to the gray team (Hypixel greys a
+  dead player's prefix until they respawn), and clears chat so the red line never reaches a shot.
+- shots, with Split-red (0xFF5555) pixel counts in two centred boxes, the crosshair cue's (GUI centre - 80 to - 20 px)
+  and the world label's (3% of the height above the centre to 12% below): `split-near` 3 blocks from the forge facing
+  away (crosshair cue, no label); `split-far` 20 blocks out facing the forge (label, no cue); `split-hold` at 7.8 s, past
+  the 7 s no-grey end, still grey (plain `SPLIT`, narrower than the countdown's `SPLIT n`); then `SplitMate` back on red
+  and, 1.9 s later, `split-after-near` and `split-after-far` (nothing in either box, and the engine's window closed).
+- reads `probe split-diag <marker>`: the game account's `~/.cobblify/chat-diag.log` (the agent cannot read that home)
+  returns only `split:` lines written after the step's own marker. Checks: `game-start`, `forge-lock`,
+  `death-counted name=SplitMate`, `window-end reason=restored name=SplitMate`.
+- puts back the board, both teams, the item, creative mode, the start spot, `sendCommandFeedback`, Split's switch (and
+  saves it) and the GUI scale, whatever happened.
 
 `cobdev smoke --only rewind` runs the boot and world steps, then `RW` (Rewind, PLAN A11): with Rewind and Record
 Games on it rejoins the smoke world, walks for a second, presses the Marker Key (`invoke
