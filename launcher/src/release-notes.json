@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.0-dev.131",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Changed", [
+        "Tidying under the hood: the settings menu's code was simplified and code nothing used was removed. Nothing should look or work differently. Tell us if a setting does not stick, or if the settings menu or Edit HUD looks off."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.130",
     "channel": "dev",
     "date": "2026-12-07",
