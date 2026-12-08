@@ -88,6 +88,10 @@ public class GamesTest {
                 public String commandFetching(String requestedName) {
                     return "test fetching " + requestedName;
                 }
+
+                public String hoverLoading() {
+                    return "test loading";
+                }
             };
         }
     }

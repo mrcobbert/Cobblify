@@ -23,4 +23,7 @@ public interface StatText {
 
     /** The line printed while the {@code /bw stats} lookup runs. */
     String commandFetching(String requestedName);
+
+    /** The line the chat hover card shows while this game's stats are still loading. */
+    String hoverLoading();
 }

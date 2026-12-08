@@ -73,6 +73,11 @@ public final class BedwarsStatText implements StatText {
         return "§7Fetching Bedwars stats for §f" + requestedName + "§7...";
     }
 
+    @Override
+    public String hoverLoading() {
+        return "§6§lBedWars §r§7stats §oloading…";
+    }
+
     /** The {@code /bw stats} card's lines in print order (moved unchanged from {@code BedwarsStatsCommand}). */
     public static List<String> cardLines(String name, BedwarsStats stats) {
         List<String> out = new ArrayList<String>();
