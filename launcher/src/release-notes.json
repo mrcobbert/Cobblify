@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.19.0-dev.133",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Changed", [
+        "Under the hood: Rewind's HUD recording is ready for new HUD modules. Nothing should look or work differently, and old recordings play as before."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0-dev.131",
     "channel": "dev",
     "date": "2026-12-07",
