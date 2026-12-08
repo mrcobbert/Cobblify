@@ -1,0 +1,1119 @@
+# SettingsBindings golden record. Regenerate only for an intended change (see the test's javadoc).
+# Each call: value returned | live keys differing from the sanitized defaults | saved cobblify.json keys
+# differing from the sanitized defaults (absent = no file), read straight after the call.
+
+## pass 1: reads and writes, each id from fresh sanitized defaults in an empty config dir
+[module potion]
+  potion on -> false | live {} | saved absent
+  potion setOn(true) -> ok | live {potionStatusEnabled=true} | saved {potionStatusEnabled=true}
+  potion on -> true | live {potionStatusEnabled=true} | saved {potionStatusEnabled=true}
+  potion setOn(false) -> ok | live {} | saved {}
+  potion on -> false | live {} | saved {}
+[toggle potionBg (background potion)]
+  potionBg on -> true | live {} | saved absent
+  potionBg setOn(false) -> ok | live {hudBackgrounds={"potion":false}} | saved {hudBackgrounds={"potion":false}}
+  potionBg on -> false | live {hudBackgrounds={"potion":false}} | saved {hudBackgrounds={"potion":false}}
+  potionBg setOn(true) -> ok | live {} | saved {}
+  potionBg on -> true | live {} | saved {}
+[toggle potionInGame]
+  potionInGame on -> false | live {} | saved absent
+  potionInGame setOn(true) -> ok | live {potionInGameOnly=true} | saved {potionInGameOnly=true}
+  potionInGame on -> true | live {potionInGameOnly=true} | saved {potionInGameOnly=true}
+  potionInGame setOn(false) -> ok | live {} | saved {}
+  potionInGame on -> false | live {} | saved {}
+[module armor]
+  armor on -> false | live {} | saved absent
+  armor setOn(true) -> ok | live {armorTypeEnabled=true} | saved {armorTypeEnabled=true}
+  armor on -> true | live {armorTypeEnabled=true} | saved {armorTypeEnabled=true}
+  armor setOn(false) -> ok | live {} | saved {}
+  armor on -> false | live {} | saved {}
+[toggle armorBg (background armor)]
+  armorBg on -> true | live {} | saved absent
+  armorBg setOn(false) -> ok | live {hudBackgrounds={"armor":false}} | saved {hudBackgrounds={"armor":false}}
+  armorBg on -> false | live {hudBackgrounds={"armor":false}} | saved {hudBackgrounds={"armor":false}}
+  armorBg setOn(true) -> ok | live {} | saved {}
+  armorBg on -> true | live {} | saved {}
+[toggle armorInGame]
+  armorInGame on -> false | live {} | saved absent
+  armorInGame setOn(true) -> ok | live {armorInGameOnly=true} | saved {armorInGameOnly=true}
+  armorInGame on -> true | live {armorInGameOnly=true} | saved {armorInGameOnly=true}
+  armorInGame setOn(false) -> ok | live {} | saved {}
+  armorInGame on -> false | live {} | saved {}
+[module inventory]
+  inventory on -> false | live {} | saved absent
+  inventory setOn(true) -> ok | live {inventoryHudEnabled=true} | saved {inventoryHudEnabled=true}
+  inventory on -> true | live {inventoryHudEnabled=true} | saved {inventoryHudEnabled=true}
+  inventory setOn(false) -> ok | live {} | saved {}
+  inventory on -> false | live {} | saved {}
+[toggle inventoryBg (background inventory)]
+  inventoryBg on -> true | live {} | saved absent
+  inventoryBg setOn(false) -> ok | live {hudBackgrounds={"inventory":false}} | saved {hudBackgrounds={"inventory":false}}
+  inventoryBg on -> false | live {hudBackgrounds={"inventory":false}} | saved {hudBackgrounds={"inventory":false}}
+  inventoryBg setOn(true) -> ok | live {} | saved {}
+  inventoryBg on -> true | live {} | saved {}
+[toggle inventoryInGame]
+  inventoryInGame on -> false | live {} | saved absent
+  inventoryInGame setOn(true) -> ok | live {inventoryInGameOnly=true} | saved {inventoryInGameOnly=true}
+  inventoryInGame on -> true | live {inventoryInGameOnly=true} | saved {inventoryInGameOnly=true}
+  inventoryInGame setOn(false) -> ok | live {} | saved {}
+  inventoryInGame on -> false | live {} | saved {}
+[module genTimers]
+  genTimers on -> false | live {} | saved absent
+  genTimers setOn(true) -> ok | live {genTimersEnabled=true} | saved {genTimersEnabled=true}
+  genTimers on -> true | live {genTimersEnabled=true} | saved {genTimersEnabled=true}
+  genTimers setOn(false) -> ok | live {} | saved {}
+  genTimers on -> false | live {} | saved {}
+[toggle genTimersBg (background diamondtimer)]
+  genTimersBg on -> true | live {} | saved absent
+  genTimersBg setOn(false) -> ok | live {hudBackgrounds={"diamondtimer":false,"emeraldtimer":false}} | saved {hudBackgrounds={"diamondtimer":false,"emeraldtimer":false}}
+  genTimersBg on -> false | live {hudBackgrounds={"diamondtimer":false,"emeraldtimer":false}} | saved {hudBackgrounds={"diamondtimer":false,"emeraldtimer":false}}
+  genTimersBg setOn(true) -> ok | live {} | saved {}
+  genTimersBg on -> true | live {} | saved {}
+[toggle genTimersInGame]
+  genTimersInGame on -> false | live {} | saved absent
+  genTimersInGame setOn(true) -> ok | live {genTimersInGameOnly=true} | saved {genTimersInGameOnly=true}
+  genTimersInGame on -> true | live {genTimersInGameOnly=true} | saved {genTimersInGameOnly=true}
+  genTimersInGame setOn(false) -> ok | live {} | saved {}
+  genTimersInGame on -> false | live {} | saved {}
+[module keystrokes]
+  keystrokes on -> false | live {} | saved absent
+  keystrokes setOn(true) -> ok | live {keystrokesEnabled=true} | saved {keystrokesEnabled=true}
+  keystrokes on -> true | live {keystrokesEnabled=true} | saved {keystrokesEnabled=true}
+  keystrokes setOn(false) -> ok | live {} | saved {}
+  keystrokes on -> false | live {} | saved {}
+[toggle keystrokesBg (background keystrokes)]
+  keystrokesBg on -> true | live {} | saved absent
+  keystrokesBg setOn(false) -> ok | live {hudBackgrounds={"keystrokes":false}} | saved {hudBackgrounds={"keystrokes":false}}
+  keystrokesBg on -> false | live {hudBackgrounds={"keystrokes":false}} | saved {hudBackgrounds={"keystrokes":false}}
+  keystrokesBg setOn(true) -> ok | live {} | saved {}
+  keystrokesBg on -> true | live {} | saved {}
+[toggle keystrokesInGame]
+  keystrokesInGame on -> false | live {} | saved absent
+  keystrokesInGame setOn(true) -> ok | live {keystrokesInGameOnly=true} | saved {keystrokesInGameOnly=true}
+  keystrokesInGame on -> true | live {keystrokesInGameOnly=true} | saved {keystrokesInGameOnly=true}
+  keystrokesInGame setOn(false) -> ok | live {} | saved {}
+  keystrokesInGame on -> false | live {} | saved {}
+[module fps]
+  fps on -> false | live {} | saved absent
+  fps setOn(true) -> ok | live {fpsEnabled=true} | saved {fpsEnabled=true}
+  fps on -> true | live {fpsEnabled=true} | saved {fpsEnabled=true}
+  fps setOn(false) -> ok | live {} | saved {}
+  fps on -> false | live {} | saved {}
+[toggle fpsBg (background fps)]
+  fpsBg on -> true | live {} | saved absent
+  fpsBg setOn(false) -> ok | live {hudBackgrounds={"fps":false}} | saved {hudBackgrounds={"fps":false}}
+  fpsBg on -> false | live {hudBackgrounds={"fps":false}} | saved {hudBackgrounds={"fps":false}}
+  fpsBg setOn(true) -> ok | live {} | saved {}
+  fpsBg on -> true | live {} | saved {}
+[toggle fpsBrackets]
+  fpsBrackets on -> false | live {} | saved absent
+  fpsBrackets setOn(true) -> ok | live {fpsBrackets=true} | saved {fpsBrackets=true}
+  fpsBrackets on -> true | live {fpsBrackets=true} | saved {fpsBrackets=true}
+  fpsBrackets setOn(false) -> ok | live {} | saved {}
+  fpsBrackets on -> false | live {} | saved {}
+[seg fpsLabel]
+  fpsLabel choice -> "After" | live {} | saved absent
+  fpsLabel setChoice("Before") -> ok | live {fpsLabel=1} | saved {fpsLabel=1}
+  fpsLabel choice -> "Before" | live {fpsLabel=1} | saved {fpsLabel=1}
+  fpsLabel setChoice("After") -> ok | live {} | saved {}
+  fpsLabel choice -> "After" | live {} | saved {}
+  fpsLabel setChoice("Off") -> ok | live {fpsLabel=2} | saved {fpsLabel=2}
+  fpsLabel choice -> "Off" | live {fpsLabel=2} | saved {fpsLabel=2}
+[module cps]
+  cps on -> false | live {} | saved absent
+  cps setOn(true) -> ok | live {cpsEnabled=true} | saved {cpsEnabled=true}
+  cps on -> true | live {cpsEnabled=true} | saved {cpsEnabled=true}
+  cps setOn(false) -> ok | live {} | saved {}
+  cps on -> false | live {} | saved {}
+[toggle cpsBg (background cps)]
+  cpsBg on -> true | live {} | saved absent
+  cpsBg setOn(false) -> ok | live {hudBackgrounds={"cps":false}} | saved {hudBackgrounds={"cps":false}}
+  cpsBg on -> false | live {hudBackgrounds={"cps":false}} | saved {hudBackgrounds={"cps":false}}
+  cpsBg setOn(true) -> ok | live {} | saved {}
+  cpsBg on -> true | live {} | saved {}
+[toggle cpsBrackets]
+  cpsBrackets on -> false | live {} | saved absent
+  cpsBrackets setOn(true) -> ok | live {cpsBrackets=true} | saved {cpsBrackets=true}
+  cpsBrackets on -> true | live {cpsBrackets=true} | saved {cpsBrackets=true}
+  cpsBrackets setOn(false) -> ok | live {} | saved {}
+  cpsBrackets on -> false | live {} | saved {}
+[seg cpsLabel]
+  cpsLabel choice -> "After" | live {} | saved absent
+  cpsLabel setChoice("Before") -> ok | live {cpsLabel=1} | saved {cpsLabel=1}
+  cpsLabel choice -> "Before" | live {cpsLabel=1} | saved {cpsLabel=1}
+  cpsLabel setChoice("After") -> ok | live {} | saved {}
+  cpsLabel choice -> "After" | live {} | saved {}
+  cpsLabel setChoice("Off") -> ok | live {cpsLabel=2} | saved {cpsLabel=2}
+  cpsLabel choice -> "Off" | live {cpsLabel=2} | saved {cpsLabel=2}
+[module ping]
+  ping on -> false | live {} | saved absent
+  ping setOn(true) -> ok | live {pingEnabled=true} | saved {pingEnabled=true}
+  ping on -> true | live {pingEnabled=true} | saved {pingEnabled=true}
+  ping setOn(false) -> ok | live {} | saved {}
+  ping on -> false | live {} | saved {}
+[toggle pingBg (background ping)]
+  pingBg on -> true | live {} | saved absent
+  pingBg setOn(false) -> ok | live {hudBackgrounds={"ping":false}} | saved {hudBackgrounds={"ping":false}}
+  pingBg on -> false | live {hudBackgrounds={"ping":false}} | saved {hudBackgrounds={"ping":false}}
+  pingBg setOn(true) -> ok | live {} | saved {}
+  pingBg on -> true | live {} | saved {}
+[toggle pingBrackets]
+  pingBrackets on -> false | live {} | saved absent
+  pingBrackets setOn(true) -> ok | live {pingBrackets=true} | saved {pingBrackets=true}
+  pingBrackets on -> true | live {pingBrackets=true} | saved {pingBrackets=true}
+  pingBrackets setOn(false) -> ok | live {} | saved {}
+  pingBrackets on -> false | live {} | saved {}
+[seg pingLabel]
+  pingLabel choice -> "After" | live {} | saved absent
+  pingLabel setChoice("Before") -> ok | live {pingLabel=1} | saved {pingLabel=1}
+  pingLabel choice -> "Before" | live {pingLabel=1} | saved {pingLabel=1}
+  pingLabel setChoice("After") -> ok | live {} | saved {}
+  pingLabel choice -> "After" | live {} | saved {}
+  pingLabel setChoice("Off") -> ok | live {pingLabel=2} | saved {pingLabel=2}
+  pingLabel choice -> "Off" | live {pingLabel=2} | saved {pingLabel=2}
+[seg pingUpdate]
+  pingUpdate choice -> "Normal" | live {} | saved absent
+  pingUpdate setChoice("Normal") -> ok | live {} | saved {}
+  pingUpdate choice -> "Normal" | live {} | saved {}
+  pingUpdate setChoice("Fast") -> ok | live {pingUpdate=1} | saved {pingUpdate=1}
+  pingUpdate choice -> "Fast" | live {pingUpdate=1} | saved {pingUpdate=1}
+[module mapInfo]
+  mapInfo on -> false | live {} | saved absent
+  mapInfo setOn(true) -> ok | live {heightLimitEnabled=true} | saved {heightLimitEnabled=true}
+  mapInfo on -> true | live {heightLimitEnabled=true} | saved {heightLimitEnabled=true}
+  mapInfo setOn(false) -> ok | live {} | saved {}
+  mapInfo on -> false | live {} | saved {}
+[toggle mapInfoBg (background heightlimit)]
+  mapInfoBg on -> true | live {} | saved absent
+  mapInfoBg setOn(false) -> ok | live {hudBackgrounds={"heightlimit":false}} | saved {hudBackgrounds={"heightlimit":false}}
+  mapInfoBg on -> false | live {hudBackgrounds={"heightlimit":false}} | saved {hudBackgrounds={"heightlimit":false}}
+  mapInfoBg setOn(true) -> ok | live {} | saved {}
+  mapInfoBg on -> true | live {} | saved {}
+[toggle mapInfoInGame]
+  mapInfoInGame on -> false | live {} | saved absent
+  mapInfoInGame setOn(true) -> ok | live {heightLimitInGameOnly=true} | saved {heightLimitInGameOnly=true}
+  mapInfoInGame on -> true | live {heightLimitInGameOnly=true} | saved {heightLimitInGameOnly=true}
+  mapInfoInGame setOn(false) -> ok | live {} | saved {}
+  mapInfoInGame on -> false | live {} | saved {}
+[module teamUpgrades]
+  teamUpgrades on -> false | live {} | saved absent
+  teamUpgrades setOn(true) -> ok | live {teamUpgradesEnabled=true} | saved {teamUpgradesEnabled=true}
+  teamUpgrades on -> true | live {teamUpgradesEnabled=true} | saved {teamUpgradesEnabled=true}
+  teamUpgrades setOn(false) -> ok | live {} | saved {}
+  teamUpgrades on -> false | live {} | saved {}
+[toggle teamUpgradesBg (background teamupgrades)]
+  teamUpgradesBg on -> true | live {} | saved absent
+  teamUpgradesBg setOn(false) -> ok | live {hudBackgrounds={"teamupgrades":false}} | saved {hudBackgrounds={"teamupgrades":false}}
+  teamUpgradesBg on -> false | live {hudBackgrounds={"teamupgrades":false}} | saved {hudBackgrounds={"teamupgrades":false}}
+  teamUpgradesBg setOn(true) -> ok | live {} | saved {}
+  teamUpgradesBg on -> true | live {} | saved {}
+[seg teamUpgradesLayout]
+  teamUpgradesLayout choice -> "Compact" | live {} | saved absent
+  teamUpgradesLayout setChoice("Compact") -> ok | live {} | saved {}
+  teamUpgradesLayout choice -> "Compact" | live {} | saved {}
+  teamUpgradesLayout setChoice("Full") -> ok | live {teamUpgradesLayout=1} | saved {teamUpgradesLayout=1}
+  teamUpgradesLayout choice -> "Full" | live {teamUpgradesLayout=1} | saved {teamUpgradesLayout=1}
+[module session]
+  session on -> false | live {} | saved absent
+  session setOn(true) -> ok | live {sessionStatsEnabled=true} | saved {sessionStatsEnabled=true}
+  session on -> true | live {sessionStatsEnabled=true} | saved {sessionStatsEnabled=true}
+  session setOn(false) -> ok | live {} | saved {}
+  session on -> false | live {} | saved {}
+[toggle sessionBg (background sessionstats)]
+  sessionBg on -> true | live {} | saved absent
+  sessionBg setOn(false) -> ok | live {hudBackgrounds={"sessionstats":false}} | saved {hudBackgrounds={"sessionstats":false}}
+  sessionBg on -> false | live {hudBackgrounds={"sessionstats":false}} | saved {hudBackgrounds={"sessionstats":false}}
+  sessionBg setOn(true) -> ok | live {} | saved {}
+  sessionBg on -> true | live {} | saved {}
+[toggle sessionHold]
+  sessionHold on -> false | live {} | saved absent
+  sessionHold setOn(true) -> ok | live {sessionStatsHoldKey=true} | saved {sessionStatsHoldKey=true}
+  sessionHold on -> true | live {sessionStatsHoldKey=true} | saved {sessionStatsHoldKey=true}
+  sessionHold setOn(false) -> ok | live {} | saved {}
+  sessionHold on -> false | live {} | saved {}
+[module handPos]
+  handPos on -> false | live {} | saved absent
+  handPos setOn(true) -> ok | live {handPositionEnabled=true} | saved {handPositionEnabled=true}
+  handPos on -> true | live {handPositionEnabled=true} | saved {handPositionEnabled=true}
+  handPos setOn(false) -> ok | live {} | saved {}
+  handPos on -> false | live {} | saved {}
+[slider handX]
+  handX number -> 0 | live {} | saved absent
+  handX setNumber(-1) -> ok | live {handPosX=-1} | saved absent
+  handX save() -> ok | live {handPosX=-1} | saved {handPosX=-1}
+  handX number -> -1 | live {handPosX=-1} | saved {handPosX=-1}
+  handX setNumber(1) -> ok | live {handPosX=1} | saved {handPosX=-1}
+  handX save() -> ok | live {handPosX=1} | saved {handPosX=1}
+  handX number -> 1 | live {handPosX=1} | saved {handPosX=1}
+  handX setNumber(0) -> ok | live {} | saved {handPosX=1}
+  handX save() -> ok | live {} | saved {}
+  handX number -> 0 | live {} | saved {}
+  handX setNumber(-1.0100000000000000088817841970012523233890533447265625) -> ok | live {handPosX=-1.01} | saved {}
+  handX save() -> ok | live {handPosX=-1} | saved {handPosX=-1}
+  handX number -> -1 | live {handPosX=-1} | saved {handPosX=-1}
+  handX setNumber(1.0100000000000000088817841970012523233890533447265625) -> ok | live {handPosX=1.01} | saved {handPosX=-1}
+  handX save() -> ok | live {handPosX=1} | saved {handPosX=1}
+  handX number -> 1 | live {handPosX=1} | saved {handPosX=1}
+[slider handY]
+  handY number -> 0 | live {} | saved absent
+  handY setNumber(-1) -> ok | live {handPosY=-1} | saved absent
+  handY save() -> ok | live {handPosY=-1} | saved {handPosY=-1}
+  handY number -> -1 | live {handPosY=-1} | saved {handPosY=-1}
+  handY setNumber(1) -> ok | live {handPosY=1} | saved {handPosY=-1}
+  handY save() -> ok | live {handPosY=1} | saved {handPosY=1}
+  handY number -> 1 | live {handPosY=1} | saved {handPosY=1}
+  handY setNumber(0) -> ok | live {} | saved {handPosY=1}
+  handY save() -> ok | live {} | saved {}
+  handY number -> 0 | live {} | saved {}
+  handY setNumber(-1.0100000000000000088817841970012523233890533447265625) -> ok | live {handPosY=-1.01} | saved {}
+  handY save() -> ok | live {handPosY=-1} | saved {handPosY=-1}
+  handY number -> -1 | live {handPosY=-1} | saved {handPosY=-1}
+  handY setNumber(1.0100000000000000088817841970012523233890533447265625) -> ok | live {handPosY=1.01} | saved {handPosY=-1}
+  handY save() -> ok | live {handPosY=1} | saved {handPosY=1}
+  handY number -> 1 | live {handPosY=1} | saved {handPosY=1}
+[slider handZ]
+  handZ number -> 0 | live {} | saved absent
+  handZ setNumber(-1) -> ok | live {handPosZ=-1} | saved absent
+  handZ save() -> ok | live {handPosZ=-1} | saved {handPosZ=-1}
+  handZ number -> -1 | live {handPosZ=-1} | saved {handPosZ=-1}
+  handZ setNumber(1) -> ok | live {handPosZ=1} | saved {handPosZ=-1}
+  handZ save() -> ok | live {handPosZ=1} | saved {handPosZ=1}
+  handZ number -> 1 | live {handPosZ=1} | saved {handPosZ=1}
+  handZ setNumber(0) -> ok | live {} | saved {handPosZ=1}
+  handZ save() -> ok | live {} | saved {}
+  handZ number -> 0 | live {} | saved {}
+  handZ setNumber(-1.0100000000000000088817841970012523233890533447265625) -> ok | live {handPosZ=-1.01} | saved {}
+  handZ save() -> ok | live {handPosZ=-1} | saved {handPosZ=-1}
+  handZ number -> -1 | live {handPosZ=-1} | saved {handPosZ=-1}
+  handZ setNumber(1.0100000000000000088817841970012523233890533447265625) -> ok | live {handPosZ=1.01} | saved {handPosZ=-1}
+  handZ save() -> ok | live {handPosZ=1} | saved {handPosZ=1}
+  handZ number -> 1 | live {handPosZ=1} | saved {handPosZ=1}
+[slider handScale]
+  handScale number -> 1 | live {} | saved absent
+  handScale setNumber(0.5) -> ok | live {handScale=0.5} | saved absent
+  handScale save() -> ok | live {handScale=0.5} | saved {handScale=0.5}
+  handScale number -> 0.5 | live {handScale=0.5} | saved {handScale=0.5}
+  handScale setNumber(2) -> ok | live {handScale=2} | saved {handScale=0.5}
+  handScale save() -> ok | live {handScale=2} | saved {handScale=2}
+  handScale number -> 2 | live {handScale=2} | saved {handScale=2}
+  handScale setNumber(1.25) -> ok | live {handScale=1.25} | saved {handScale=2}
+  handScale save() -> ok | live {handScale=1.25} | saved {handScale=1.25}
+  handScale number -> 1.25 | live {handScale=1.25} | saved {handScale=1.25}
+  handScale setNumber(0.4899999999999999911182158029987476766109466552734375) -> ok | live {handScale=0.49} | saved {handScale=1.25}
+  handScale save() -> ok | live {handScale=0.5} | saved {handScale=0.5}
+  handScale number -> 0.5 | live {handScale=0.5} | saved {handScale=0.5}
+  handScale setNumber(2.0099999999999997868371792719699442386627197265625) -> ok | live {handScale=2.01} | saved {handScale=0.5}
+  handScale save() -> ok | live {handScale=2} | saved {handScale=2}
+  handScale number -> 2 | live {handScale=2} | saved {handScale=2}
+[module tnt]
+  tnt on -> false | live {} | saved absent
+  tnt setOn(true) -> ok | live {tntFuseEnabled=true} | saved {tntFuseEnabled=true}
+  tnt on -> true | live {tntFuseEnabled=true} | saved {tntFuseEnabled=true}
+  tnt setOn(false) -> ok | live {} | saved {}
+  tnt on -> false | live {} | saved {}
+[seg tntRadius]
+  tntRadius choice -> "10" | live {} | saved absent
+  tntRadius setChoice("5") -> ok | live {tntFuseRadius=5} | saved {tntFuseRadius=5}
+  tntRadius choice -> "5" | live {tntFuseRadius=5} | saved {tntFuseRadius=5}
+  tntRadius setChoice("10") -> ok | live {} | saved {}
+  tntRadius choice -> "10" | live {} | saved {}
+  tntRadius setChoice("15") -> ok | live {tntFuseRadius=15} | saved {tntFuseRadius=15}
+  tntRadius choice -> "15" | live {tntFuseRadius=15} | saved {tntFuseRadius=15}
+  tntRadius setChoice("20") -> ok | live {tntFuseRadius=20} | saved {tntFuseRadius=20}
+  tntRadius choice -> "20" | live {tntFuseRadius=20} | saved {tntFuseRadius=20}
+  tntRadius setChoice("30") -> ok | live {tntFuseRadius=30} | saved {tntFuseRadius=30}
+  tntRadius choice -> "30" | live {tntFuseRadius=30} | saved {tntFuseRadius=30}
+[module noEsc]
+  noEsc on -> false | live {} | saved absent
+  noEsc setOn(true) -> ok | live {suppressEscMenu=true} | saved {suppressEscMenu=true}
+  noEsc on -> true | live {suppressEscMenu=true} | saved {suppressEscMenu=true}
+  noEsc setOn(false) -> ok | live {} | saved {}
+  noEsc on -> false | live {} | saved {}
+[module zoom]
+  zoom on -> true | live {} | saved absent
+  zoom setOn(false) -> ok | live {zoomEnabled=false} | saved {zoomEnabled=false}
+  zoom on -> false | live {zoomEnabled=false} | saved {zoomEnabled=false}
+  zoom setOn(true) -> ok | live {} | saved {}
+  zoom on -> true | live {} | saved {}
+[module noHurtCam]
+  noHurtCam on -> false | live {} | saved absent
+  noHurtCam setOn(true) -> ok | live {noHurtCam=true} | saved {noHurtCam=true}
+  noHurtCam on -> true | live {noHurtCam=true} | saved {noHurtCam=true}
+  noHurtCam setOn(false) -> ok | live {} | saved {}
+  noHurtCam on -> false | live {} | saved {}
+[module dynamicFov]
+  dynamicFov on -> true | live {} | saved absent
+  dynamicFov setOn(false) -> ok | live {dynamicFov=false} | saved {dynamicFov=false}
+  dynamicFov on -> false | live {dynamicFov=false} | saved {dynamicFov=false}
+  dynamicFov setOn(true) -> ok | live {} | saved {}
+  dynamicFov on -> true | live {} | saved {}
+[module toggleSprint]
+  toggleSprint on -> true | live {} | saved absent
+  toggleSprint setOn(false) -> ok | live {toggleSprintEnabled=false} | saved {toggleSprintEnabled=false}
+  toggleSprint on -> false | live {toggleSprintEnabled=false} | saved {toggleSprintEnabled=false}
+  toggleSprint setOn(true) -> ok | live {} | saved {}
+  toggleSprint on -> true | live {} | saved {}
+[module clutch]
+  clutch on -> false | live {} | saved absent
+  clutch setOn(true) -> ok | live {clutchPractice=true} | saved {clutchPractice=true}
+  clutch on -> true | live {clutchPractice=true} | saved {clutchPractice=true}
+  clutch setOn(false) -> ok | live {} | saved {}
+  clutch on -> false | live {} | saved {}
+[toggle clutchBlocks]
+  clutchBlocks on -> false | live {} | saved absent
+  clutchBlocks setOn(true) -> ok | live {clutchBlockDamage=true} | saved {clutchBlockDamage=true}
+  clutchBlocks on -> true | live {clutchBlockDamage=true} | saved {clutchBlockDamage=true}
+  clutchBlocks setOn(false) -> ok | live {} | saved {}
+  clutchBlocks on -> false | live {} | saved {}
+[module blockOverlay]
+  blockOverlay on -> false | live {} | saved absent
+  blockOverlay setOn(true) -> ok | live {blockOverlayEnabled=true} | saved {blockOverlayEnabled=true}
+  blockOverlay on -> true | live {blockOverlayEnabled=true} | saved {blockOverlayEnabled=true}
+  blockOverlay setOn(false) -> ok | live {} | saved {}
+  blockOverlay on -> false | live {} | saved {}
+[toggle boInGame]
+  boInGame on -> false | live {} | saved absent
+  boInGame setOn(true) -> ok | live {blockOverlayInGameOnly=true} | saved {blockOverlayInGameOnly=true}
+  boInGame on -> true | live {blockOverlayInGameOnly=true} | saved {blockOverlayInGameOnly=true}
+  boInGame setOn(false) -> ok | live {} | saved {}
+  boInGame on -> false | live {} | saved {}
+[toggle boSee]
+  boSee on -> false | live {} | saved absent
+  boSee setOn(true) -> ok | live {blockOverlaySeeThrough=true} | saved {blockOverlaySeeThrough=true}
+  boSee on -> true | live {blockOverlaySeeThrough=true} | saved {blockOverlaySeeThrough=true}
+  boSee setOn(false) -> ok | live {} | saved {}
+  boSee on -> false | live {} | saved {}
+[seg boStyle]
+  boStyle choice -> "Both" | live {} | saved absent
+  boStyle setChoice("Outline") -> ok | live {blockOverlayStyle=0} | saved {blockOverlayStyle=0}
+  boStyle choice -> "Outline" | live {blockOverlayStyle=0} | saved {blockOverlayStyle=0}
+  boStyle setChoice("Fill") -> ok | live {blockOverlayStyle=1} | saved {blockOverlayStyle=1}
+  boStyle choice -> "Fill" | live {blockOverlayStyle=1} | saved {blockOverlayStyle=1}
+  boStyle setChoice("Both") -> ok | live {} | saved {}
+  boStyle choice -> "Both" | live {} | saved {}
+[slider boOpacity]
+  boOpacity number -> 50 | live {} | saved absent
+  boOpacity setNumber(5) -> ok | live {blockOverlayColor=230743295} | saved absent
+  boOpacity save() -> ok | live {blockOverlayColor=230743295} | saved {blockOverlayColor=230743295}
+  boOpacity number -> 5 | live {blockOverlayColor=230743295} | saved {blockOverlayColor=230743295}
+  boOpacity setNumber(100) -> ok | live {blockOverlayColor=-4137729} | saved {blockOverlayColor=230743295}
+  boOpacity save() -> ok | live {blockOverlayColor=-4137729} | saved {blockOverlayColor=-4137729}
+  boOpacity number -> 100 | live {blockOverlayColor=-4137729} | saved {blockOverlayColor=-4137729}
+  boOpacity setNumber(55) -> ok | live {blockOverlayColor=-1933517569} | saved {blockOverlayColor=-4137729}
+  boOpacity save() -> ok | live {blockOverlayColor=-1933517569} | saved {blockOverlayColor=-1933517569}
+  boOpacity number -> 55 | live {blockOverlayColor=-1933517569} | saved {blockOverlayColor=-1933517569}
+  boOpacity setNumber(0) -> ok | live {blockOverlayColor=12639487} | saved {blockOverlayColor=-1933517569}
+  boOpacity save() -> ok | live {blockOverlayColor=12639487} | saved {blockOverlayColor=12639487}
+  boOpacity number -> 0 | live {blockOverlayColor=12639487} | saved {blockOverlayColor=12639487}
+  boOpacity setNumber(105) -> ok | live {blockOverlayColor=213966079} | saved {blockOverlayColor=12639487}
+  boOpacity save() -> ok | live {blockOverlayColor=213966079} | saved {blockOverlayColor=213966079}
+  boOpacity number -> 5 | live {blockOverlayColor=213966079} | saved {blockOverlayColor=213966079}
+[color boColor]
+  boColor color -> 0xC0DCFF | live {} | saved absent
+  boColor setColor(0x123456) -> ok | live {blockOverlayColor=-2146290602} | saved absent
+  boColor save() -> ok | live {blockOverlayColor=-2146290602} | saved {blockOverlayColor=-2146290602}
+  boColor color -> 0x123456 | live {blockOverlayColor=-2146290602} | saved {blockOverlayColor=-2146290602}
+  boColor setColor(0xFFFFFF) -> ok | live {blockOverlayColor=-2130706433} | saved {blockOverlayColor=-2146290602}
+  boColor save() -> ok | live {blockOverlayColor=-2130706433} | saved {blockOverlayColor=-2130706433}
+  boColor color -> 0xFFFFFF | live {blockOverlayColor=-2130706433} | saved {blockOverlayColor=-2130706433}
+[module fullbright]
+  fullbright on -> false | live {} | saved absent
+  fullbright setOn(true) -> ok | live {fullbright=true} | saved {fullbright=true}
+  fullbright on -> true | live {fullbright=true} | saved {fullbright=true}
+  fullbright setOn(false) -> ok | live {} | saved {}
+  fullbright on -> false | live {} | saved {}
+[module itemPhysics]
+  itemPhysics on -> false | live {} | saved absent
+  itemPhysics setOn(true) -> ok | live {itemPhysics=true} | saved {itemPhysics=true}
+  itemPhysics on -> true | live {itemPhysics=true} | saved {itemPhysics=true}
+  itemPhysics setOn(false) -> ok | live {} | saved {}
+  itemPhysics on -> false | live {} | saved {}
+[module oldAnimations]
+  oldAnimations on -> false | live {} | saved absent
+  oldAnimations setOn(true) -> ok | live {oldAnimations=true} | saved {oldAnimations=true}
+  oldAnimations on -> true | live {oldAnimations=true} | saved {oldAnimations=true}
+  oldAnimations setOn(false) -> ok | live {} | saved {}
+  oldAnimations on -> false | live {} | saved {}
+[toggle oaBlockHit]
+  oaBlockHit on -> true | live {} | saved absent
+  oaBlockHit setOn(false) -> ok | live {oaBlockHit=false} | saved {oaBlockHit=false}
+  oaBlockHit on -> false | live {oaBlockHit=false} | saved {oaBlockHit=false}
+  oaBlockHit setOn(true) -> ok | live {} | saved {}
+  oaBlockHit on -> true | live {} | saved {}
+[toggle oaItemPosition]
+  oaItemPosition on -> true | live {} | saved absent
+  oaItemPosition setOn(false) -> ok | live {oaItemPosition=false} | saved {oaItemPosition=false}
+  oaItemPosition on -> false | live {oaItemPosition=false} | saved {oaItemPosition=false}
+  oaItemPosition setOn(true) -> ok | live {} | saved {}
+  oaItemPosition on -> true | live {} | saved {}
+[toggle oaSmoothSneak]
+  oaSmoothSneak on -> true | live {} | saved absent
+  oaSmoothSneak setOn(false) -> ok | live {oaSmoothSneak=false} | saved {oaSmoothSneak=false}
+  oaSmoothSneak on -> false | live {oaSmoothSneak=false} | saved {oaSmoothSneak=false}
+  oaSmoothSneak setOn(true) -> ok | live {} | saved {}
+  oaSmoothSneak on -> true | live {} | saved {}
+[toggle oaHearts]
+  oaHearts on -> true | live {} | saved absent
+  oaHearts setOn(false) -> ok | live {oaHearts=false} | saved {oaHearts=false}
+  oaHearts on -> false | live {oaHearts=false} | saved {oaHearts=false}
+  oaHearts setOn(true) -> ok | live {} | saved {}
+  oaHearts on -> true | live {} | saved {}
+[toggle oaRedArmor]
+  oaRedArmor on -> true | live {} | saved absent
+  oaRedArmor setOn(false) -> ok | live {oaRedArmor=false} | saved {oaRedArmor=false}
+  oaRedArmor on -> false | live {oaRedArmor=false} | saved {oaRedArmor=false}
+  oaRedArmor setOn(true) -> ok | live {} | saved {}
+  oaRedArmor on -> true | live {} | saved {}
+[module particles]
+  particles on -> false | live {} | saved absent
+  particles setOn(true) -> ok | live {particles=true} | saved {particles=true}
+  particles on -> true | live {particles=true} | saved {particles=true}
+  particles setOn(false) -> ok | live {} | saved {}
+  particles on -> false | live {} | saved {}
+[toggle ptAlwaysCrit]
+  ptAlwaysCrit on -> true | live {} | saved absent
+  ptAlwaysCrit setOn(false) -> ok | live {ptAlwaysCrit=false} | saved {ptAlwaysCrit=false}
+  ptAlwaysCrit on -> false | live {ptAlwaysCrit=false} | saved {ptAlwaysCrit=false}
+  ptAlwaysCrit setOn(true) -> ok | live {} | saved {}
+  ptAlwaysCrit on -> true | live {} | saved {}
+[toggle ptHideOwnPotion]
+  ptHideOwnPotion on -> true | live {} | saved absent
+  ptHideOwnPotion setOn(false) -> ok | live {ptHideOwnPotion=false} | saved {ptHideOwnPotion=false}
+  ptHideOwnPotion on -> false | live {ptHideOwnPotion=false} | saved {ptHideOwnPotion=false}
+  ptHideOwnPotion setOn(true) -> ok | live {} | saved {}
+  ptHideOwnPotion on -> true | live {} | saved {}
+[toggle ptHideBlockBreak]
+  ptHideBlockBreak on -> false | live {} | saved absent
+  ptHideBlockBreak setOn(true) -> ok | live {ptHideBlockBreak=true} | saved {ptHideBlockBreak=true}
+  ptHideBlockBreak on -> true | live {ptHideBlockBreak=true} | saved {ptHideBlockBreak=true}
+  ptHideBlockBreak setOn(false) -> ok | live {} | saved {}
+  ptHideBlockBreak on -> false | live {} | saved {}
+[seg ptMultiplier]
+  ptMultiplier choice -> "2x" | live {} | saved absent
+  ptMultiplier setChoice("1x") -> ok | live {ptMultiplier=1} | saved {ptMultiplier=1}
+  ptMultiplier choice -> "1x" | live {ptMultiplier=1} | saved {ptMultiplier=1}
+  ptMultiplier setChoice("2x") -> ok | live {} | saved {}
+  ptMultiplier choice -> "2x" | live {} | saved {}
+  ptMultiplier setChoice("3x") -> ok | live {ptMultiplier=3} | saved {ptMultiplier=3}
+  ptMultiplier choice -> "3x" | live {ptMultiplier=3} | saved {ptMultiplier=3}
+[module motionBlur]
+  motionBlur on -> false | live {} | saved absent
+  motionBlur setOn(true) -> ok | live {motionBlur=true} | saved {motionBlur=true}
+  motionBlur on -> true | live {motionBlur=true} | saved {motionBlur=true}
+  motionBlur setOn(false) -> ok | live {} | saved {}
+  motionBlur on -> false | live {} | saved {}
+[slider mbStrength]
+  mbStrength number -> 5 | live {} | saved absent
+  mbStrength setNumber(1) -> ok | live {mbStrength=1} | saved absent
+  mbStrength save() -> ok | live {mbStrength=1} | saved {mbStrength=1}
+  mbStrength number -> 1 | live {mbStrength=1} | saved {mbStrength=1}
+  mbStrength setNumber(9) -> ok | live {mbStrength=9} | saved {mbStrength=1}
+  mbStrength save() -> ok | live {mbStrength=9} | saved {mbStrength=9}
+  mbStrength number -> 9 | live {mbStrength=9} | saved {mbStrength=9}
+  mbStrength setNumber(5) -> ok | live {} | saved {mbStrength=9}
+  mbStrength save() -> ok | live {} | saved {}
+  mbStrength number -> 5 | live {} | saved {}
+  mbStrength setNumber(0) -> ok | live {mbStrength=1} | saved {}
+  mbStrength save() -> ok | live {mbStrength=1} | saved {mbStrength=1}
+  mbStrength number -> 1 | live {mbStrength=1} | saved {mbStrength=1}
+  mbStrength setNumber(10) -> ok | live {mbStrength=9} | saved {mbStrength=1}
+  mbStrength save() -> ok | live {mbStrength=9} | saved {mbStrength=9}
+  mbStrength number -> 9 | live {mbStrength=9} | saved {mbStrength=9}
+[module ownNametag]
+  ownNametag on -> true | live {} | saved absent
+  ownNametag setOn(false) -> ok | live {ownNametag=false} | saved {ownNametag=false}
+  ownNametag on -> false | live {ownNametag=false} | saved {ownNametag=false}
+  ownNametag setOn(true) -> ok | live {} | saved {}
+  ownNametag on -> true | live {} | saved {}
+[module tabHF]
+  tabHF on -> false | live {} | saved absent
+  tabHF setOn(true) -> ok | live {tabHideHeaderFooter=true} | saved {tabHideHeaderFooter=true}
+  tabHF on -> true | live {tabHideHeaderFooter=true} | saved {tabHideHeaderFooter=true}
+  tabHF setOn(false) -> ok | live {} | saved {}
+  tabHF on -> false | live {} | saved {}
+[module scoreboardBg (background scoreboard)]
+  scoreboardBg on -> true | live {} | saved absent
+  scoreboardBg setOn(false) -> ok | live {hudBackgrounds={"scoreboard":false}} | saved {hudBackgrounds={"scoreboard":false}}
+  scoreboardBg on -> false | live {hudBackgrounds={"scoreboard":false}} | saved {hudBackgrounds={"scoreboard":false}}
+  scoreboardBg setOn(true) -> ok | live {} | saved {}
+  scoreboardBg on -> true | live {} | saved {}
+[module tabListBg (background tablist)]
+  tabListBg on -> true | live {} | saved absent
+  tabListBg setOn(false) -> ok | live {hudBackgrounds={"tablist":false}} | saved {hudBackgrounds={"tablist":false}}
+  tabListBg on -> false | live {hudBackgrounds={"tablist":false}} | saved {hudBackgrounds={"tablist":false}}
+  tabListBg setOn(true) -> ok | live {} | saved {}
+  tabListBg on -> true | live {} | saved {}
+[module chatStack]
+  chatStack on -> true | live {} | saved absent
+  chatStack setOn(false) -> ok | live {chatStackSpam=false} | saved {chatStackSpam=false}
+  chatStack on -> false | live {chatStackSpam=false} | saved {chatStackSpam=false}
+  chatStack setOn(true) -> ok | live {} | saved {}
+  chatStack on -> true | live {} | saved {}
+[toggle stackBlanks]
+  stackBlanks on -> true | live {} | saved absent
+  stackBlanks setOn(false) -> ok | live {chatStackIgnoreBlanks=false} | saved {chatStackIgnoreBlanks=false}
+  stackBlanks on -> false | live {chatStackIgnoreBlanks=false} | saved {chatStackIgnoreBlanks=false}
+  stackBlanks setOn(true) -> ok | live {} | saved {}
+  stackBlanks on -> true | live {} | saved {}
+[toggle stackTime]
+  stackTime on -> true | live {} | saved absent
+  stackTime setOn(false) -> ok | live {chatStackTimeBased=false} | saved {chatStackTimeBased=false}
+  stackTime on -> false | live {chatStackTimeBased=false} | saved {chatStackTimeBased=false}
+  stackTime setOn(true) -> ok | live {} | saved {}
+  stackTime on -> true | live {} | saved {}
+[slider stackWindow]
+  stackWindow number -> 5 | live {} | saved absent
+  stackWindow setNumber(1) -> ok | live {chatStackWindowSec=1} | saved absent
+  stackWindow save() -> ok | live {chatStackWindowSec=1} | saved {chatStackWindowSec=1}
+  stackWindow number -> 1 | live {chatStackWindowSec=1} | saved {chatStackWindowSec=1}
+  stackWindow setNumber(30) -> ok | live {chatStackWindowSec=30} | saved {chatStackWindowSec=1}
+  stackWindow save() -> ok | live {chatStackWindowSec=30} | saved {chatStackWindowSec=30}
+  stackWindow number -> 30 | live {chatStackWindowSec=30} | saved {chatStackWindowSec=30}
+  stackWindow setNumber(16) -> ok | live {chatStackWindowSec=16} | saved {chatStackWindowSec=30}
+  stackWindow save() -> ok | live {chatStackWindowSec=16} | saved {chatStackWindowSec=16}
+  stackWindow number -> 16 | live {chatStackWindowSec=16} | saved {chatStackWindowSec=16}
+  stackWindow setNumber(0) -> ok | live {chatStackWindowSec=0} | saved {chatStackWindowSec=16}
+  stackWindow save() -> ok | live {chatStackWindowSec=1} | saved {chatStackWindowSec=1}
+  stackWindow number -> 1 | live {chatStackWindowSec=1} | saved {chatStackWindowSec=1}
+  stackWindow setNumber(31) -> ok | live {chatStackWindowSec=31} | saved {chatStackWindowSec=1}
+  stackWindow save() -> ok | live {chatStackWindowSec=30} | saved {chatStackWindowSec=30}
+  stackWindow number -> 30 | live {chatStackWindowSec=30} | saved {chatStackWindowSec=30}
+[module chatNotify]
+  chatNotify on -> true | live {} | saved absent
+  chatNotify setOn(false) -> ok | live {chatNotifications=false} | saved {chatNotifications=false}
+  chatNotify on -> false | live {chatNotifications=false} | saved {chatNotifications=false}
+  chatNotify setOn(true) -> ok | live {} | saved {}
+  chatNotify on -> true | live {} | saved {}
+[toggle notifyMention]
+  notifyMention on -> true | live {} | saved absent
+  notifyMention setOn(false) -> ok | live {chatNotifyMention=false} | saved {chatNotifyMention=false}
+  notifyMention on -> false | live {chatNotifyMention=false} | saved {chatNotifyMention=false}
+  notifyMention setOn(true) -> ok | live {} | saved {}
+  notifyMention on -> true | live {} | saved {}
+[toggle notifyInc]
+  notifyInc on -> true | live {} | saved absent
+  notifyInc setOn(false) -> ok | live {chatNotifyInc=false} | saved {chatNotifyInc=false}
+  notifyInc on -> false | live {chatNotifyInc=false} | saved {chatNotifyInc=false}
+  notifyInc setOn(true) -> ok | live {} | saved {}
+  notifyInc on -> true | live {} | saved {}
+[toggle notifyBed]
+  notifyBed on -> true | live {} | saved absent
+  notifyBed setOn(false) -> ok | live {chatNotifyBed=false} | saved {chatNotifyBed=false}
+  notifyBed on -> false | live {chatNotifyBed=false} | saved {chatNotifyBed=false}
+  notifyBed setOn(true) -> ok | live {} | saved {}
+  notifyBed on -> true | live {} | saved {}
+[toggle notifyBg]
+  notifyBg on -> true | live {} | saved absent
+  notifyBg setOn(false) -> ok | live {chatNotifyBg=false} | saved {chatNotifyBg=false}
+  notifyBg on -> false | live {chatNotifyBg=false} | saved {chatNotifyBg=false}
+  notifyBg setOn(true) -> ok | live {} | saved {}
+  notifyBg on -> true | live {} | saved {}
+[module chatUnlimited]
+  chatUnlimited on -> true | live {} | saved absent
+  chatUnlimited setOn(false) -> ok | live {chatUnlimited=false} | saved {chatUnlimited=false}
+  chatUnlimited on -> false | live {chatUnlimited=false} | saved {chatUnlimited=false}
+  chatUnlimited setOn(true) -> ok | live {} | saved {}
+  chatUnlimited on -> true | live {} | saved {}
+[module chatKeep]
+  chatKeep on -> true | live {} | saved absent
+  chatKeep setOn(false) -> ok | live {chatKeepHistory=false} | saved {chatKeepHistory=false}
+  chatKeep on -> false | live {chatKeepHistory=false} | saved {chatKeepHistory=false}
+  chatKeep setOn(true) -> ok | live {} | saved {}
+  chatKeep on -> true | live {} | saved {}
+[module chatCopy]
+  chatCopy on -> true | live {} | saved absent
+  chatCopy setOn(false) -> ok | live {chatCopy=false} | saved {chatCopy=false}
+  chatCopy on -> false | live {chatCopy=false} | saved {chatCopy=false}
+  chatCopy setOn(true) -> ok | live {} | saved {}
+  chatCopy on -> true | live {} | saved {}
+[module chatLong]
+  chatLong on -> true | live {} | saved absent
+  chatLong setOn(false) -> ok | live {chatLongMessages=false} | saved {chatLongMessages=false}
+  chatLong on -> false | live {chatLongMessages=false} | saved {chatLongMessages=false}
+  chatLong setOn(true) -> ok | live {} | saved {}
+  chatLong on -> true | live {} | saved {}
+[module chatBg (background chat)]
+  chatBg on -> true | live {} | saved absent
+  chatBg setOn(false) -> ok | live {hudBackgrounds={"chat":false}} | saved {hudBackgrounds={"chat":false}}
+  chatBg on -> false | live {hudBackgrounds={"chat":false}} | saved {hudBackgrounds={"chat":false}}
+  chatBg setOn(true) -> ok | live {} | saved {}
+  chatBg on -> true | live {} | saved {}
+[module incKey]
+  incKey on -> true | live {} | saved absent
+  incKey setOn(false) -> ok | live {pcIncKey=false} | saved {pcIncKey=false}
+  incKey on -> false | live {pcIncKey=false} | saved {pcIncKey=false}
+  incKey setOn(true) -> ok | live {} | saved {}
+  incKey on -> true | live {} | saved {}
+[module cobblifyChat]
+  cobblifyChat on -> true | live {} | saved absent
+  cobblifyChat setOn(false) -> ok | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat on -> false | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat setOn(true) -> ok | live {} | saved {}
+  cobblifyChat on -> true | live {} | saved {}
+[toggle chatParty]
+  chatParty on -> true | live {} | saved absent
+  chatParty setOn(false) -> ok | live {chatParty=false} | saved {chatParty=false}
+  chatParty on -> false | live {chatParty=false} | saved {chatParty=false}
+  chatParty setOn(true) -> ok | live {} | saved {}
+  chatParty on -> true | live {} | saved {}
+[toggle chatGlobal]
+  chatGlobal on -> false | live {} | saved absent
+  chatGlobal setOn(true) -> ok | live {chatGlobal=true} | saved {chatGlobal=true}
+  chatGlobal on -> true | live {chatGlobal=true} | saved {chatGlobal=true}
+  chatGlobal setOn(false) -> ok | live {} | saved {}
+  chatGlobal on -> false | live {} | saved {}
+[module stats]
+  stats on -> true | live {} | saved absent
+  stats setOn(false) -> ok | live {playerStats=false} | saved {playerStats=false}
+  stats on -> false | live {playerStats=false} | saved {playerStats=false}
+  stats setOn(true) -> ok | live {} | saved {}
+  stats on -> true | live {} | saved {}
+[toggle statsNametag]
+  statsNametag on -> true | live {} | saved absent
+  statsNametag setOn(false) -> ok | live {playerStatsNametag=false} | saved {playerStatsNametag=false}
+  statsNametag on -> false | live {playerStatsNametag=false} | saved {playerStatsNametag=false}
+  statsNametag setOn(true) -> ok | live {} | saved {}
+  statsNametag on -> true | live {} | saved {}
+[toggle statsTab]
+  statsTab on -> true | live {} | saved absent
+  statsTab setOn(false) -> ok | live {playerStatsTab=false} | saved {playerStatsTab=false}
+  statsTab on -> false | live {playerStatsTab=false} | saved {playerStatsTab=false}
+  statsTab setOn(true) -> ok | live {} | saved {}
+  statsTab on -> true | live {} | saved {}
+[toggle statsHover]
+  statsHover on -> true | live {} | saved absent
+  statsHover setOn(false) -> ok | live {playerStatsChatHover=false} | saved {playerStatsChatHover=false}
+  statsHover on -> false | live {playerStatsChatHover=false} | saved {playerStatsChatHover=false}
+  statsHover setOn(true) -> ok | live {} | saved {}
+  statsHover on -> true | live {} | saved {}
+[toggle statsChat]
+  statsChat on -> true | live {} | saved absent
+  statsChat setOn(false) -> ok | live {playerStatsChat=false} | saved {playerStatsChat=false}
+  statsChat on -> false | live {playerStatsChat=false} | saved {playerStatsChat=false}
+  statsChat setOn(true) -> ok | live {} | saved {}
+  statsChat on -> true | live {} | saved {}
+[toggle statsRank]
+  statsRank on -> true | live {} | saved absent
+  statsRank setOn(false) -> ok | live {playerStatsShowRank=false} | saved {playerStatsShowRank=false}
+  statsRank on -> false | live {playerStatsShowRank=false} | saved {playerStatsShowRank=false}
+  statsRank setOn(true) -> ok | live {} | saved {}
+  statsRank on -> true | live {} | saved {}
+[toggle statsReport]
+  statsReport on -> true | live {} | saved absent
+  statsReport setOn(false) -> ok | live {statsSweatReport=false} | saved {statsSweatReport=false}
+  statsReport on -> false | live {statsSweatReport=false} | saved {statsSweatReport=false}
+  statsReport setOn(true) -> ok | live {} | saved {}
+  statsReport on -> true | live {} | saved {}
+[module nickUtils]
+  nickUtils on -> true | live {} | saved absent
+  nickUtils setOn(false) -> ok | live {nickUtils=false} | saved {nickUtils=false}
+  nickUtils on -> false | live {nickUtils=false} | saved {nickUtils=false}
+  nickUtils setOn(true) -> ok | live {} | saved {}
+  nickUtils on -> true | live {} | saved {}
+[toggle nickNotify]
+  nickNotify on -> true | live {} | saved absent
+  nickNotify setOn(false) -> ok | live {nickNotify=false} | saved {nickNotify=false}
+  nickNotify on -> false | live {nickNotify=false} | saved {nickNotify=false}
+  nickNotify setOn(true) -> ok | live {} | saved {}
+  nickNotify on -> true | live {} | saved {}
+[toggle autoDenick]
+  autoDenick on -> true | live {} | saved absent
+  autoDenick setOn(false) -> ok | live {autoDenick=false} | saved {autoDenick=false}
+  autoDenick on -> false | live {autoDenick=false} | saved {autoDenick=false}
+  autoDenick setOn(true) -> ok | live {} | saved {}
+  autoDenick on -> true | live {} | saved {}
+[module tagUtils]
+  tagUtils on -> true | live {} | saved absent
+  tagUtils setOn(false) -> ok | live {tagUtils=false} | saved {tagUtils=false}
+  tagUtils on -> false | live {tagUtils=false} | saved {tagUtils=false}
+  tagUtils setOn(true) -> ok | live {} | saved {}
+  tagUtils on -> true | live {} | saved {}
+[toggle tagUrchin]
+  tagUrchin on -> true | live {} | saved absent
+  tagUrchin setOn(false) -> ok | live {urchinTags=false} | saved {urchinTags=false}
+  tagUrchin on -> false | live {urchinTags=false} | saved {urchinTags=false}
+  tagUrchin setOn(true) -> ok | live {} | saved {}
+  tagUrchin on -> true | live {} | saved {}
+[toggle tagTab]
+  tagTab on -> true | live {} | saved absent
+  tagTab setOn(false) -> ok | live {tagBadgeTab=false} | saved {tagBadgeTab=false}
+  tagTab on -> false | live {tagBadgeTab=false} | saved {tagBadgeTab=false}
+  tagTab setOn(true) -> ok | live {} | saved {}
+  tagTab on -> true | live {} | saved {}
+[toggle tagNametag]
+  tagNametag on -> true | live {} | saved absent
+  tagNametag setOn(false) -> ok | live {tagBadgeNametag=false} | saved {tagBadgeNametag=false}
+  tagNametag on -> false | live {tagBadgeNametag=false} | saved {tagBadgeNametag=false}
+  tagNametag setOn(true) -> ok | live {} | saved {}
+  tagNametag on -> true | live {} | saved {}
+[toggle tagChat]
+  tagChat on -> true | live {} | saved absent
+  tagChat setOn(false) -> ok | live {tagChatAlert=false} | saved {tagChatAlert=false}
+  tagChat on -> false | live {tagChatAlert=false} | saved {tagChatAlert=false}
+  tagChat setOn(true) -> ok | live {} | saved {}
+  tagChat on -> true | live {} | saved {}
+[toggle tagSound]
+  tagSound on -> true | live {} | saved absent
+  tagSound setOn(false) -> ok | live {tagAlertSound=false} | saved {tagAlertSound=false}
+  tagSound on -> false | live {tagAlertSound=false} | saved {tagAlertSound=false}
+  tagSound setOn(true) -> ok | live {} | saved {}
+  tagSound on -> true | live {} | saved {}
+[module autoGg]
+  autoGg on -> true | live {} | saved absent
+  autoGg setOn(false) -> ok | live {autoGg=false} | saved {autoGg=false}
+  autoGg on -> false | live {autoGg=false} | saved {autoGg=false}
+  autoGg setOn(true) -> ok | live {} | saved {}
+  autoGg on -> true | live {} | saved {}
+[module partyJoin]
+  partyJoin on -> true | live {} | saved absent
+  partyJoin setOn(false) -> ok | live {partyJoinAlert=false} | saved {partyJoinAlert=false}
+  partyJoin on -> false | live {partyJoinAlert=false} | saved {partyJoinAlert=false}
+  partyJoin setOn(true) -> ok | live {} | saved {}
+  partyJoin on -> true | live {} | saved {}
+[module split]
+  split on -> true | live {} | saved absent
+  split setOn(false) -> ok | live {splitEnabled=false} | saved {splitEnabled=false}
+  split on -> false | live {splitEnabled=false} | saved {splitEnabled=false}
+  split setOn(true) -> ok | live {} | saved {}
+  split on -> true | live {} | saved {}
+[toggle splitInbound]
+  splitInbound on -> false | live {} | saved absent
+  splitInbound setOn(true) -> ok | live {splitInbound=true} | saved {splitInbound=true}
+  splitInbound on -> true | live {splitInbound=true} | saved {splitInbound=true}
+  splitInbound setOn(false) -> ok | live {} | saved {}
+  splitInbound on -> false | live {} | saved {}
+[module rewind]
+  rewind on -> true | live {} | saved absent
+  rewind setOn(false) -> ok | live {rewind=false} | saved {rewind=false}
+  rewind on -> false | live {rewind=false} | saved {rewind=false}
+  rewind setOn(true) -> ok | live {} | saved {}
+  rewind on -> true | live {} | saved {}
+[toggle rewindRecord]
+  rewindRecord on -> true | live {} | saved absent
+  rewindRecord setOn(false) -> ok | live {rewindRecordGames=false} | saved {rewindRecordGames=false}
+  rewindRecord on -> false | live {rewindRecordGames=false} | saved {rewindRecordGames=false}
+  rewindRecord setOn(true) -> ok | live {} | saved {}
+  rewindRecord on -> true | live {} | saved {}
+[seg hudSize]
+  hudSize choice -> "Medium" | live {} | saved absent
+  hudSize setChoice("Small") -> ok | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75}
+  hudSize choice -> "Small" | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75}
+  hudSize setChoice("Medium") -> ok | live {} | saved {}
+  hudSize choice -> "Medium" | live {} | saved {}
+  hudSize setChoice("Large") -> ok | live {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5} | saved {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5}
+  hudSize choice -> "Large" | live {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5} | saved {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5}
+[seg guiSize]
+  guiSize choice -> "Large" | live {} | saved absent
+  guiSize setChoice("Small") -> ok | live {guiSize=0} | saved {guiSize=0}
+  guiSize choice -> "Small" | live {guiSize=0} | saved {guiSize=0}
+  guiSize setChoice("Medium") -> ok | live {guiSize=1} | saved {guiSize=1}
+  guiSize choice -> "Medium" | live {guiSize=1} | saved {guiSize=1}
+  guiSize setChoice("Large") -> ok | live {} | saved {}
+  guiSize choice -> "Large" | live {} | saved {}
+[seg font]
+  font choice -> "Minecraft" | live {} | saved absent
+  font setChoice("Minecraft") -> ok | live {} | saved {}
+  font choice -> "Minecraft" | live {} | saved {}
+  font setChoice("Modern") -> ok | live {guiFont="modern"} | saved {guiFont="modern"}
+  font choice -> "Modern" | live {guiFont="modern"} | saved {guiFont="modern"}
+[color accent]
+  accent color -> 0xC0DCFF | live {} | saved absent
+  accent setColor(0x123456) -> ok | live {guiAccent="#123456"} | saved absent
+  accent save() -> ok | live {guiAccent="#123456"} | saved {guiAccent="#123456"}
+  accent color -> 0x123456 | live {guiAccent="#123456"} | saved {guiAccent="#123456"}
+  accent setColor(0xFFFFFF) -> ok | live {guiAccent="#ffffff"} | saved {guiAccent="#123456"}
+  accent save() -> ok | live {guiAccent="#ffffff"} | saved {guiAccent="#ffffff"}
+  accent color -> 0xFFFFFF | live {guiAccent="#ffffff"} | saved {guiAccent="#ffffff"}
+
+## pass 1b: the Cobblify Chat master switch from each channel state, each fresh
+[module cobblifyChat from {"settingsVersion":6,"chatParty":false,"chatGlobal":false}]
+  cobblifyChat on -> false | live {chatParty=false} | saved absent
+  cobblifyChat setOn(true) -> ok | live {} | saved {}
+  cobblifyChat on -> true | live {} | saved {}
+  cobblifyChat setOn(false) -> ok | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat on -> false | live {chatParty=false} | saved {chatParty=false}
+[module cobblifyChat from {"settingsVersion":6,"chatParty":false,"chatGlobal":true}]
+  cobblifyChat on -> true | live {chatGlobal=true, chatParty=false} | saved absent
+  cobblifyChat setOn(false) -> ok | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat on -> false | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat setOn(true) -> ok | live {} | saved {}
+  cobblifyChat on -> true | live {} | saved {}
+[module cobblifyChat from {"settingsVersion":6,"chatParty":true,"chatGlobal":false}]
+  cobblifyChat on -> true | live {} | saved absent
+  cobblifyChat setOn(false) -> ok | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat on -> false | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat setOn(true) -> ok | live {} | saved {}
+  cobblifyChat on -> true | live {} | saved {}
+[module cobblifyChat from {"settingsVersion":6,"chatParty":true,"chatGlobal":true}]
+  cobblifyChat on -> true | live {chatGlobal=true} | saved absent
+  cobblifyChat setOn(false) -> ok | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat on -> false | live {chatParty=false} | saved {chatParty=false}
+  cobblifyChat setOn(true) -> ok | live {} | saved {}
+  cobblifyChat on -> true | live {} | saved {}
+
+## pass 2: initial reads on the non-default settings literal, each id fresh
+# literal: {"settingsVersion":6,"guiAccent":"teal","guiFont":"modern","guiSize":0,"defaultTextSize":2,"fpsLabel":1,"cpsLabel":2,"pingLabel":1,"pingUpdate":1,"tntFuseRadius":13,"blockOverlayColor":1295216383,"blockOverlayStyle":0,"teamUpgradesLayout":1,"ptMultiplier":2,"mbStrength":3,"handPosX":0.25,"handScale":1.5,"chatStackWindowSec":7.5,"potionStatusEnabled":true,"chatParty":false,"chatGlobal":true,"hudBackgrounds":{"potion":false}}
+[module potion]
+  potion on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle potionBg]
+  potionBg on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle potionInGame]
+  potionInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module armor]
+  armor on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle armorBg]
+  armorBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle armorInGame]
+  armorInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module inventory]
+  inventory on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle inventoryBg]
+  inventoryBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle inventoryInGame]
+  inventoryInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module genTimers]
+  genTimers on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle genTimersBg]
+  genTimersBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle genTimersInGame]
+  genTimersInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module keystrokes]
+  keystrokes on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle keystrokesBg]
+  keystrokesBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle keystrokesInGame]
+  keystrokesInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module fps]
+  fps on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle fpsBg]
+  fpsBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle fpsBrackets]
+  fpsBrackets on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg fpsLabel]
+  fpsLabel choice -> "Before" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module cps]
+  cps on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle cpsBg]
+  cpsBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle cpsBrackets]
+  cpsBrackets on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg cpsLabel]
+  cpsLabel choice -> "Off" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module ping]
+  ping on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle pingBg]
+  pingBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle pingBrackets]
+  pingBrackets on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg pingLabel]
+  pingLabel choice -> "Before" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg pingUpdate]
+  pingUpdate choice -> "Fast" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module mapInfo]
+  mapInfo on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle mapInfoBg]
+  mapInfoBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle mapInfoInGame]
+  mapInfoInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module teamUpgrades]
+  teamUpgrades on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle teamUpgradesBg]
+  teamUpgradesBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg teamUpgradesLayout]
+  teamUpgradesLayout choice -> "Full" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module session]
+  session on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle sessionBg]
+  sessionBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle sessionHold]
+  sessionHold on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module handPos]
+  handPos on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider handX]
+  handX number -> 0.25 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider handY]
+  handY number -> 0 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider handZ]
+  handZ number -> 0 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider handScale]
+  handScale number -> 1.5 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module tnt]
+  tnt on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg tntRadius]
+  tntRadius choice -> "15" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module noEsc]
+  noEsc on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module zoom]
+  zoom on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module noHurtCam]
+  noHurtCam on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module dynamicFov]
+  dynamicFov on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module toggleSprint]
+  toggleSprint on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module clutch]
+  clutch on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle clutchBlocks]
+  clutchBlocks on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module blockOverlay]
+  blockOverlay on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle boInGame]
+  boInGame on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle boSee]
+  boSee on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg boStyle]
+  boStyle choice -> "Outline" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider boOpacity]
+  boOpacity number -> 30 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[color boColor]
+  boColor color -> 0x336EFF | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module fullbright]
+  fullbright on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module itemPhysics]
+  itemPhysics on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module oldAnimations]
+  oldAnimations on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle oaBlockHit]
+  oaBlockHit on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle oaItemPosition]
+  oaItemPosition on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle oaSmoothSneak]
+  oaSmoothSneak on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle oaHearts]
+  oaHearts on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle oaRedArmor]
+  oaRedArmor on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module particles]
+  particles on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle ptAlwaysCrit]
+  ptAlwaysCrit on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle ptHideOwnPotion]
+  ptHideOwnPotion on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle ptHideBlockBreak]
+  ptHideBlockBreak on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg ptMultiplier]
+  ptMultiplier choice -> "2x" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module motionBlur]
+  motionBlur on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider mbStrength]
+  mbStrength number -> 3 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module ownNametag]
+  ownNametag on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module tabHF]
+  tabHF on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module scoreboardBg]
+  scoreboardBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module tabListBg]
+  tabListBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatStack]
+  chatStack on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle stackBlanks]
+  stackBlanks on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle stackTime]
+  stackTime on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider stackWindow]
+  stackWindow number -> 7.5 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatNotify]
+  chatNotify on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle notifyMention]
+  notifyMention on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle notifyInc]
+  notifyInc on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle notifyBed]
+  notifyBed on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle notifyBg]
+  notifyBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatUnlimited]
+  chatUnlimited on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatKeep]
+  chatKeep on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatCopy]
+  chatCopy on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatLong]
+  chatLong on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module chatBg]
+  chatBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module incKey]
+  incKey on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module cobblifyChat]
+  cobblifyChat on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle chatParty]
+  chatParty on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle chatGlobal]
+  chatGlobal on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module stats]
+  stats on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle statsNametag]
+  statsNametag on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle statsTab]
+  statsTab on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle statsHover]
+  statsHover on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle statsChat]
+  statsChat on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle statsRank]
+  statsRank on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle statsReport]
+  statsReport on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module nickUtils]
+  nickUtils on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle nickNotify]
+  nickNotify on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle autoDenick]
+  autoDenick on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module tagUtils]
+  tagUtils on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle tagUrchin]
+  tagUrchin on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle tagTab]
+  tagTab on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle tagNametag]
+  tagNametag on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle tagChat]
+  tagChat on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle tagSound]
+  tagSound on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module autoGg]
+  autoGg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module partyJoin]
+  partyJoin on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module split]
+  split on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle splitInbound]
+  splitInbound on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module rewind]
+  rewind on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle rewindRecord]
+  rewindRecord on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg hudSize]
+  hudSize choice -> "Large" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg guiSize]
+  guiSize choice -> "Small" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg font]
+  font choice -> "Modern" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[color accent]
+  accent color -> 0x02CAAB | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+
+## pass 3: an unknown id and a null id through the eight value methods, each id fresh
+[id "nonsense"]
+  "nonsense" on -> false | live {} | saved absent
+  "nonsense" setOn(true) -> ok | live {} | saved absent
+  "nonsense" choice -> "" | live {} | saved absent
+  "nonsense" setChoice("Small") -> throws java.lang.NullPointerException | live {} | saved absent
+  "nonsense" number -> 0 | live {} | saved absent
+  "nonsense" setNumber(1) -> ok | live {} | saved absent
+  "nonsense" save() -> ok | live {} | saved {}
+  "nonsense" color -> 0xFFFFFF | live {} | saved {}
+  "nonsense" setColor(0x123456) -> ok | live {} | saved {}
+  "nonsense" save() -> ok | live {} | saved {}
+[id null]
+  null on -> throws java.lang.NullPointerException | live {} | saved absent
+  null setOn(true) -> throws java.lang.NullPointerException | live {} | saved absent
+  null choice -> throws java.lang.NullPointerException | live {} | saved absent
+  null setChoice("Small") -> throws java.lang.NullPointerException | live {} | saved absent
+  null number -> throws java.lang.NullPointerException | live {} | saved absent
+  null setNumber(1) -> throws java.lang.NullPointerException | live {} | saved absent
+  null save() -> ok | live {} | saved {}
+  null color -> throws java.lang.NullPointerException | live {} | saved {}
+  null setColor(0x123456) -> throws java.lang.NullPointerException | live {} | saved {}
+  null save() -> ok | live {} | saved {}

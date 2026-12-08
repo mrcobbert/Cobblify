@@ -3,18 +3,14 @@ package com.bedwarsqol.gui;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.MotionBlur;
-import com.bedwarsqol.feature.MotionBlurRules;
-import com.bedwarsqol.feature.ParticleRules;
 import com.bedwarsqol.feature.SessionHoldKey;
 import com.bedwarsqol.feature.SessionStatsWatch;
-import com.bedwarsqol.gui.render.GuiTheme;
 import com.bedwarsqol.gui.sheet.SheetSchema;
 import com.bedwarsqol.gui.sheet.SheetValues;
 import com.bedwarsqol.gui.sheet.SheetLayout;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.hud.HudModuleState;
 import com.bedwarsqol.hud.HudModules;
-import com.bedwarsqol.hud.TextModules;
 import com.bedwarsqol.rewind.RewindDir;
 import com.bedwarsqol.stats.StatsCache;
 import net.minecraft.client.Minecraft;
@@ -32,9 +28,6 @@ import java.util.Map;
  * HUD item ({@link SheetSchema#hudItem}) through {@link HudModules}.
  */
 final class SettingsBindings implements SheetValues {
-
-    private static final String[] SIZES = {"Small", "Medium", "Large"};
-    private static final int[] TNT_RADII = {5, 10, 15, 20, 30};
 
     static ClientSettings settings() {
         if (BedwarsQol.config == null) {
@@ -116,96 +109,9 @@ final class SettingsBindings implements SheetValues {
         ClientSettings c = settings();
         String item = SheetSchema.hudItem(id);
         if (item != null) return HudModules.background(c, item);
-        switch (id) {
-            case "potion": return c.potionStatusEnabled;
-            case "potionInGame": return c.potionInGameOnly;
-            case "armor": return c.armorTypeEnabled;
-            case "armorInGame": return c.armorInGameOnly;
-            case "inventory": return c.inventoryHudEnabled;
-            case "inventoryInGame": return c.inventoryInGameOnly;
-            case "genTimers": return c.genTimersEnabled;
-            case "genTimersInGame": return c.genTimersInGameOnly;
-            case "keystrokes": return c.keystrokesEnabled;
-            case "keystrokesInGame": return c.keystrokesInGameOnly;
-            case "session": return c.sessionStatsEnabled;
-            case "sessionHold": return c.sessionStatsHoldKey;
-            case "mapInfo": return c.heightLimitEnabled;
-            case "mapInfoInGame": return c.heightLimitInGameOnly;
-            case "teamUpgrades": return c.teamUpgradesEnabled;
-            case "fps": return c.fpsEnabled;
-            case "cps": return c.cpsEnabled;
-            case "ping": return c.pingEnabled;
-            case "fpsBrackets": return c.fpsBrackets;
-            case "cpsBrackets": return c.cpsBrackets;
-            case "pingBrackets": return c.pingBrackets;
-            case "handPos": return c.handPositionEnabled;
-            case "tnt": return c.tntFuseEnabled;
-            case "noEsc": return c.suppressEscMenu;
-            case "clutch": return c.clutchPractice;
-            case "clutchBlocks": return c.clutchBlockDamage;
-            case "zoom": return c.zoomEnabled;
-            case "noHurtCam": return c.noHurtCam;
-            case "toggleSprint": return c.toggleSprintEnabled;
-            case "dynamicFov": return c.dynamicFov;
-            case "blockOverlay": return c.blockOverlayEnabled;
-            case "boSee": return c.blockOverlaySeeThrough;
-            case "boInGame": return c.blockOverlayInGameOnly;
-            case "ownNametag": return c.ownNametag;
-            case "fullbright": return c.fullbright;
-            case "itemPhysics": return c.itemPhysics;
-            case "oldAnimations": return c.oldAnimations;
-            case "oaBlockHit": return c.oaBlockHit;
-            case "oaItemPosition": return c.oaItemPosition;
-            case "oaSmoothSneak": return c.oaSmoothSneak;
-            case "oaHearts": return c.oaHearts;
-            case "oaRedArmor": return c.oaRedArmor;
-            case "particles": return c.particles;
-            case "motionBlur": return c.motionBlur;
-            case "ptAlwaysCrit": return c.ptAlwaysCrit;
-            case "ptHideOwnPotion": return c.ptHideOwnPotion;
-            case "ptHideBlockBreak": return c.ptHideBlockBreak;
-            case "tabHF": return c.tabHideHeaderFooter;
-            case "chatStack": return c.chatStackSpam;
-            case "stackTime": return c.chatStackTimeBased;
-            case "stackBlanks": return c.chatStackIgnoreBlanks;
-            case "chatNotify": return c.chatNotifications;
-            case "notifyMention": return c.chatNotifyMention;
-            case "notifyInc": return c.chatNotifyInc;
-            case "notifyBed": return c.chatNotifyBed;
-            case "notifyBg": return c.chatNotifyBg;
-            case "chatUnlimited": return c.chatUnlimited;
-            case "chatKeep": return c.chatKeepHistory;
-            case "chatCopy": return c.chatCopy;
-            case "chatLong": return c.chatLongMessages;
-            case "incKey": return c.pcIncKey;
-            case "stats": return c.playerStats;
-            case "statsNametag": return c.playerStatsNametag;
-            case "statsTab": return c.playerStatsTab;
-            case "statsHover": return c.playerStatsChatHover;
-            case "statsChat": return c.playerStatsChat;
-            case "statsRank": return c.playerStatsShowRank;
-            case "statsReport": return c.statsSweatReport;
-            case "nickUtils": return c.nickUtils;
-            case "nickNotify": return c.nickNotify;
-            case "autoDenick": return c.autoDenick;
-            case "tagUtils": return c.tagUtils;
-            case "tagUrchin": return c.urchinTags;
-            case "tagTab": return c.tagBadgeTab;
-            case "tagNametag": return c.tagBadgeNametag;
-            case "tagChat": return c.tagChatAlert;
-            case "tagSound": return c.tagAlertSound;
-            case "autoGg": return c.autoGg;
-            case "partyJoin": return c.partyJoinAlert;
-            case "split": return c.splitEnabled;
-            case "splitInbound": return c.splitInbound;
-            case "rewind": return c.rewind;
-            case "rewindRecord": return c.rewindRecordGames;
-            // Cobblify Chat's own switch is on while either channel is (both off: no connection).
-            case "cobblifyChat": return c.chatParty || c.chatGlobal;
-            case "chatParty": return c.chatParty;
-            case "chatGlobal": return c.chatGlobal;
-            default: return false;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Stored<Boolean> flag = SheetSchema.flag(id);
+        return flag != null && flag.get(c);
     }
 
     @Override
@@ -226,107 +132,19 @@ final class SettingsBindings implements SheetValues {
             if (v) BedwarsHudRenderer.show(Minecraft.getMinecraft(), c, items);
             else BedwarsHudRenderer.pinShownAuto(Minecraft.getMinecraft(), c, items);
         }
+        SheetSchema.Stored<Boolean> flag = SheetSchema.flag(id);
+        if (flag == null) return;
+        flag.set(c, v);
         switch (id) {
-            case "potion": c.potionStatusEnabled = v; break;
-            case "potionInGame": c.potionInGameOnly = v; break;
-            case "armor": c.armorTypeEnabled = v; break;
-            case "armorInGame": c.armorInGameOnly = v; break;
-            case "inventory": c.inventoryHudEnabled = v; break;
-            case "inventoryInGame": c.inventoryInGameOnly = v; break;
-            case "genTimers": c.genTimersEnabled = v; break;
-            case "genTimersInGame": c.genTimersInGameOnly = v; break;
-            case "keystrokes": c.keystrokesEnabled = v; break;
-            case "keystrokesInGame": c.keystrokesInGameOnly = v; break;
-            case "session": c.sessionStatsEnabled = v; break;
-            case "sessionHold": c.sessionStatsHoldKey = v; break;
-            case "mapInfo": c.heightLimitEnabled = v; break;
-            case "mapInfoInGame": c.heightLimitInGameOnly = v; break;
-            case "teamUpgrades": c.teamUpgradesEnabled = v; break;
-            case "fps": c.fpsEnabled = v; break;
-            case "cps": c.cpsEnabled = v; break;
-            case "ping": c.pingEnabled = v; break;
-            case "fpsBrackets": c.fpsBrackets = v; break;
-            case "cpsBrackets": c.cpsBrackets = v; break;
-            case "pingBrackets": c.pingBrackets = v; break;
-            case "handPos": c.handPositionEnabled = v; break;
-            case "tnt": c.tntFuseEnabled = v; break;
-            case "noEsc": c.suppressEscMenu = v; break;
-            case "clutch": c.clutchPractice = v; break;
-            case "clutchBlocks": c.clutchBlockDamage = v; break;
-            case "zoom": c.zoomEnabled = v; break;
-            case "noHurtCam": c.noHurtCam = v; break;
-            case "toggleSprint": c.toggleSprintEnabled = v; break;
-            case "dynamicFov": c.dynamicFov = v; break;
-            case "blockOverlay": c.blockOverlayEnabled = v; break;
-            case "boSee": c.blockOverlaySeeThrough = v; break;
-            case "boInGame": c.blockOverlayInGameOnly = v; break;
-            case "ownNametag": c.ownNametag = v; break;
-            case "fullbright": c.fullbright = v; break;
-            case "itemPhysics": c.itemPhysics = v; break;
-            case "oldAnimations": c.oldAnimations = v; break;
-            case "oaBlockHit": c.oaBlockHit = v; break;
-            case "oaItemPosition": c.oaItemPosition = v; break;
-            case "oaSmoothSneak": c.oaSmoothSneak = v; break;
-            case "oaHearts": c.oaHearts = v; break;
-            case "oaRedArmor": c.oaRedArmor = v; break;
-            case "particles": c.particles = v; break;
             case "motionBlur":
-                c.motionBlur = v;
                 if (!v) MotionBlur.release(); // frees the texture and program; the hook then never touches GL
                 break;
-            case "ptAlwaysCrit": c.ptAlwaysCrit = v; break;
-            case "ptHideOwnPotion": c.ptHideOwnPotion = v; break;
-            case "ptHideBlockBreak": c.ptHideBlockBreak = v; break;
-            case "tabHF": c.tabHideHeaderFooter = v; break;
-            case "chatStack": c.chatStackSpam = v; break;
-            case "stackTime": c.chatStackTimeBased = v; break;
-            case "stackBlanks": c.chatStackIgnoreBlanks = v; break;
-            case "chatNotify": c.chatNotifications = v; break;
-            case "notifyMention": c.chatNotifyMention = v; break;
-            case "notifyInc": c.chatNotifyInc = v; break;
-            case "notifyBed": c.chatNotifyBed = v; break;
-            case "notifyBg": c.chatNotifyBg = v; break;
-            case "chatUnlimited": c.chatUnlimited = v; break;
-            case "chatKeep": c.chatKeepHistory = v; break;
-            case "chatCopy": c.chatCopy = v; break;
-            case "chatLong": c.chatLongMessages = v; break;
-            case "incKey": c.pcIncKey = v; break;
-            case "stats": c.playerStats = v; break;
-            case "statsNametag": c.playerStatsNametag = v; break;
-            case "statsTab": c.playerStatsTab = v; break;
-            case "statsHover": c.playerStatsChatHover = v; break;
-            case "statsChat": c.playerStatsChat = v; break;
-            case "statsRank": c.playerStatsShowRank = v; break;
-            case "statsReport": c.statsSweatReport = v; break;
-            case "nickUtils": c.nickUtils = v; break;
-            case "nickNotify": c.nickNotify = v; break;
-            case "autoDenick": c.autoDenick = v; break;
             case "tagUtils":
-                c.tagUtils = v;
+            case "tagUrchin":
                 StatsCache.invalidateUrchinResolution();
                 break;
-            case "tagUrchin": c.urchinTags = v; StatsCache.invalidateUrchinResolution(); break;
-            case "tagTab": c.tagBadgeTab = v; break;
-            case "tagNametag": c.tagBadgeNametag = v; break;
-            case "tagChat": c.tagChatAlert = v; break;
-            case "tagSound": c.tagAlertSound = v; break;
-            case "autoGg": c.autoGg = v; break;
-            case "partyJoin": c.partyJoinAlert = v; break;
-            case "split": c.splitEnabled = v; break;
-            case "splitInbound": c.splitInbound = v; break;
-            case "rewind": c.rewind = v; break;
-            case "rewindRecord": c.rewindRecordGames = v; break;
-            case "cobblifyChat":
-                if (!v) {
-                    c.chatParty = false;
-                    c.chatGlobal = false;
-                } else if (!c.chatParty && !c.chatGlobal) {
-                    c.chatParty = true; // Global stays opt-in
-                }
+            default:
                 break;
-            case "chatParty": c.chatParty = v; break;
-            case "chatGlobal": c.chatGlobal = v; break;
-            default: return;
         }
         c.save();
     }
@@ -334,99 +152,55 @@ final class SettingsBindings implements SheetValues {
     @Override
     public String choice(String id) {
         ClientSettings c = settings();
-        switch (id) {
-            case "tntRadius": return String.valueOf(TNT_RADII[nearest(TNT_RADII, c.tntFuseRadius)]);
-            case "boStyle": return SheetSchema.row(id).options()[clamp(c.blockOverlayStyle, 0, 2)];
-            case "teamUpgradesLayout": return SheetSchema.row(id).options()[clamp(c.teamUpgradesLayout, 0, 1)];
-            case "fpsLabel": return TextModules.Label.of(c.fpsLabel).text;
-            case "cpsLabel": return TextModules.Label.of(c.cpsLabel).text;
-            case "pingLabel": return TextModules.Label.of(c.pingLabel).text;
-            case "pingUpdate": return SheetSchema.row(id).options()[c.pingUpdate == ClientSettings.PING_UPDATE_FAST ? 1 : 0];
-            case "ptMultiplier": return SheetSchema.row(id).options()[ParticleRules.clampMultiplier(c.ptMultiplier) - 1];
-            case "hudSize": return SIZES[clamp(c.defaultTextSize, 0, 2)];
-            case "guiSize": return SIZES[clamp(c.guiSize, 0, 2)];
-            case "font": return c.minecraftFont() ? "Minecraft" : "Modern";
-            default: return "";
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        return r == null || r.choice() == null ? "" : r.choice().get(c);
     }
 
     @Override
     public void setChoice(String id, String option) {
         ClientSettings c = settings();
-        String[] opts = SheetSchema.row(id).options();
+        SheetSchema.Row r = SheetSchema.row(id);
+        String[] opts = r.options(); // an unknown or null id throws here, as it always did
         int i = 0;
         while (i < opts.length && !opts[i].equals(option)) i++;
         if (i == opts.length) return;
-        switch (id) {
-            case "tntRadius": c.tntFuseRadius = TNT_RADII[i]; break;
-            case "boStyle": c.blockOverlayStyle = i; break;
-            case "teamUpgradesLayout": c.teamUpgradesLayout = i; break;
-            case "fpsLabel": c.fpsLabel = TextModules.Label.named(option).ordinal(); break;
-            case "cpsLabel": c.cpsLabel = TextModules.Label.named(option).ordinal(); break;
-            case "pingLabel": c.pingLabel = TextModules.Label.named(option).ordinal(); break;
-            case "pingUpdate": c.pingUpdate = i == 1 ? ClientSettings.PING_UPDATE_FAST : ClientSettings.PING_UPDATE_NORMAL; break;
-            case "ptMultiplier": c.ptMultiplier = ParticleRules.MIN_MULTIPLIER + i; break;
-            case "hudSize": c.setHudSize(i); break;
-            case "guiSize": c.guiSize = i; break;
-            case "font": c.guiFont = "Minecraft".equals(option) ? GuiTheme.FONT_MINECRAFT : GuiTheme.FONT_MODERN; break;
-            default: return;
-        }
+        if (r.choice() == null) return;
+        r.choice().set(c, i, option);
         c.save();
     }
 
     @Override
     public int color(String id) {
         ClientSettings c = settings();
-        switch (id) {
-            case "accent": return GuiTheme.color(c.guiAccent) & 0xFFFFFF;
-            case "boColor": return c.blockOverlayColor & 0xFFFFFF;
-            default: return 0xFFFFFF;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        return r == null || r.tint() == null ? 0xFFFFFF : r.tint().get(c);
     }
 
     /** Like a number, a colour is written by {@link #save()}: a drag across the picker writes the file once. */
     @Override
     public void setColor(String id, int rgb) {
         ClientSettings c = settings();
-        switch (id) {
-            case "accent": c.guiAccent = GuiTheme.hexToken(rgb); break;
-            case "boColor": c.blockOverlayColor = (c.blockOverlayColor & 0xFF000000) | (rgb & 0xFFFFFF); break;
-            default: break;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        if (r != null && r.tint() != null) r.tint().set(c, rgb);
     }
 
     @Override
     public double number(String id) {
         ClientSettings c = settings();
-        switch (id) {
-            case "handX": return c.handPosX;
-            case "handY": return c.handPosY;
-            case "handZ": return c.handPosZ;
-            case "handScale": return c.handScale;
-            case "stackWindow": return c.chatStackWindowSec;
-            // the highlight's alpha as a percentage
-            case "boOpacity": return Math.round(((c.blockOverlayColor >>> 24) & 0xFF) * 100.0 / 255.0);
-            case "mbStrength": return MotionBlurRules.clampStrength(c.mbStrength);
-            default: return 0;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        return r == null || r.number() == null ? 0 : r.number().get(c);
     }
 
     @Override
     public void setNumber(String id, double v) {
         ClientSettings c = settings();
-        float f = (float) v;
-        switch (id) {
-            case "handX": c.handPosX = f; break;
-            case "handY": c.handPosY = f; break;
-            case "handZ": c.handPosZ = f; break;
-            case "handScale": c.handScale = f; break;
-            case "stackWindow": c.chatStackWindowSec = f; break;
-            case "boOpacity":
-                c.blockOverlayColor = (c.blockOverlayColor & 0x00FFFFFF) | ((int) Math.round(v * 255.0 / 100.0) << 24);
-                break;
-            case "mbStrength": c.mbStrength = MotionBlurRules.clampStrength((int) Math.round(v)); break;
-            default: break;
-        }
+        if (id == null) throw new NullPointerException(); // as the switch on the id did
+        SheetSchema.Row r = SheetSchema.row(id);
+        if (r != null && r.number() != null) r.number().set(c, v);
     }
 
     @Override
@@ -474,17 +248,5 @@ final class SettingsBindings implements SheetValues {
         BedwarsHudRenderer.resetPositions(Minecraft.getMinecraft(), c);
         c.save();
         EditHudGui.offerUndo(before, HudModules.snapshot(c));
-    }
-
-    private static int nearest(int[] values, int v) {
-        int best = 0;
-        for (int i = 1; i < values.length; i++) {
-            if (Math.abs(values[i] - v) < Math.abs(values[best] - v)) best = i;
-        }
-        return best;
-    }
-
-    private static int clamp(int v, int lo, int hi) {
-        return v < lo ? lo : Math.min(hi, v);
     }
 }
