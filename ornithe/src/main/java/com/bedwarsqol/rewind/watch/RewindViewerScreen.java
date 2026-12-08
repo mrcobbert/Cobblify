@@ -33,7 +33,7 @@ import java.util.List;
  * hit tests are {@link ViewerLayout}'s, drawing {@link RewindPainter#bar} and {@link RewindPainter#flySpeed}, in GUI px
  * (one sheet unit per GUI pixel); keys are {@link ViewerKeys}'s. The bar sits at the bottom edge (it covers the
  * hotbar only while it shows) and fades 2 s after the mouse stops ({@link BarFade}). The playback parts draw
- * in two slots ({@link RewindPlayback#drawUnder} before the bar, {@link RewindPlayback#drawOver} after it).
+ * before the bar ({@link RewindPlayback#drawUnder}).
  *
  * <ul>
  *   <li>Keys: Space (your view) and K play/pause; Left/Right 5 s, with Shift 30 s; comma/period previous/next marker
@@ -253,7 +253,6 @@ public final class RewindViewerScreen extends RewindScreen {
         }
         canvas.end();
         drawFaces(RewindPainter.faces(layout, s), alpha);
-        RewindPlayback.drawOver(width, height, mouseX, mouseY, partialTicks);
     }
 
     private SheetColors.Shades accent(ClientSettings cfg) {

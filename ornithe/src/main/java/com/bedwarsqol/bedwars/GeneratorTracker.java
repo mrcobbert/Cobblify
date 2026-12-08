@@ -63,16 +63,6 @@ public final class GeneratorTracker {
         return predict(emeraldValue, emeraldTime, emeraldInterval);
     }
 
-    /** Diamond generator tier (1/2/3), or {@code -1} if never seen. Shared map-wide. */
-    public static int diamondTier() {
-        return diamondTierV;
-    }
-
-    /** Emerald generator tier (1/2/3), or {@code -1} if never seen. Shared map-wide. */
-    public static int emeraldTier() {
-        return emeraldTierV;
-    }
-
     public static void reset() {
         diamondValue = -1;
         diamondInterval = -1;

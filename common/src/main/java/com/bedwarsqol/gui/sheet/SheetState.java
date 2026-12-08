@@ -37,7 +37,4 @@ public final class SheetState {
     public boolean searching() {
         return !query.trim().isEmpty();
     }
-
-    /** Where Esc backs out to, one step at a time: capture, then confirm, then search, then close. */
-    public static final int ESC_CAPTURE = 1, ESC_CONFIRM = 2, ESC_SEARCH = 3, ESC_CLOSE = 4;
 }

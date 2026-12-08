@@ -62,11 +62,6 @@ public final class TeamUpgradeCatalog {
             this.four = four;
         }
 
-        /** Every tier the catalogue has a name for, including a rotating one. */
-        public int tierCount() {
-            return tierNames.length;
-        }
-
         /** The chat/shop name of {@code tier}, or null when the catalogue has none. */
         public String tierName(int tier) {
             return tier >= 1 && tier <= tierNames.length ? tierNames[tier - 1] : null;

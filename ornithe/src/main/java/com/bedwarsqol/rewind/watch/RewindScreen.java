@@ -42,11 +42,6 @@ public abstract class RewindScreen extends GuiScreen {
         super.handleInput();
     }
 
-    /** Vanilla's {@code GuiScreen.drawScreen} (buttons and labels), for subclasses that use them. */
-    protected final void drawVanilla(int mouseX, int mouseY, float partialTicks) {
-        super.drawScreen(mouseX, mouseY, partialTicks);
-    }
-
     /** Draws the screen (after this frame's input). */
     protected abstract void drawRewind(int mouseX, int mouseY, float partialTicks);
 }

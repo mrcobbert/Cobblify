@@ -319,17 +319,6 @@ public final class RewindPlayback implements ClientOps {
         }
     }
 
-    /** The viewer's overlay slot (over the bar). */
-    static void drawOver(int width, int height, int mouseX, int mouseY, float partial) {
-        for (int i = 0; i < PARTS.size(); i++) {
-            try {
-                PARTS.get(i).drawOver(width, height, mouseX, mouseY, partial);
-            } catch (Throwable t) {
-                partFailed(PARTS.get(i), "drawOver", t);
-            }
-        }
-    }
-
     /** Keys 3 / Shift+3: the first part that rides another player. */
     public static boolean cyclePlayer(int direction) {
         if (!active()) {

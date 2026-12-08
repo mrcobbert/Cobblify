@@ -8,8 +8,4 @@ public enum OutgoingChatPriority {
     MANUAL,
     INC,
     AUTO;
-
-    public boolean beats(OutgoingChatPriority other) {
-        return other != null && this.ordinal() < other.ordinal();
-    }
 }
