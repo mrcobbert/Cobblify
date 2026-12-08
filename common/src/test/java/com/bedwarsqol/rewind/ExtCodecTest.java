@@ -335,7 +335,7 @@ public class ExtCodecTest {
         assertEquals(RewindFormat.SETTING_TYPE_F32, RewindFormat.settingType(RewindFormat.SETTING_GAMMA));
         assertEquals(RewindFormat.SETTING_TYPE_STRING, RewindFormat.settingType(RewindFormat.SETTING_GUI_ACCENT));
         assertEquals(RewindFormat.SETTING_TYPE_VARINT, RewindFormat.settingType(RewindFormat.SETTING_GUI_SCALE));
-        for (int item = RewindFormat.HUD_POTION; item <= RewindFormat.HUD_ITEM_TAB_LIST; item++) {
+        for (int item = RewindFormat.HUD_POTION; item <= RewindFormat.HUD_LAST; item++) {
             for (int field = 0; field < RewindFormat.HUD_FIELDS; field++) {
                 int k = RewindFormat.settingHudKey(item, field);
                 assertTrue(k + " fits a u8", k >= RewindFormat.SETTING_HUD_BASE && k <= 0xFF);
@@ -349,6 +349,37 @@ public class ExtCodecTest {
             }
         }
         assertEquals(-1, RewindFormat.settingHudItem(RewindFormat.SETTING_FOV));
+    }
+
+    /**
+     * The SETTINGS key is one byte, so the HUD item keys stop at item 17. An 18th item fails here first, with the
+     * reason, instead of at class load somewhere that indexes by key.
+     */
+    @Test
+    public void hudItemsFitTheOneByteSettingsKey() {
+        assertEquals(0x100, RewindFormat.SETTING_KEYS);
+        assertEquals(17, RewindFormat.HUD_ITEM_CAPACITY);
+        int lastKeyOfCapacity = RewindFormat.SETTING_HUD_BASE
+                + RewindFormat.HUD_ITEM_CAPACITY * RewindFormat.HUD_FIELDS - 1;
+        assertTrue(lastKeyOfCapacity <= 0xFF);
+        assertTrue(lastKeyOfCapacity + RewindFormat.HUD_FIELDS > 0xFF);
+        assertTrue("RewindFormat names " + RewindFormat.HUD_LAST + " HUD items, but the SETTINGS key is one byte: room"
+                        + " for " + RewindFormat.HUD_ITEM_CAPACITY + " (a wider key is a format change)",
+                RewindFormat.HUD_LAST <= RewindFormat.HUD_ITEM_CAPACITY);
+        try {
+            RewindFormat.settingHudKey(RewindFormat.HUD_LAST + 1, 0);
+            fail("an item past the last has no key");
+        } catch (IllegalArgumentException expected) {
+            // not an item
+        }
+    }
+
+    /** {@code HUD_LAST} is the highest id the name table holds: raising one without the other fails here. */
+    @Test
+    public void hudLastIsTheLastNamedItem() {
+        assertEquals(15, RewindFormat.HUD_LAST);
+        assertTrue(RewindFormat.hudModuleName(RewindFormat.HUD_LAST) != null);
+        assertEquals(null, RewindFormat.hudModuleName(RewindFormat.HUD_LAST + 1));
     }
 
     @Test
