@@ -171,10 +171,6 @@ fn pref_path(home: &Path) -> PathBuf {
     cobblify_dir(home).join(PREF_FILE)
 }
 
-fn lock_path(home: &Path) -> PathBuf {
-    cobblify_dir(home).join(LOCK_FILE)
-}
-
 /// Ensure `~/.cobblify` exists and is a directory before opening the lock.
 pub fn ensure_cobblify_dir(home: &Path) -> Result<PathBuf, PreferenceReadError> {
     let dir = cobblify_dir(home);

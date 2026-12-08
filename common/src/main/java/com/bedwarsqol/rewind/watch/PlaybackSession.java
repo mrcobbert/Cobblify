@@ -998,11 +998,6 @@ public final class PlaybackSession {
         return export != null;
     }
 
-    /** The running export's plan, or null. */
-    public ExportPlan exportPlan() {
-        return export;
-    }
-
     /**
      * The index of the export frame this game-loop pass draws (0 to {@code frames - 1}; decided at its
      * {@link #frameStart}, so it stays the same until the next one), or -1: no export, before frame 0 (the seek and

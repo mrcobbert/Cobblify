@@ -259,21 +259,6 @@ public final class LobbyExport {
         }
     }
 
-    /** Strip Minecraft {@code §x} color codes from a rank label, leaving plain text (e.g. {@code [MVP+]}). */
-    public static String stripColors(String s) {
-        if (s == null || s.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '§' && i + 1 < s.length()) {
-                i++; // skip the code char too
-                continue;
-            }
-            sb.append(c);
-        }
-        return sb.toString();
-    }
-
     // ---- contract DTOs (field names ARE the JSON keys; do not rename) ----
 
     /**

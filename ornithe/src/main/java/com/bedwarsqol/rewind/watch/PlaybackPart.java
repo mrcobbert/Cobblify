@@ -24,7 +24,7 @@ import net.minecraft.client.network.NetworkPlayerInfo;
  *   <li>Per drawn frame: {@link #timed} for each time-scoped extension record (SOUND, TAP, VIEW, MOUSE, CHAT_INPUT,
  *       FOV, INPUT) whose stamp playback time has reached, never during a catch-up or seek (read state such as the
  *       recorded VIEW by time from {@code LoadedRecording.ext()} after a seek); then {@link #frame} after the camera
- *       took its pose; {@link #drawUnder} under the viewer bar and {@link #drawOver} over it.</li>
+ *       took its pose; {@link #drawUnder} under the viewer bar.</li>
  *   <li>{@link #viewChanged()}: the view changed ({@link ViewState}: your view, free camera, ridden, F5, clean
  *       view), applied at once even while paused.</li>
  *   <li>{@link #exportStart()}: an export's start has landed, before its pre-roll.</li>
@@ -73,10 +73,6 @@ public interface PlaybackPart {
 
     /** The viewer's underlay: drawn before the bar, in GUI pixels ({@code width} x {@code height}). */
     default void drawUnder(int width, int height, int mouseX, int mouseY, float partial) {
-    }
-
-    /** The viewer's overlay: drawn after the bar. */
-    default void drawOver(int width, int height, int mouseX, int mouseY, float partial) {
     }
 
     /** Key 3 ({@code direction} 1) or Shift+3 (-1): ride the next or previous player. @return true if handled */

@@ -117,7 +117,6 @@ release jar; ignore the `-dev.jar`, which is unremapped). The version is
 
 ## Credits
 
-- [Tabler Icons](https://tabler.io/icons) (MIT) — settings nav icons.
 - [Inter](https://rsms.me/inter/) (SIL OFL) — UI font.
 
 

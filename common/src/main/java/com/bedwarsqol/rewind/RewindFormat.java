@@ -566,10 +566,6 @@ public final class RewindFormat {
         return Float.intBitsToFloat(getInt(b, off));
     }
 
-    public static double getDouble(byte[] b, int off) {
-        return Double.longBitsToDouble(getLong(b, off));
-    }
-
     /** A payload that breaks the format: never an index exception, always this. */
     public static final class FormatException extends RuntimeException {
         private static final long serialVersionUID = 1L;

@@ -79,13 +79,6 @@ public final class BedwarsQolFont {
         return Math.max(1, Math.round(scale * sf)) / (float) sf;
     }
 
-    /** As {@link #textScale}, but rounding down in Minecraft's font: for text that must fit a fixed space. */
-    public static float textScaleAtMost(float scale) {
-        if (!minecraft()) return scale;
-        int sf = scaleFactor();
-        return Math.max(1, (int) Math.floor(scale * sf + 1e-3f)) / (float) sf;
-    }
-
     /**
      * The scale a HUD module's text is laid out and drawn at: {@code scale} itself, in Minecraft's font at least one
      * device pixel per font pixel. Between whole steps it is drawn sharp ({@link SharpText}); draw it with
@@ -104,16 +97,6 @@ public final class BedwarsQolFont {
     /** Minecraft shadows light text; under dark text (on a pale accent) a shadow only smudges it. */
     private static boolean shadowed(int argb) {
         return ((argb >> 16) & 255) + ((argb >> 8) & 255) + (argb & 255) >= 3 * 0x40;
-    }
-
-    /**
-     * {@code s} in Minecraft's font over a shadow in {@code shadow}, one font pixel down and right, for text on a
-     * coloured surface: vanilla darkens the text's own colour, which under dark text only smudges it. Minecraft's
-     * font only; the modern font draws nothing here.
-     */
-    public static void drawMinecraftOver(String s, float x, float y, float scale, int color, int shadow) {
-        FontRenderer fr = Minecraft.getMinecraft().fontRendererObj;
-        if (minecraft() && fr != null) drawMinecraft(fr, s, x, y, snapped(scale), color, true, shadow, false);
     }
 
     /** Device pixels per font pixel for {@code scale} snapped to a whole step ({@link #textScale}). */
@@ -166,23 +149,6 @@ public final class BedwarsQolFont {
         GlStateManager.popMatrix();
         if (!alphaTest) GlStateManager.disableAlpha(); // it turns the test on, which would drop faint fills after it
         GlStateManager.color(1f, 1f, 1f, 1f);
-    }
-
-    /** Top offset (px at {@code scale}) of a capital glyph within the line box — the empty gap above the
-     *  caps. With {@link #capHeight} this gives the visible (cap-top → baseline) bounds, so callers can
-     *  optically centre text by its visible mass instead of the full line box, which reserves unused
-     *  descender space and makes centred text read slightly high. Measured from 'H'; falls back to 0. */
-    public static float capTop(float scale, Weight weight) {
-        Face f = face(weight);
-        f.ensure();
-        return (f.ready && f.has['H']) ? f.gyo['H'] * f.k * scale : 0f;
-    }
-
-    /** Visible cap height (px at {@code scale}), measured from 'H'. Falls back to the full line height. */
-    public static float capHeight(float scale, Weight weight) {
-        Face f = face(weight);
-        f.ensure();
-        return (f.ready && f.has['H']) ? f.gh['H'] * f.k * scale : height(scale);
     }
 
     public static float width(String s) {
@@ -244,7 +210,7 @@ public final class BedwarsQolFont {
         drawModern(s, x, y, scale, color, shadow, weight);
     }
 
-    /** As {@link #drawFlat}, at exactly {@code scale} (a {@link #hudScale}). */
+    /** As {@link #drawHud}, with no shadow in either font: for text on a surface of its own (the Keystrokes caps). */
     public static void drawHudFlat(String s, float x, float y, float scale, int color) {
         if (minecraft()) {
             FontRenderer fr = Minecraft.getMinecraft().fontRendererObj;
@@ -274,19 +240,6 @@ public final class BedwarsQolFont {
             f.drawGlyphs(s, x + off, y + off, scale, color, true);
         }
         f.drawGlyphs(s, x, y, scale, color, false);
-    }
-
-    /**
-     * {@code s} with no shadow in either font, for text on a surface of its own (the Keystrokes caps); {@link #draw}
-     * always shadows light text in Minecraft's font.
-     */
-    public static void drawFlat(String s, float x, float y, float scale, int color) {
-        if (minecraft()) {
-            FontRenderer fr = Minecraft.getMinecraft().fontRendererObj;
-            if (fr != null) drawMinecraft(fr, s, x, y, snapped(scale), color, false, 0, true);
-            return;
-        }
-        draw(s, x, y, scale, color, false, Weight.BOLD);
     }
 
     /** Standard Minecraft §0-§f colour table, indexed by the digit/letter in "0123456789abcdef". */
