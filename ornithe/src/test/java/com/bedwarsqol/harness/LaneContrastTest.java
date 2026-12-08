@@ -1,5 +1,6 @@
 package com.bedwarsqol.harness;
 
+import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.BufferedReader;
@@ -23,30 +24,58 @@ import java.util.List;
  * resolved every name, and that each arm's requests carried the {@code &prio=1} flag its lane
  * implies — that part is a real regression test for the priority plumbing.
  *
- * <p>Runtime: every arm replays the same 166 s recorded workload, so arms are added sparingly. The
- * warmth sweep stays on the original {USER, TAB} pair; VISIBLE and MIXED are single arms at cold
- * cache, where lane contention is at its worst and the contrast is visible at all.
+ * <p>Runtime: the default test, {@link #laneFlagsAndPartition}, runs USER, TAB, VISIBLE and MIXED
+ * at cold cache with every modelled time divided by {@value #FAST_TIME_SCALE}, and checks only the
+ * request facts. The wall-clock sweep replays the 166 s recorded workload in real time for 8 arms
+ * (about 22 minutes), so it runs only on request:
+ * {@code COBBLIFY_LANE_BENCH=1 ./gradlew cleanTest test --tests '*LaneContrastTest'} ({@code cleanTest}
+ * because Gradle does not track the variable). The warmth sweep stays on the original {USER, TAB}
+ * pair; VISIBLE and MIXED are single arms at cold cache, where lane contention is at its worst and
+ * the contrast is visible at all.
  */
 public class LaneContrastTest {
 
     /** Cache-warmth sweep: the input we cannot know for real lobbies, so it is varied, not assumed. */
     private static final double[] WARM_FRACTIONS = {0.0, 0.5, 0.9};
 
+    /** Divides every modelled time in the default test's arms. */
+    private static final int FAST_TIME_SCALE = 20;
+
+    /** Default: the request facts the sweep asserts, at cold cache and compressed time. */
+    @Test
+    public void laneFlagsAndPartition() throws Exception {
+        List<String> results = new ArrayList<String>();
+        for (String lane : new String[] {"USER", "TAB", "VISIBLE", "MIXED"}) {
+            results.add(runArm(lane, 0.0, FAST_TIME_SCALE));
+        }
+
+        System.out.println("\n=== LANE FLAGS (recorded arrivals, every modelled time / " + FAST_TIME_SCALE + ") ===");
+        for (String r : results) System.out.println(r);
+        System.out.println("=== end ===\n");
+
+        assertLaneFacts(results);
+    }
+
     @Test
     public void printLaneContrastAcrossCacheWarmth() throws Exception {
+        Assume.assumeTrue(System.getenv("COBBLIFY_LANE_BENCH") != null);
         List<String> results = new ArrayList<String>();
         for (double warm : WARM_FRACTIONS) {
             for (String lane : new String[] {"USER", "TAB"}) {
-                results.add(runArm(lane, warm));
+                results.add(runArm(lane, warm, 1));
             }
         }
-        results.add(runArm("VISIBLE", 0.0));
-        results.add(runArm("MIXED", 0.0));
+        results.add(runArm("VISIBLE", 0.0, 1));
+        results.add(runArm("MIXED", 0.0, 1));
 
         System.out.println("\n=== LANE CONTRAST (real recorded arrivals, modeled 620ms origin gate) ===");
         for (String r : results) System.out.println(r);
         System.out.println("=== end ===\n");
 
+        assertLaneFacts(results);
+    }
+
+    private static void assertLaneFacts(List<String> results) {
         // Latencies mean nothing unless every name reached a genuine OK with the expected FKDR:
         // ERROR entries are cached too, and a wrong response schema parses as OK with FKDR 0.00.
         for (String r : results) {
@@ -81,7 +110,7 @@ public class LaneContrastTest {
         }
     }
 
-    private static String runArm(String lane, double warmFraction) throws Exception {
+    private static String runArm(String lane, double warmFraction, int timeScale) throws Exception {
         File configDir = Files.createTempDirectory("cobblify-harness").toFile();
         List<String> cmd = new ArrayList<String>();
         cmd.add(new File(System.getProperty("java.home"), "bin/java").getAbsolutePath());
@@ -91,6 +120,7 @@ public class LaneContrastTest {
         cmd.add(LaneContrastHarness.class.getName());
         cmd.add(lane);
         cmd.add(Double.toString(warmFraction));
+        cmd.add(Integer.toString(timeScale));
 
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         Process p = pb.start();

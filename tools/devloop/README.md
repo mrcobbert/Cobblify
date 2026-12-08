@@ -19,7 +19,14 @@ screenshots, and run the in-game smoke checks.
 - Two halves, both dev-only and never in the mod jar:
   - `agent/` - a Java agent (`-javaagent`): the control API on `127.0.0.1:47821`, hot-swap
     (`redefineClasses`), logs and restarts. Pure JDK: under Knot, LWJGL/Pylon/Minecraft load
-    child-first, so the agent must never touch them itself.
+    child-first, so the agent must never touch them itself. The API serves `cobdev` only: before
+    any route runs it refuses, with HTTP 403 and no CORS headers, any `OPTIONS` request and any
+    request that has an `Origin` header, lacks `X-Cobdev: 1`, or names a `Host` other than
+    `127.0.0.1:<port>` or `localhost:<port>` (`agent/src/cobdev/Guard.java`). A web page in the user's browser can make
+    it send plain GETs and form POSTs, but not a custom header without a preflight, and DNS
+    rebinding shows up as a foreign `Host`. `curl` needs `-H 'X-Cobdev: 1'`. The jar is named
+    after a hash of its sources (`/Users/Shared/cobblify-dev/agent/devagent-<hash>.jar`, built by
+    `stage` when missing), so a worktree always stages the agent its own sources describe.
   - `bridge/` - a small Fabric mod (`cobdev-bridge`) with everything that touches Minecraft. It is
     compiled against the ornithe project's MCP-named classpath (names are compile-checked), remapped
     to intermediary, and loaded with `-Dfabric.addMods`. The agent reaches it through the system
@@ -283,11 +290,19 @@ the game unpacks the jar's helper to `~/.cobblify/bin/` in the user's account. `
 copy away; with the jar's helper it uses `rewind-export-helper hide` instead. Both are put back whatever happens.
 
 `cobdev selftest` runs the checks that need no game: the bridge's refusal rules
-(`bridge/test/.../PolicyTest.java`), image and launch-config helpers (`test_cobdev.py`), and the
-release-jar check.
+(`bridge/test/.../PolicyTest.java`), the agent's request guard (`agent/test/.../GuardTest.java`, and
+`DevAgentHttpTest.java`: the agent's handler behind a real HTTP server on a free loopback port), image
+and launch-config helpers (`test_cobdev.py`), and the release-jar check.
 
 Run `tools/devloop/cobdev` from any checkout with the `ornithe/` project, or
-`/Users/Shared/cobblify-dev/bin/cobdev` from a branch that predates this tool.
+`/Users/Shared/cobblify-dev/bin/cobdev` from a branch that predates this tool (it stages the agent
+`setup` last built, recorded in `/Users/Shared/cobblify-dev/agent/installed`).
+
+Old clients: a `cobdev` from before the request guard sends no `X-Cobdev` header. It keeps working
+with the agent it stages itself (the old shared `agent/devagent.jar`, which newer `cobdev` never
+writes), but pointed at a client that a newer worktree staged it is refused and reports the game as
+not running. That pairing breaks "one session drives the game at a time" (Rules); stage from the
+worktree you drive with. A newer `cobdev status` prints the agent's refusal instead.
 
 ## Rules
 
