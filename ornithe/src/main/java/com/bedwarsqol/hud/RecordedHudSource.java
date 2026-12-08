@@ -43,7 +43,8 @@ public final class RecordedHudSource implements HudSource {
     static final long FADE_MS = 120L;
     private static final int CAPS = 7;
     private static final int CAP_LMB = 5, CAP_RMB = 6;
-    private static final int MODULES = RewindFormat.HUD_PING + 1;
+    /** One slot per HUD item id; an id without HUD records (the vanilla overlays) keeps an empty one. */
+    private static final int MODULES = RewindFormat.HUD_LAST + 1;
     private static final int[] INPUT_BITS = {RewindFormat.INPUT_W, RewindFormat.INPUT_A, RewindFormat.INPUT_S,
             RewindFormat.INPUT_D, RewindFormat.INPUT_JUMP, RewindFormat.INPUT_LMB, RewindFormat.INPUT_RMB};
 

@@ -1631,8 +1631,7 @@ public class BedwarsHudRenderer {
         if (box == null) return;
         if (live(example)) {
             if (PING_HUD.equals(id)) PingProbe.drawn();
-            HudCapture.shared().offerRuns(FPS_HUD.equals(id) ? RewindFormat.HUD_FPS
-                    : CPS_HUD.equals(id) ? RewindFormat.HUD_CPS : RewindFormat.HUD_PING, runs);
+            HudCapture.shared().offerRuns(RewindFormat.hudModuleId(id), runs);
         }
         float e = ts(HudModules.get(cfg, id).scale);
         boolean background = HudModules.background(cfg, id);

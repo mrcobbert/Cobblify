@@ -49,10 +49,14 @@ public final class SettingsSnapshot {
 
     private static final int[] KEYS;
     /** Position of a key in {@link #KEYS}, or -1. */
-    private static final int[] INDEX = new int[256];
+    private static final int[] INDEX = new int[RewindFormat.SETTING_KEYS];
 
     static {
-        int[] keys = new int[256];
+        if (HUD_FIELDS_OF.length != RewindFormat.HUD_LAST) {
+            throw new IllegalStateException("SettingsSnapshot.HUD_FIELDS_OF has " + HUD_FIELDS_OF.length
+                    + " entries for RewindFormat's " + RewindFormat.HUD_LAST + " HUD items: add the new item's fields");
+        }
+        int[] keys = new int[RewindFormat.SETTING_KEYS];
         int n = 0;
         for (int k = RewindFormat.SETTING_FOV; k <= RewindFormat.SETTING_GAMMA; k++) {
             keys[n++] = k;
@@ -60,7 +64,7 @@ public final class SettingsSnapshot {
         for (int k = RewindFormat.SETTING_GUI_FONT; k <= RewindFormat.SETTING_PT_MULTIPLIER; k++) {
             keys[n++] = k;
         }
-        for (int item = RewindFormat.HUD_POTION; item <= RewindFormat.HUD_ITEM_TAB_LIST; item++) {
+        for (int item = RewindFormat.HUD_POTION; item <= RewindFormat.HUD_LAST; item++) {
             int has = HUD_FIELDS_OF[item - 1];
             for (int field = 0; field < RewindFormat.HUD_FIELDS; field++) {
                 boolean present;

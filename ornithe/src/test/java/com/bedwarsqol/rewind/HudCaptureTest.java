@@ -2,6 +2,7 @@ package com.bedwarsqol.rewind;
 
 import com.bedwarsqol.feature.TeamUpgradeRows;
 import com.bedwarsqol.hud.HudModel;
+import com.bedwarsqol.hud.HudModules;
 import com.bedwarsqol.hud.TextModules;
 import org.junit.After;
 import org.junit.Before;
@@ -151,6 +152,97 @@ public class HudCaptureTest {
     }
 
     // ------------------------------------------------------------------ what is written
+
+    /** The module id a record carries, read without decoding its values. */
+    private int moduleOf(int i) {
+        byte[] r = sink.records.get(i);
+        RewindFormat.Cursor c = new RewindFormat.Cursor(r, 0, r.length);
+        int len = c.varInt();
+        return new ExtCodec.Hud().read(r, c.pos(), len).module;
+    }
+
+    /**
+     * Capture has room for every HUD module the format names, whatever its number (the ids are not a contiguous
+     * range: 13-15 are the vanilla overlays, so the next module is 16). The walk covers a module added later.
+     */
+    @Test
+    public void everyModuleWithAShapeIsCaptured() {
+        tick();
+        int modules = 0;
+        for (int m = RewindFormat.HUD_POTION; m <= RewindFormat.HUD_LAST; m++) {
+            if (HudModel.shape(m) < 0) continue;
+            cap.offerShown(m);
+            modules++;
+            assertEquals("module " + m + " (" + RewindFormat.hudModuleName(m) + ") wrote a record", modules,
+                    sink.records.size());
+            assertEquals(m, moduleOf(modules - 1));
+        }
+        assertTrue(modules >= 12);
+        assertEquals(0, sink.failures);
+    }
+
+    /** Every module the live HUD draws has a Rewind id and a value shape; without both it is never recorded. */
+    @Test
+    public void everyLiveModuleIsRecordable() {
+        for (String id : HudModules.ids()) {
+            int m = RewindFormat.hudModuleId(id);
+            assertTrue(id + " has no id in RewindFormat's HUD names", m > 0);
+            assertTrue(id + " has no shape in HudModel.shape", HudModel.shape(m) >= 0);
+        }
+    }
+
+    /**
+     * Text runs are written as the module's own shape says: Ping its text, FPS one number, CPS two. A module that is
+     * not a text module gets nothing from its runs, and its own offer in the same tick still counts.
+     */
+    @Test
+    public void runsAreWrittenByShape() {
+        tick();
+        cap.offerRuns(RewindFormat.HUD_PING, TextModules.ping("31"));
+        cap.offerRuns(RewindFormat.HUD_FPS, TextModules.fps(150));
+        cap.offerRuns(RewindFormat.HUD_CPS, TextModules.cps(9, 3));
+        assertEquals(3, sink.records.size());
+        assertEquals("31", sink.values(0).text);
+        assertEquals(150, sink.values(1).a);
+        assertEquals(9, sink.values(2).a);
+        assertEquals(3, sink.values(2).b);
+
+        cap.offerRuns(RewindFormat.HUD_POTION, TextModules.ping("31"));
+        cap.offerRuns(RewindFormat.HUD_HEIGHT_LIMIT, TextModules.fps(150));
+        cap.offerRuns(RewindFormat.HUD_ITEM_SCOREBOARD, TextModules.fps(150));
+        cap.offerRuns(0, TextModules.fps(150));
+        assertEquals("no record for runs handed to a module that is not a text module", 3, sink.records.size());
+        cap.offerShown(RewindFormat.HUD_POTION);
+        cap.offerRows(RewindFormat.HUD_HEIGHT_LIMIT, rows(27));
+        assertEquals(5, sink.records.size());
+        assertEquals(RewindFormat.HUD_POTION, sink.values(3).module);
+        assertEquals(rows(27), sink.values(4).rows);
+        assertEquals(0, sink.failures);
+    }
+
+    /**
+     * The recorder's own instance, the one the painters use: built in the class's static initialiser, so its arrays
+     * must not depend on a value set later in that initialiser.
+     */
+    @Test
+    public void theSharedInstanceCaptures() {
+        HudCapture shared = HudCapture.shared();
+        Recording own = new Recording();
+        try {
+            shared.setSink(own);
+            shared.tickHead();
+            shared.frame();
+            int last = 0;
+            for (int m = RewindFormat.HUD_POTION; m <= RewindFormat.HUD_LAST; m++) {
+                if (HudModel.shape(m) >= 0) last = m;
+            }
+            shared.offerShown(last);
+            assertEquals(1, own.records.size());
+            assertEquals(0, own.failures);
+        } finally {
+            shared.setSink(null);
+        }
+    }
 
     @Test
     public void eachModuleWritesItsValuesAndTheyDecodeEqual() {
