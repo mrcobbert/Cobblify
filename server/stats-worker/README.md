@@ -28,6 +28,29 @@ contains no identity and is deleted after 30 days.
 Tests: `npm test` (note: the route tests bind a local server and fail with
 `EPERM` in sandboxes that deny `listen` - run them outside such sandboxes).
 
+## Stats routes
+
+All four take the `X-BedwarsQol-Token` header, `?prio=1` (served first by the
+origin pacer) and the Urchin / retired-Seraph opt-ins; the single routes also
+take `?fresh=1` and `?uuid=`, the batch routes `?uuids=`.
+
+- `GET /bedwars/<name>`, `GET /bedwars/batch?names=a,b` - Bed Wars. Reads the
+  player page only up to ~22 KB past the Bed Wars block. Cache keys
+  `cache/bedwars/v2/<name>` (L1) and `bw:v2:<name>` (KV). While the origin
+  breaker is set, lookups go to the shmeado fallback.
+- `GET /duels/<name>`, `GET /duels/batch?names=a,b` - Duels: `state`,
+  `displayName`, `rank`, overall `wins`/`losses`/`kills`/`deaths` (flat and
+  under `overall`), and `modes.<key>.{wins,bestWinstreak}` for the page's 18
+  modes (`uhc`, `skywars`, `sumo`, `megaWalls`, `blitz`, `bow`, `bridge`, `op`,
+  `classic`, `noDebuff`, `combo`, `tntGames`, `parkour`, `arena`, `boxing`,
+  `bedwars`, `spleef`, `quakecraft`). The Duels block sits ~121 KB into the
+  page, so a Duels read is about 147 KB. Cache keys `cache/duels/v1/<name>` and
+  `du:v1:<name>`. No fallback source: while the breaker is set an uncached
+  lookup answers `ERROR` / `origin_blocked` without any request.
+
+Game-specific values (block marker, read limits, parser, cache keys, fallback)
+live in `src/games.js`; everything else is shared.
+
 ## Tokens: the multi-token model
 
 `STATS_TOKEN` (a Worker secret) is a **comma-separated list** of tokens, one

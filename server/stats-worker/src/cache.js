@@ -1,5 +1,5 @@
 /**
- * Cache for parsed Bedwars stats: two tiers.
+ * Cache for parsed player stats, one key space per game (games.js): two tiers.
  *
  *   L1 = caches.default  (per-colo, ephemeral, ~ms, may evict early)
  *   L2 = Workers KV      (global, eventually consistent <= ~60 s, optional STATS_KV binding)
@@ -12,6 +12,8 @@
  * the REMAINING ttl (a near-expiry record must not buy itself a fresh 15 minutes in a new
  * colo). Without the STATS_KV binding this degrades to exactly the L1-only behavior.
  */
+
+import { BEDWARS } from "./games.js";
 
 export const CACHE_TTL_SEC = 900; // 15m, matches the mod's disk cache
 // Negative caching: failures are cached briefly so a broken/nicked player can't trigger a
@@ -27,12 +29,14 @@ export const NICK_404_TTL_SEC = 180;
 const BLOCKED_TTL_SEC = 120; // global "origin blocked" circuit breaker
 const KV_MIN_REMAINING_SEC = 30; // a KV record this close to expiry is not worth re-warming
 
-function l1Key(player) {
-  return new Request(`https://bedwarsqol.internal/cache/bedwars/v2/${player.toLowerCase()}`);
+// Keys come from the game descriptor: Bed Wars keeps `cache/bedwars/v2/` and `bw:v2:`, so a
+// Bed Wars entry never answers a Duels lookup and vice versa.
+function l1Key(player, game) {
+  return new Request(`https://bedwarsqol.internal/${game.l1Prefix}${player.toLowerCase()}`);
 }
 
-function l2Key(player) {
-  return `bw:v2:${player.toLowerCase()}`;
+function l2Key(player, game) {
+  return `${game.l2Prefix}${player.toLowerCase()}`;
 }
 
 function cacheableResponse(parsed, ttlSec = CACHE_TTL_SEC) {
@@ -46,13 +50,13 @@ function cacheableResponse(parsed, ttlSec = CACHE_TTL_SEC) {
 
 /** Returns the cached body on hit (either tier), or null. A KV hit re-warms L1 with the
  *  remaining ttl (fire-and-forget via ctx.waitUntil). */
-export async function readCached(player, env, ctx) {
-  const l1 = await caches.default.match(l1Key(player));
+export async function readCached(player, env, ctx, game = BEDWARS) {
+  const l1 = await caches.default.match(l1Key(player, game));
   if (l1) return await l1.json();
   if (!(env && env.STATS_KV)) return null;
   let record;
   try {
-    record = await env.STATS_KV.get(l2Key(player), "json");
+    record = await env.STATS_KV.get(l2Key(player, game), "json");
   } catch (_) {
     return null; // KV hiccup -> miss
   }
@@ -62,7 +66,7 @@ export async function readCached(player, env, ctx) {
   if (ctx) {
     ctx.waitUntil(
       caches.default
-        .put(l1Key(player), cacheableResponse(record.body, Math.floor(remainingSec)))
+        .put(l1Key(player, game), cacheableResponse(record.body, Math.floor(remainingSec)))
         .catch(() => {})
     );
   }
@@ -71,13 +75,13 @@ export async function readCached(player, env, ctx) {
 
 /** Writes a parse (positive or negative) to L1, and durable outcomes (positive parses and
  *  NICKED - never transient negatives) to KV when bound (fire-and-forget via ctx.waitUntil). */
-export function writeCached(player, parsed, env, ctx, ttlSec = CACHE_TTL_SEC) {
-  ctx.waitUntil(caches.default.put(l1Key(player), cacheableResponse(parsed, ttlSec).clone()));
+export function writeCached(player, parsed, env, ctx, ttlSec = CACHE_TTL_SEC, game = BEDWARS) {
+  ctx.waitUntil(caches.default.put(l1Key(player, game), cacheableResponse(parsed, ttlSec).clone()));
   const durable = ttlSec === CACHE_TTL_SEC || ttlSec === NICKED_TTL_SEC;
   if (durable && env && env.STATS_KV) {
     ctx.waitUntil(
       env.STATS_KV.put(
-        l2Key(player),
+        l2Key(player, game),
         JSON.stringify({ writtenAt: Date.now(), ttlSec, body: parsed }),
         { expirationTtl: ttlSec }
       ).catch(() => {})
@@ -90,8 +94,9 @@ export function writeCached(player, parsed, env, ctx, ttlSec = CACHE_TTL_SEC) {
 // challenge page / 403, or the origin itself failing behind a healthy edge (Cloudflare 520-527, or
 // a fetch that outlives our own bound). EVERY hypixel scrape is doomed until it lifts, so a short
 // global flag stops the worker from hammering the origin - which would only prolong an edge block
-// and pile connections onto a struggling origin - and pins subsequent lookups to the shmeado
-// fallback instead. Failures that set this flag are never negatively cached; see scrape.js.
+// and pile connections onto a struggling origin - and pins subsequent Bed Wars lookups to the
+// shmeado fallback instead (Duels has no fallback and answers a transient origin_blocked). The flag
+// is shared by every game. Failures that set this flag are never negatively cached; see scrape.js.
 
 function blockedL1Key() {
   return new Request("https://bedwarsqol.internal/cache/blocked/v1");

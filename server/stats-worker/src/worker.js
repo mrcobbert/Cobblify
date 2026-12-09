@@ -3,6 +3,8 @@
  *
  * GET /bedwars/<name>          -> Bedwars JSON for one player (USER/immediate path)
  * GET /bedwars/batch?names=a,b -> Bedwars JSON for many players in one call (background lobby path)
+ * GET /duels/<name>            -> Duels JSON for one player (same handler, games.js descriptor)
+ * GET /duels/batch?names=a,b   -> Duels JSON for many players in one call
  * GET /test/<name>             -> diagnostic egress probe
  * GET /health                  -> health check
  *
@@ -11,8 +13,8 @@
  */
 
 import {
-  getBedwars,
-  streamBedwarsBatch,
+  getStats,
+  streamBatch,
   claimOrigin,
   noteOrigin429,
   LANE_HIGH,
@@ -34,6 +36,7 @@ import {
   handleUpdateEvent,
   handleUpdateMetadata,
 } from "./update-routes.js";
+import { GAMES } from "./games.js";
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -103,89 +106,15 @@ export default {
       return new Response(usageText(), { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
 
-    // Batch must be matched before the single /bedwars/<name> route ("batch" is a valid name pattern).
-    if (path === "/bedwars/batch") {
-      if (auth.denied) return auth.denied;
-      // URLSearchParams never throws on a malformed escape (it substitutes U+FFFD), so the RAW
-      // query is strict-checked first - otherwise a bad escape reaches the name filter as garbage.
-      try {
-        decodeURIComponent(url.search);
-      } catch (_) {
-        return jsonResponse({ success: false, error: "malformed_query" }, 400);
-      }
-      const namesParam = url.searchParams.get("names") || "";
-      // searchParams.get already decoded once. A second decode threw URIError on a name that
-      // legitimately encodes a "%" (names=%25zz -> "%zz", dropped below as invalid, never a 400).
-      const names = namesParam.split(",").map((s) => s.trim()).filter(Boolean);
-      if (names.length === 0) {
-        return jsonResponse({ success: false, error: "no_names" }, 400);
-      }
-      // Provider enrichment: authenticated identity + per-provider opt-in header + KV, plus
-      // index-aligned uuids ("-" = ineligible member, never resolved). Anything off -> pure
-      // legacy stream. The uuid alignment is provider-independent, so it is built once and shared.
-      const uAllowed = urchinAllowed(auth, request);
-      const sOptIn = retiredSeraphOptIn(auth, request);
-      let urchinCtx = null;
-      let retiredSeraph = null;
-      if (uAllowed || sOptIn) {
-        const uuidsParam = url.searchParams.get("uuids") || "";
-        const rawUuids = uuidsParam ? uuidsParam.split(",").map((s) => s.trim()) : [];
-        if (rawUuids.length === names.length) {
-          const uuidByName = new Map();
-          const conflicted = new Set();
-          for (let i = 0; i < names.length; i++) {
-            const u = rawUuids[i] === "-" ? null : normalizeUuid(rawUuids[i]);
-            if (!u) continue;
-            const k = names[i].toLowerCase();
-            // Case-varied duplicate names with DIFFERENT uuids cannot be aligned through the
-            // case-insensitive stream dedupe - fail closed: neither uuid resolves via this
-            // batch (the client's bounded single path picks each up unambiguously).
-            if (uuidByName.has(k) && uuidByName.get(k) !== u) conflicted.add(k);
-            else uuidByName.set(k, u);
-          }
-          for (const k of conflicted) uuidByName.delete(k);
-          // Without STATS_KV a provider makes zero upstream calls but still tells the owner
-          // client "resolved unavailable" so it does not misdiagnose authentication.
-          if (uuidByName.size > 0) {
-            if (uAllowed) urchinCtx = { uuidByName, unavailableOnly: !urchinCapable(env), auth };
-            if (sOptIn) retiredSeraph = uuidByName;
-          }
-        }
-      }
-      // Streams NDJSON (one line per player as it resolves) — not a buffered JSON response.
-      return streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, laneFor(url));
-    }
-
-    const bedwars = path.match(/^\/bedwars\/([^/]+)$/);
-    if (bedwars) {
-      if (auth.denied) return auth.denied;
-      const player = decodeSegment(bedwars[1]);
-      if (player === null || !NAME_RE.test(player)) {
-        return jsonResponse({ success: false, error: "invalid_player_name", player: player ?? bedwars[1] }, 400);
-      }
-      const fresh = url.searchParams.get("fresh") === "1";
-      const body = await getBedwars(player, env, ctx, fresh, laneFor(url));
-      // Automatic-single Urchin enrichment is UUID-only: the eligible client sends
-      // ?uuid=<canonical>; missing/invalid uuid -> no Coral lookup, no resolution metadata.
-      if (urchinAllowed(auth, request)) {
-        const uuid = normalizeUuid(url.searchParams.get("uuid") || "");
-        if (uuid) {
-          if (!urchinCapable(env)) {
-            body.urchinUnavailable = true;
-          } else {
-            try {
-              const results = await tagsForUuids([uuid], env, ctx, auth);
-              Object.assign(body, resultFields(results.get(uuid), uuid));
-            } catch (_) { /* silent degradation */ }
-          }
-        }
-      }
-      // Seraph is retired: an old client that still opts in gets its final answer, no upstream call.
-      if (retiredSeraphOptIn(auth, request)) {
-        const uuid = normalizeUuid(url.searchParams.get("uuid") || "");
-        if (uuid) Object.assign(body, retiredSeraphFields(uuid));
-      }
-      return jsonResponse(body);
+    // One handler for every game's stats routes (/bedwars/..., /duels/...): same auth, name
+    // validation, fresh, prio, Urchin and retired-Seraph handling.
+    const stats = path.match(/^\/([a-z]+)\/([^/]+)$/);
+    if (stats && Object.prototype.hasOwnProperty.call(GAMES, stats[1])) {
+      const game = GAMES[stats[1]];
+      // Batch must be matched before the single <game>/<name> route ("batch" is a valid name
+      // pattern); the RAW segment is compared, as the exact path match always did.
+      if (stats[2] === "batch") return handleBatch(game, request, url, env, ctx, auth);
+      return handleSingle(game, stats[2], request, url, env, ctx, auth);
     }
 
     if (path === "/urchin/key" && request.method === "POST") {
@@ -253,6 +182,91 @@ export default {
     return new Response("Not found. Try GET /bedwars/PlayerName", { status: 404 });
   },
 };
+
+/** GET /<game>/batch?names=a,b[&uuids=...] -> NDJSON, one line per player as it resolves. */
+function handleBatch(game, request, url, env, ctx, auth) {
+  if (auth.denied) return auth.denied;
+  // URLSearchParams never throws on a malformed escape (it substitutes U+FFFD), so the RAW
+  // query is strict-checked first - otherwise a bad escape reaches the name filter as garbage.
+  try {
+    decodeURIComponent(url.search);
+  } catch (_) {
+    return jsonResponse({ success: false, error: "malformed_query" }, 400);
+  }
+  const namesParam = url.searchParams.get("names") || "";
+  // searchParams.get already decoded once. A second decode threw URIError on a name that
+  // legitimately encodes a "%" (names=%25zz -> "%zz", dropped below as invalid, never a 400).
+  const names = namesParam.split(",").map((s) => s.trim()).filter(Boolean);
+  if (names.length === 0) {
+    return jsonResponse({ success: false, error: "no_names" }, 400);
+  }
+  // Provider enrichment: authenticated identity + per-provider opt-in header + KV, plus
+  // index-aligned uuids ("-" = ineligible member, never resolved). Anything off -> pure
+  // legacy stream. The uuid alignment is provider-independent, so it is built once and shared.
+  const uAllowed = urchinAllowed(auth, request);
+  const sOptIn = retiredSeraphOptIn(auth, request);
+  let urchinCtx = null;
+  let retiredSeraph = null;
+  if (uAllowed || sOptIn) {
+    const uuidsParam = url.searchParams.get("uuids") || "";
+    const rawUuids = uuidsParam ? uuidsParam.split(",").map((s) => s.trim()) : [];
+    if (rawUuids.length === names.length) {
+      const uuidByName = new Map();
+      const conflicted = new Set();
+      for (let i = 0; i < names.length; i++) {
+        const u = rawUuids[i] === "-" ? null : normalizeUuid(rawUuids[i]);
+        if (!u) continue;
+        const k = names[i].toLowerCase();
+        // Case-varied duplicate names with DIFFERENT uuids cannot be aligned through the
+        // case-insensitive stream dedupe - fail closed: neither uuid resolves via this
+        // batch (the client's bounded single path picks each up unambiguously).
+        if (uuidByName.has(k) && uuidByName.get(k) !== u) conflicted.add(k);
+        else uuidByName.set(k, u);
+      }
+      for (const k of conflicted) uuidByName.delete(k);
+      // Without STATS_KV a provider makes zero upstream calls but still tells the owner
+      // client "resolved unavailable" so it does not misdiagnose authentication.
+      if (uuidByName.size > 0) {
+        if (uAllowed) urchinCtx = { uuidByName, unavailableOnly: !urchinCapable(env), auth };
+        if (sOptIn) retiredSeraph = uuidByName;
+      }
+    }
+  }
+  // Streams NDJSON (one line per player as it resolves) — not a buffered JSON response.
+  return streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, laneFor(url));
+}
+
+/** GET /<game>/<name>[?fresh=1&prio=1&uuid=...] -> one player's JSON. */
+async function handleSingle(game, rawName, request, url, env, ctx, auth) {
+  if (auth.denied) return auth.denied;
+  const player = decodeSegment(rawName);
+  if (player === null || !NAME_RE.test(player)) {
+    return jsonResponse({ success: false, error: "invalid_player_name", player: player ?? rawName }, 400);
+  }
+  const fresh = url.searchParams.get("fresh") === "1";
+  const body = await getStats(game, player, env, ctx, fresh, laneFor(url));
+  // Automatic-single Urchin enrichment is UUID-only: the eligible client sends
+  // ?uuid=<canonical>; missing/invalid uuid -> no Coral lookup, no resolution metadata.
+  if (urchinAllowed(auth, request)) {
+    const uuid = normalizeUuid(url.searchParams.get("uuid") || "");
+    if (uuid) {
+      if (!urchinCapable(env)) {
+        body.urchinUnavailable = true;
+      } else {
+        try {
+          const results = await tagsForUuids([uuid], env, ctx, auth);
+          Object.assign(body, resultFields(results.get(uuid), uuid));
+        } catch (_) { /* silent degradation */ }
+      }
+    }
+  }
+  // Seraph is retired: an old client that still opts in gets its final answer, no upstream call.
+  if (retiredSeraphOptIn(auth, request)) {
+    const uuid = normalizeUuid(url.searchParams.get("uuid") || "");
+    if (uuid) Object.assign(body, retiredSeraphFields(uuid));
+  }
+  return jsonResponse(body);
+}
 
 // ---- Seraph (retired) ---------------------------------------------------------------------
 // Seraph's public API shut down in October 2026 (502 on every route); nothing here calls it.
@@ -497,12 +511,14 @@ function usageText() {
   return [
     "BedwarsQol Hypixel stats Worker",
     "",
-    "  GET /bedwars/<player>        -> stats JSON for one player",
+    "  GET /bedwars/<player>        -> Bed Wars stats JSON for one player",
     "  GET /bedwars/batch?names=a,b -> stats JSON for many players in one call",
+    "  GET /duels/<player>          -> Duels stats JSON for one player",
+    "  GET /duels/batch?names=a,b   -> Duels stats JSON for many players in one call",
     "  GET /test/<player>           -> diagnostic egress probe",
     "  GET /health                  -> health check",
     "",
-    "  &prio=1 on either /bedwars route -> served first by the origin pacer",
+    "  &prio=1 on any stats route -> served first by the origin pacer",
     "          (reorders work only; the origin request rate is unchanged)",
   ].join("\n");
 }

@@ -9,10 +9,11 @@
  * as they land) so the client can render progressively instead of waiting for the slowest player.
  */
 
-import { parseBedwarsFromHtml } from "./bedwars-parse.js";
+import { BEDWARS } from "./games.js";
 import { parseProfile } from "./profile-parse.js";
 import {
-  readCached, writeCached, readBlocked, writeBlocked, NEG_TTL_SEC, NICKED_TTL_SEC, NICK_404_TTL_SEC,
+  readCached, writeCached, readBlocked, writeBlocked, CACHE_TTL_SEC, NEG_TTL_SEC, NICKED_TTL_SEC,
+  NICK_404_TTL_SEC,
 } from "./cache.js";
 import { tagsForUuids, resultFields } from "./urchin.js";
 import { shmeadoScrapeAndCache } from "./shmeado.js";
@@ -31,10 +32,7 @@ const CHALLENGE_RE =
 // "no such member" (a nick); its absence means something in front of the forum produced the 404.
 const FORUM_ERROR_TEMPLATE = 'data-template="error"';
 
-// Header + full Bedwars block live in the first ~21% (~55 KB decompressed) of the ~258 KB page.
-const NEEDLE = "stats-content-bedwars";
-const BEDWARS_CUSHION = 22_000; // bytes to keep reading past the needle to capture the whole block
-const MAX_PREFIX_BYTES = 90_000; // hard stop; also fully contains any <50 KB challenge page
+// How far into the page each game reads (needle, cushion past it, hard stop) lives in games.js.
 
 // Cloudflare's origin-error family: the edge answered us, but hypixel's own server did not answer
 // the edge (520 unknown, 521 down, 522 connect timeout, 523 unreachable, 524 read timeout,
@@ -196,8 +194,8 @@ export function noteOrigin429(attempt) {
   ORIGIN_GATE.elevatedUntil = now + ELEVATION_MS; // bounded: decays back to per-claim spacing
 }
 
-/** Read just enough of the response body to cover the header + Bedwars block, then abort the rest. */
-async function readHtmlPrefix(response) {
+/** Read just enough of the response body to cover the header + the game's block, then abort the rest. */
+async function readHtmlPrefix(response, game) {
   if (!response.body) return await response.text();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -209,8 +207,8 @@ async function readHtmlPrefix(response) {
       if (done) break;
       bytes += value.byteLength;
       html += decoder.decode(value, { stream: true });
-      const idx = html.indexOf(NEEDLE);
-      if ((idx >= 0 && html.length - idx >= BEDWARS_CUSHION) || bytes >= MAX_PREFIX_BYTES) break;
+      const idx = html.indexOf(game.needle);
+      if ((idx >= 0 && html.length - idx >= game.cushion) || bytes >= game.maxPrefixBytes) break;
     }
   } finally {
     try { await reader.cancel(); } catch (_) { /* ignore */ }
@@ -232,7 +230,7 @@ function errBody(player, error, httpStatus) {
  * worker). It is an internal control flag beside `retry429`, never a wire field: the body keeps
  * its precise http_<code> so the failure stays diagnosable from a client response.
  */
-export async function scrapePlayerHtml(player, env) {
+export async function scrapePlayerHtml(player, env, game = BEDWARS) {
   const base = (env && env.HYPIXEL_BASE) || "https://hypixel.net";
   const target = `${base}/player/${encodeURIComponent(player)}`;
   const aborter = new AbortController();
@@ -263,7 +261,7 @@ export async function scrapePlayerHtml(player, env) {
     }
 
     let html;
-    try { html = await readHtmlPrefix(response); }
+    try { html = await readHtmlPrefix(response, game); }
     catch (e) {
       // The bound covers the streaming read too: an origin that accepts the connection and then
       // stalls mid-body is down in every way that matters to us.
@@ -317,15 +315,15 @@ export async function scrapePlayerHtml(player, env) {
 }
 
 /** Scrape one player from the request's pinned source, parse, and cache. Returns { body, retry429? }. */
-async function scrapeAndCache(player, env, ctx, source) {
-  // The source was pinned ONCE at request entry (getBedwars / streamBedwarsBatch read the
+async function scrapeAndCache(game, player, env, ctx, source) {
+  // The source was pinned ONCE at request entry (getStats / streamBatch read the
   // breaker there), so a 429-retry loop or a batch's later misses can never flip sources
   // mid-request - one source per HTTP request, never both. The shmeado path never feeds the
   // origin gate, never trips the breaker, and never sets retry429.
   if (source === "shmeado") {
     return await shmeadoScrapeAndCache(player, env, ctx);
   }
-  const scraped = await scrapePlayerHtml(player, env);
+  const scraped = await scrapePlayerHtml(player, env, game);
   if (!scraped.ok) {
     // Two shapes of "hypixel is not answering", one breaker:
     //   blocked_by_cloudflare - the EDGE is refusing this worker (challenge page / 403)
@@ -338,7 +336,7 @@ async function scrapeAndCache(player, env, ctx, source) {
     // 429s are NOT negatively cached: the pool retries them, and a cached terminal 429
     // would poison the very lookups the backoff is about to make succeed.
     // A breaker-tripping failure is not cached either, for a sharper reason: readCached runs
-    // BEFORE the source is pinned (see getBedwars / streamBedwarsBatch), so a 90 s negative
+    // BEFORE the source is pinned (see getStats / streamBatch), so a 90 s negative
     // outlives nothing but its own usefulness - it would be served in preference to the
     // fallback for most of the breaker's 120 s life, leaving the flag routing around hypixel
     // while the cache kept handing back hypixel's error. Same rationale as the uncached
@@ -348,23 +346,23 @@ async function scrapeAndCache(player, env, ctx, source) {
     // below gets. NICKED is the only non-ok state this branch can produce.
     if (!scraped.retry429 && !trippedBreaker) {
       writeCached(player, scraped.body, env, ctx,
-        scraped.body.state === "NICKED" ? NICK_404_TTL_SEC : NEG_TTL_SEC);
+        scraped.body.state === "NICKED" ? NICK_404_TTL_SEC : NEG_TTL_SEC, game);
     }
     return { body: scraped.body, retry429: scraped.retry429 === true };
   }
 
-  const parsed = parseBedwarsFromHtml(scraped.html, player);
+  const parsed = game.parse(scraped.html, player);
   if (parsed.success === true) {
     // Bare code, no player identifier: the count is the signal, the name is player data.
-    if (parsed.modesError) console.warn("BEDWARS_MODES_UNPARSED");
+    if (parsed.modesError) console.warn(game.modesWarn);
     const profile = parseProfile(scraped.html);
     if (profile.displayName) parsed.displayName = profile.displayName;
     parsed.rank = profile.rank;
-    writeCached(player, parsed, env, ctx);
+    writeCached(player, parsed, env, ctx, CACHE_TTL_SEC, game);
   } else {
-    // NICKED is a stable page state (the profile page just has no Bedwars section) so it
+    // NICKED is a stable page state (the profile page just has no stats section) so it
     // caches like a success; other parse failures are transient and cache briefly.
-    writeCached(player, parsed, env, ctx, parsed.state === "NICKED" ? NICKED_TTL_SEC : NEG_TTL_SEC);
+    writeCached(player, parsed, env, ctx, parsed.state === "NICKED" ? NICKED_TTL_SEC : NEG_TTL_SEC, game);
   }
   return { body: parsed };
 }
@@ -381,15 +379,16 @@ async function scrapeAndCache(player, env, ctx, source) {
  * ending first. Joiners share the initiator's terminal result (retries included); 429 retries
  * re-claim at the initiator's lane exactly as each caller's own loop did before.
  *
- * The map is keyed per player, NOT per source: a joiner shares the in-flight result even when
- * its own request pinned the other source. Each individual upstream fetch still uses exactly
- * one source - the invariant - and the joiner merely reuses a result that already exists
- * instead of issuing a second fetch.
+ * The map is keyed per game and player (`<game>:<player>`), NOT per source: a joiner shares the
+ * in-flight result even when its own request pinned the other source. Each individual upstream
+ * fetch still uses exactly one source - the invariant - and the joiner merely reuses a result that
+ * already exists instead of issuing a second fetch. A Bed Wars and a Duels lookup of one player
+ * read different amounts of the page and parse different blocks, so they never share an entry.
  */
-const IN_FLIGHT = new Map(); // playerLower -> promise of { body, retry429? } (terminal, post-retries)
+const IN_FLIGHT = new Map(); // "<game>:<playerLower>" -> promise of { body, retry429? } (terminal, post-retries)
 
-function scrapeShared(player, env, ctx, lane, maxAttempts, source) {
-  const key = player.toLowerCase();
+function scrapeShared(game, player, env, ctx, lane, maxAttempts, source) {
+  const key = `${game.id}:${player.toLowerCase()}`;
   const existing = IN_FLIGHT.get(key);
   if (existing) return ownCopy(existing);
   const writes = [];
@@ -403,7 +402,7 @@ function scrapeShared(player, env, ctx, lane, maxAttempts, source) {
     let r;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       await claimOrigin(lane); // a retry re-claims at the SAME lane
-      r = await scrapeAndCache(player, env, trackedCtx, source);
+      r = await scrapeAndCache(game, player, env, trackedCtx, source);
       if (!r.retry429) break;
       noteOrigin429(attempt); // throttles every origin path, not just this caller
     }
@@ -431,25 +430,49 @@ function ownCopy(shared) {
   return shared.then((r) => (r && r.body ? { ...r, body: { ...r.body } } : r));
 }
 
+/**
+ * The request's source while the origin breaker is set or not: "hypixel", the game's fallback
+ * ("shmeado" for Bed Wars), or null when the game has none (Duels).
+ */
+async function pinSource(game, env) {
+  if (!(await readBlocked(env))) return "hypixel";
+  return game.fallback;
+}
+
+/**
+ * A lookup whose game has no fallback while the breaker is set: a transient error, never cached,
+ * and no origin request (no gate slot either).
+ */
+function originBlockedBody(player) {
+  return errBody(player, "origin_blocked");
+}
+
 /** Single-player resolution: cache (unless fresh) then scrape. */
-export async function getBedwars(player, env, ctx, fresh, lane = LANE_LOW) {
+export async function getStats(game, player, env, ctx, fresh, lane = LANE_LOW) {
   let body;
   if (!fresh) {
-    const cached = await readCached(player, env, ctx);
+    const cached = await readCached(player, env, ctx, game);
     if (cached) body = { ...cached, cached: true };
   }
   if (!body) {
     // Source pinned ONCE per HTTP request: while the breaker is set (hypixel serving challenge
-    // pages) the whole lookup goes to shmeado; otherwise it is hypixel for the request's full
+    // pages) the whole lookup goes to the game's fallback (shmeado for Bed Wars; Duels has none and
+    // answers origin_blocked with no request at all); otherwise it is hypixel for the request's full
     // retry loop - the breaker is never re-read mid-request. The single route claims origin
     // slots from the same gate as the batch pool, so it never increases throughput - the lane
     // only decides who is served first. 429s retry (they are never negatively cached); the
     // terminal body is whatever the last attempt produced, exactly as before.
-    const source = (await readBlocked(env)) ? "shmeado" : "hypixel";
-    const r = await scrapeShared(player, env, ctx, lane, SINGLE_MAX_ATTEMPTS, source);
+    const source = await pinSource(game, env);
+    if (source === null) return originBlockedBody(player);
+    const r = await scrapeShared(game, player, env, ctx, lane, SINGLE_MAX_ATTEMPTS, source);
     body = r.body;
   }
   return body;
+}
+
+/** Bed Wars single-player resolution (the original entry point). */
+export async function getBedwars(player, env, ctx, fresh, lane = LANE_LOW) {
+  return getStats(BEDWARS, player, env, ctx, fresh, lane);
 }
 
 /**
@@ -500,7 +523,7 @@ export function retiredSeraphFields(uuid) {
  * second and an all-cold lobby fills in progressively instead of blocking on the slowest player.
  * Each line carries a "name" field (the requested name) so the client can map it back.
  */
-export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW) {
+export function streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW) {
   const valid = dedupeValidate(names);
   const { readable, writable } = new TransformStream();
   const writer = writable.getWriter();
@@ -560,7 +583,7 @@ export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, la
         // 1) Emit cache hits immediately.
         const misses = [];
         for (const name of valid) {
-          const cached = await readCached(name, env, ctx);
+          const cached = await readCached(name, env, ctx, game);
           if (cached) await emitLine(name, { ...cached, cached: true });
           else misses.push(name);
         }
@@ -568,10 +591,12 @@ export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, la
         //    source is pinned ONCE for the whole request: a breaker transition mid-batch never
         //    flips the remaining misses to the other source.
         if (misses.length > 0) {
-          const source = (await readBlocked(env)) ? "shmeado" : "hypixel";
+          const source = await pinSource(game, env);
           await scrapePool(
             misses,
-            (name) => scrapeShared(name, env, ctx, lane, BATCH_CFG.maxAttempts, source),
+            (name) => source === null
+              ? Promise.resolve({ body: originBlockedBody(name) })
+              : scrapeShared(game, name, env, ctx, lane, BATCH_CFG.maxAttempts, source),
             async (name, r) =>
               emitLine(name, r && r.body ? r.body : { success: false, state: "ERROR", displayName: name })
           );
@@ -601,4 +626,9 @@ export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, la
       "cache-control": "no-store",
     },
   });
+}
+
+/** Bed Wars streaming batch (the original entry point). */
+export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW) {
+  return streamBatch(BEDWARS, names, env, ctx, urchinCtx, retiredSeraph, lane);
 }
