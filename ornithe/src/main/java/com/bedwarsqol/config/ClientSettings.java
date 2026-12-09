@@ -41,7 +41,7 @@ public class ClientSettings {
     public String guiFont = GuiTheme.FONT_MINECRAFT;
 
     public boolean potionStatusEnabled = false;
-    /** Only render this HUD while in an active BedWars game (off = render everywhere). */
+    /** Only render this HUD while in an active game, a Bed Wars or Duels match (off = render everywhere). */
     public boolean potionInGameOnly = false;
     public int potionHudX = 0;
     public int potionHudY = 0;

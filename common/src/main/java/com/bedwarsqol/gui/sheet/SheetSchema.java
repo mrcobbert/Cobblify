@@ -533,7 +533,7 @@ public final class SheetSchema {
                         toggle("chatGlobal", "Global Chat", "/cg to every Cobblify player with it on",
                                 "global cg everyone", stored(c -> c.chatGlobal, (c, v) -> c.chatGlobal = v)))));
         cats.add(category("hypixel", "Hypixel",
-                module("stats", "Hypixel Stats", "BedWars stats on screen", "fkdr stars level wlr",
+                module("stats", "Hypixel Stats", "Player stats on screen", "fkdr stars level wlr duels division",
                         stored(c -> c.playerStats, (c, v) -> c.playerStats = v),
                         toggle("statsNametag", "Show Nametag", "Above players' heads",
                                 stored(c -> c.playerStatsNametag, (c, v) -> c.playerStatsNametag = v)),
