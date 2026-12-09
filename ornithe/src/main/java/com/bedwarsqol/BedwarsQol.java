@@ -34,6 +34,7 @@ import com.bedwarsqol.feature.SweatReport;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
 import com.bedwarsqol.feature.TntFuseDisplay;
 import com.bedwarsqol.feature.UrchinAlert;
+import com.bedwarsqol.game.DuelsGame;
 import com.bedwarsqol.game.DuelsProbeWatch;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.ornithe.ClientCommands;
@@ -188,6 +189,10 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.BLOCK_HIGHLIGHT.register(blockOverlay::onDrawBlockHighlight);
         TntFuseDisplay tntFuse = new TntFuseDisplay();
         ModEvents.HUD_TEXT.register(partialTicks -> tntFuse.onRenderText());
+        // Duels' phase for this tick, ahead of the tick readers of Games.inMatch() below (the session tracker, the
+        // Urchin alert). It reads the place through HypixelLocationWatch.place(world), which checks the world itself,
+        // so it need not follow the location watch's own tick further down.
+        ModEvents.CLIENT_TICK.register(DuelsGame.INSTANCE::onClientTick);
         GameSessionTracker sessionTracker = new GameSessionTracker();
         ModEvents.CLIENT_TICK.register(mc -> sessionTracker.onClientTick());
         UrchinAlert urchinAlert = new UrchinAlert();

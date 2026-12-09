@@ -3,19 +3,20 @@ package com.bedwarsqol.game;
 import com.bedwarsqol.stats.HypixelContext;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
- * The registered games, in order ({@link BedwarsGame} first and, for now, alone), and the stats surfaces' way to
+ * The registered games, in order ({@link BedwarsGame}, then {@link DuelsGame}), and the stats surfaces' way to
  * ask which one applies now. The rules are the pure {@link GameSelector} and {@link SurfaceGate}; each answer reads
  * the games live, when it is asked.
  */
 public final class Games {
 
     private static final Games REGISTERED = new Games(
-            Collections.<GameModule>singletonList(BedwarsGame.INSTANCE), HypixelContext::isOnHypixel);
+            Arrays.<GameModule>asList(BedwarsGame.INSTANCE, DuelsGame.INSTANCE), HypixelContext::isOnHypixel);
 
     private static final GameSelector.Reader<GameModule> READER = new GameSelector.Reader<GameModule>() {
         @Override

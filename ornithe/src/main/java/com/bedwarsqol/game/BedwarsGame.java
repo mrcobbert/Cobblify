@@ -50,6 +50,12 @@ public final class BedwarsGame implements GameModule {
         return HypixelContext.isSupportedBedwarsSurface();
     }
 
+    /** Hypixel masks pings in Bed Wars matches: the tab list hides the column there, as it always did. */
+    @Override
+    public boolean hidesTabPing() {
+        return true;
+    }
+
     @Override
     public StatText text(final ClientSettings cfg) {
         return new BedwarsStatText(new BedwarsStatText.View() {
