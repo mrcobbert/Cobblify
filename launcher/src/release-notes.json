@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.20.0-dev.135",
+    "channel": "dev",
+    "date": "2026-12-08",
+    "sections": [
+      ["New", [
+        "Duels stats, first version. In a Hypixel Duels match the tab list and name tags show each player's division, their wins in the mode you are playing and their overall win/loss ratio, from the moment the match starts.",
+        "Hover a name in chat while in Duels, or run /bw stats, for a Duels card with best winstreak and kill/death ratio. /bw duels <player> shows that card from anywhere.",
+        "Urchin tags and alerts work in Duels matches."
+      ]],
+      ["Good to know", [
+        "Divisions are worked out from the wins Hypixel's player page lists for each mode, so a player with many team-mode wins can show one step lower than their in-game title.",
+        "Session Stats, Rewind labels and Nick Utils do not cover Duels yet.",
+        "HUD modules set to In Game Only now also show during a Duels match."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.134",
     "channel": "dev",
     "date": "2026-12-07",
