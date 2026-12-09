@@ -67,9 +67,11 @@ export function parseDuelsFromHtml(html, player) {
   for (const { key, label } of DUELS_MODES) {
     const modeWins = readExact(tokens, label + " Wins");
     const best = readExact(tokens, "Best " + label + " Winstreak");
-    if (modeWins === null && best === null) continue;
+    // Both rows or nothing: a mode with one unreadable row is left out (the client then shows
+    // overall numbers for it) rather than served with an invented 0.
+    if (modeWins === null || best === null) continue;
     modesFound++;
-    modes[key] = { wins: modeWins ?? 0, bestWinstreak: best ?? 0 };
+    modes[key] = { wins: modeWins, bestWinstreak: best };
   }
 
   const overall = { wins, losses, kills, deaths };

@@ -55,6 +55,7 @@ public final class DuelsPhaseTracker {
     private DuelsMode mode = DuelsMode.OVERALL;
     /** The last known mode of this world's game, kept when the sidebar that named it goes away. */
     private DuelsMode worldMode = DuelsMode.OVERALL;
+    private boolean worldModeFromLocation;
     private boolean matchSeen;
     private int noMarkerTicks;
 
@@ -73,6 +74,7 @@ public final class DuelsPhaseTracker {
             this.world = world;
             matchSeen = false;
             worldMode = DuelsMode.OVERALL;
+            worldModeFromLocation = false;
             noMarkerTicks = 0;
         }
         if (world == null || (place.serverType() != null && !place.isType(DuelsRules.TYPE))) {
@@ -124,10 +126,20 @@ public final class DuelsPhaseTracker {
         this.mode = mode;
     }
 
-    /** This tick's mode, or the world's last known one when this tick names none. */
+    /**
+     * This tick's mode, or the world's last known one when this tick names none. A location that names a mode is
+     * the answer, an unknown one included ({@link DuelsMode#OVERALL}): it replaces a mode an earlier tick read off
+     * the sidebar, and from then on the sidebar label is not consulted in this world. Without a location mode the
+     * sidebar's {@code Mode:} label is used, and a tick that shows none (a sidebar rebuild) keeps the last one.
+     */
     private DuelsMode gameMode(GamePlace place, List<String> lines) {
-        DuelsMode m = DuelsRules.mode(place, lines);
-        if (m != DuelsMode.OVERALL) worldMode = m;
+        if (place != null && place.mode() != null) {
+            worldMode = DuelsMode.fromLocationMode(place.mode());
+            worldModeFromLocation = true;
+        } else if (!worldModeFromLocation) {
+            DuelsMode m = DuelsRules.mode(place, lines);
+            if (m != DuelsMode.OVERALL) worldMode = m;
+        }
         return worldMode;
     }
 

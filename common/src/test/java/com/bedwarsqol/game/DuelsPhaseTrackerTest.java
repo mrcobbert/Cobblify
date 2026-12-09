@@ -325,4 +325,20 @@ public class DuelsPhaseTrackerTest {
         tick(new Object(), DUELS_LOBBY, null, NO_LINES);
         assertEquals(2, reports.unknownMode.size());
     }
+
+    /** Code review I1: a location that names an unknown mode overrides a mode an earlier tick read off the sidebar. */
+    @Test
+    public void anUnknownLocationModeArrivingAfterTheSidebarModeReadsAsOverall() {
+        GamePlace unknown = new GamePlace("DUELS", "DUELS_SOMETHING_NEW", null, null);
+        Object w = new Object();
+        tick(w, GamePlace.NONE, TITLE_GAME, COUNTDOWN_UHC);
+        assertEquals("the sidebar label stands while there is no location", DuelsMode.UHC, tracker.mode());
+        tick(w, unknown, TITLE_GAME, COUNTDOWN_UHC);
+        assertEquals(DuelsMode.OVERALL, tracker.mode());
+        assertEquals(GamePhase.MATCH, tick(w, unknown, TITLE_GAME, MATCH_UHC));
+        assertEquals(DuelsMode.OVERALL, tracker.mode());
+        // A tick with no mode information at all (sidebar rebuild) keeps the explicit answer, not the sidebar's old one.
+        tick(w, unknown, null, NO_LINES);
+        assertEquals(DuelsMode.OVERALL, tracker.mode());
+    }
 }

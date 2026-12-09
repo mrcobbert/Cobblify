@@ -139,3 +139,17 @@ test("a challenge page is a cloudflare_block error, not NICKED", () => {
   assert.equal(b.state, "ERROR");
   assert.equal(b.error, "cloudflare_block");
 });
+
+// Code review I2: one unreadable row of a mode must not turn into a measured 0.
+test("a mode with only one of its two rows readable is left out, never served with a 0", () => {
+  const noWins = parseDuelsFromHtml(OK.replace(">UHC Wins<", ">UHC Victories<"), "Fixture");
+  assert.equal(noWins.state, "OK");
+  assert.equal(noWins.overall.wins, 1397);
+  assert.equal(noWins.modes.uhc, undefined);
+  assert.deepEqual(noWins.modes.sumo, { wins: 298, bestWinstreak: 17 });
+  assert.equal(Object.keys(noWins.modes).length, 17);
+
+  const noStreak = parseDuelsFromHtml(OK.replace(">Best UHC Winstreak<", ">UHC Best Streak<"), "Fixture");
+  assert.equal(noStreak.modes.uhc, undefined);
+  assert.equal(Object.keys(noStreak.modes).length, 17);
+});
