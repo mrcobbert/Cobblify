@@ -315,6 +315,28 @@ public class GamesTest {
         assertEquals(false, games.matchGameNow().hidesTabPing());
     }
 
+    /**
+     * A13 through the tab mixin's rule ({@code g = matchGame(); g != null && g.hidesTabPing()}): with no game in a
+     * match (a lobby, a queue or the Duels countdown, or nowhere) there is no match game, so pings show.
+     */
+    @Test
+    public void outsideAMatchNoGameHidesThePingColumn() {
+        FakeBedwars bw = new FakeBedwars();
+        FakeDuels duels = new FakeDuels();
+        Games games = new Games(Arrays.<GameModule>asList(bw, duels), () -> true);
+        for (GamePhase bwPhase : new GamePhase[]{GamePhase.NONE, GamePhase.LOBBY, GamePhase.QUEUE}) {
+            for (GamePhase duelsPhase : new GamePhase[]{GamePhase.NONE, GamePhase.LOBBY, GamePhase.QUEUE}) {
+                bw.phase = bwPhase;
+                duels.phase = duelsPhase;
+                GameModule g = games.matchGameNow();
+                assertFalse(bwPhase + "/" + duelsPhase, g != null && g.hidesTabPing());
+            }
+        }
+        bw.phase = GamePhase.MATCH;
+        GameModule g = games.matchGameNow();
+        assertEquals(true, g != null && g.hidesTabPing());
+    }
+
     @Test
     public void aGameHidesNoPingsAndLooksEveryoneUpByDefault() {
         GameModule plain = new GameModuleFake("plain") { };

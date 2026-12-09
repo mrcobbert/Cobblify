@@ -68,6 +68,7 @@ public final class UrchinAlert {
             String name = profile.getName();
             UUID uuid = profile.getId();
             if (name == null || uuid == null) continue;
+            if (!game.looksUp(name, uuid)) continue; // not a real player for this game: no lookup
             if (!snap.eligible(name, uuid)) continue;
 
             // Population: keep the Urchin fetch moving for every eligible tab player, even with both

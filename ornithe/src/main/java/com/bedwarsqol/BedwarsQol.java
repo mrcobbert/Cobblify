@@ -35,7 +35,6 @@ import com.bedwarsqol.feature.TeamUpgradesWatch;
 import com.bedwarsqol.feature.TntFuseDisplay;
 import com.bedwarsqol.feature.UrchinAlert;
 import com.bedwarsqol.game.DuelsGame;
-import com.bedwarsqol.game.DuelsProbeWatch;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.ornithe.ClientCommands;
 import com.bedwarsqol.ornithe.ModEvents;
@@ -213,11 +212,6 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.LOCATION.register(heightLimit::onLocation);
         ModEvents.CHAT.register(heightLimit::onChat);
         ModEvents.CLIENT_TICK.register(mc -> heightLimit.onClientTick());
-        // Duels diagnostic trail (game seam cycle 1, gate G2): reads only, writes ~/.cobblify/duels-probe.log.
-        DuelsProbeWatch duelsProbe = new DuelsProbeWatch(VERSION);
-        ModEvents.LOCATION.register(duelsProbe::onLocation);
-        ModEvents.CHAT.register(EventPriority.HIGHEST, true, duelsProbe::onChat);
-        ModEvents.CLIENT_TICK.register(duelsProbe::onClientTick);
         PartyRosterWatch partyRoster = new PartyRosterWatch();
         ModEvents.SERVER_CONNECT.register(partyRoster::onServerConnect);
         ModEvents.CHAT.register(partyRoster::onChat);

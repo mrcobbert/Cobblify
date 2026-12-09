@@ -56,6 +56,7 @@ public class NametagStats {
         java.util.UUID uuid = player.getGameProfile().getId();
         if (uuid == null) return;
         String name = player.getGameProfile().getName();
+        if (!game.looksUp(name, uuid)) return; // not a real player for this game (an NPC): no lookup
         boolean urchinEligible = cfg.urchinOn()
                 && UrchinTag.badgeAllowed(EligibilitySnapshot.current(), name, uuid);
 

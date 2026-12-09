@@ -24,10 +24,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Prints a player's stats card to local chat: the game the player is in, else Bed Wars. No longer a
- * command of its own — {@link BedwarsQolCommand} ({@code /bw}) is the single entry point and calls
- * {@link #showStats(String[])} for {@code /bw <player>} and {@code /bw stats [player]} (no player
- * defaults to yourself).
+ * Prints a player's stats card to local chat: the game the player is in, else Bed Wars, or a named game. No longer
+ * a command of its own — {@link BedwarsQolCommand} ({@code /bw}) is the single entry point and calls
+ * {@link #showStats(String[])} for {@code /bw <player>} and {@code /bw stats [player]}, and
+ * {@link #showStats(GameModule, String[])} with Duels for {@code /bw duels [player]} (no player defaults to
+ * yourself). The game's lookup rule is asked first ({@link StatsCommandFlow}): a name it refuses prints the
+ * not-found card with no Mojang and no backend request.
  */
 public final class BedwarsStatsCommand {
 
@@ -39,8 +41,19 @@ public final class BedwarsStatsCommand {
         return t;
     });
 
-    /** Fetch and print the stats card for {@code args[0]}, or the local player when {@code args} is empty. */
+    /**
+     * Fetch and print the stats card for {@code args[0]}, or the local player when {@code args} is empty, for the
+     * game the player is in (else Bed Wars).
+     */
     public static void showStats(String[] args) {
+        showStats(null, args);
+    }
+
+    /**
+     * Fetch and print {@code forGame}'s stats card for {@code args[0]}, or the local player when {@code args} is
+     * empty; a null {@code forGame} is the game the player is in (else Bed Wars).
+     */
+    public static void showStats(GameModule forGame, String[] args) {
         // Every line of this card, including those printed when the lookup finishes, carries the ticket of the
         // command (Rewind's lifetime rule, FeatureTasks): none prints during or after a recording's playback.
         final PlaybackGate.Ticket ticket = PlaybackGate.ticket();
@@ -60,19 +73,21 @@ public final class BedwarsStatsCommand {
                 : Minecraft.getMinecraft().getSession().getUsername();
 
         // The game, its stats and its text are chosen here, on the client thread, never on EXEC.
-        final GameModule game = Games.forSurface(SurfaceGate.Surface.STATS_COMMAND); // no gate; never null
+        final GameModule game = forGame != null
+                ? forGame
+                : Games.forSurface(SurfaceGate.Surface.STATS_COMMAND); // no gate; never null
         final StatsGame<? extends PlayerStats> statsGame = game.stats();
         final StatText text = game.text(BedwarsQol.config);
-        sendChat(ticket, text.commandFetching(name));
         final UUID local = localUuid(name); // client state is read here, never on EXEC
+        // The game's lookup rule decides here, before either resolution path (tab or Mojang) runs.
+        final StatsCommandFlow.Remote remote = StatsCommandFlow.start(name, local, game::looksUp, text,
+                statsGame.nicked(), MojangNameResolver::resolve,
+                (uuid, n) -> StatsCache.fetchNow(statsGame, uuid, n, true),
+                line -> sendChat(ticket, line));
+        if (remote == null) return; // refused: the not-found card is printed, nothing is requested
         EXEC.submit(() -> {
             try {
-                UUID uuid = local != null ? local : MojangNameResolver.resolve(name);
-                if (uuid == null) {
-                    printCard(ticket, text, name, statsGame.nicked());
-                    return;
-                }
-                printCard(ticket, text, name, StatsCache.fetchNow(statsGame, uuid, name, true));
+                remote.run();
             } catch (StatsCache.RateLimitedException e) {
                 String msg = e.getMessage();
                 sendChat(ticket, "§eRate limited. " + (msg != null ? msg : "Try again shortly."));
@@ -115,10 +130,6 @@ public final class BedwarsStatsCommand {
             }
         }
         return null;
-    }
-
-    private static void printCard(PlaybackGate.Ticket ticket, StatText text, String name, PlayerStats stats) {
-        for (String line : text.commandCard(name, stats)) sendChat(ticket, line);
     }
 
     /**

@@ -29,7 +29,8 @@ public final class TabListLookup {
 
     /**
      * Composes the right-aligned tab overlay for a player: the stats of the game in a match (when Hypixel
-     * Stats + Show Tab are on). Missing data triggers a background fetch and renders progressively as it
+     * Stats + Show Tab are on), for entries the game looks up ({@link GameModule#looksUp}: in Duels, never the
+     * countdown's placeholders or NPCs). Missing data triggers a background fetch and renders progressively as it
      * resolves.
      */
     public static String statsTextForPlayerInfo(NetworkPlayerInfo info) {
@@ -46,6 +47,7 @@ public final class TabListLookup {
         if (!statsEnabled && !UrchinTag.needsTabIdentity(cfg)) return null;
 
         String name = info.getGameProfile().getName();
+        if (!game.looksUp(name, uuid)) return null; // not a real player entry for this game: no lookup
         boolean urchinEligible = cfg.urchinOn()
                 && UrchinTag.badgeAllowed(EligibilitySnapshot.current(), name, uuid);
 

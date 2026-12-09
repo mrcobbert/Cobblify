@@ -99,6 +99,9 @@ public class PlaybackIsolationScanTest {
         // Game seam phase 4: the ping check moved from stats.HypixelContext to game.Games (same context read).
         active("GuiPlayerTabOverlayMixin", "game.Games",
                 "context read only: false with no server data, which playback never has");
+        // Duels cycle 2, phase 4: the ping check asks the match game's hidesTabPing (a constant per game).
+        active("GuiPlayerTabOverlayMixin", "game.GameModule",
+                "a constant per game, read only from Games.matchGame(), which is null with no server data");
     }
 
     private static void gated(String mixin, String... classes) {

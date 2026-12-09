@@ -179,7 +179,10 @@ public class ClientSettings {
     public boolean playerStatsNametag = true;
     public boolean playerStatsTab = true;
     public boolean playerStatsShowRank = true;
-    /** Hovering a player's name in chat appends their BedWars stats to the hover card (lobby/queue/game). */
+    /**
+     * Hovering a player's name in chat appends their stats to the hover card (lobby/queue/game): the game the
+     * player is in (Bed Wars or Duels), else Bed Wars.
+     */
     public boolean playerStatsChatHover = true;
     /** Chat Stats: prepend the sender's FKDR (or [New] for a never-played account) to their chat lines. */
     public boolean playerStatsChat = true;

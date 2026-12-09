@@ -10,6 +10,7 @@ import com.bedwarsqol.feature.HeightLimitWatch;
 import com.bedwarsqol.feature.ModChat;
 import com.bedwarsqol.feature.SessionStats;
 import com.bedwarsqol.feature.SessionStatsWatch;
+import com.bedwarsqol.game.DuelsGame;
 import com.bedwarsqol.gui.SettingsGui;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
 import com.bedwarsqol.stats.BackendTarget;
@@ -31,7 +32,9 @@ import java.util.Locale;
  * {@code /cobblify} — the mod's single command (aliases {@code /bw}, {@code /bedwarsqol}, {@code /hypixelclient}).
  * <ul>
  *   <li>{@code /cobblify} — open the settings GUI</li>
- *   <li>{@code /cobblify <player>} / {@code /cobblify stats [player]} — print a Bedwars stats card</li>
+ *   <li>{@code /cobblify <player>} / {@code /cobblify stats [player]} — print a stats card for the game you are in
+ *       (else Bed Wars)</li>
+ *   <li>{@code /cobblify duels [player]} — print a Duels stats card from anywhere</li>
  *   <li>{@code /cobblify mode <auto|all|solo|2s|3s|4s>} — the stats gamemode every surface shows (back-patches chat)</li>
  *   <li>{@code /cobblify statsurl|statstoken ...} — configure the stats backend</li>
  *   <li>{@code /cobblify chat whoami|ban|unban|kill ...} — Cobblify Chat: your UUID, and the relay owner's tools</li>
@@ -53,7 +56,7 @@ public class BedwarsQolCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/cobblify [help|mode|stats|statsurl|statstoken]";
+        return "/cobblify [help|mode|stats|duels|statsurl|statstoken]";
     }
 
     @Override
@@ -112,6 +115,9 @@ public class BedwarsQolCommand extends CommandBase {
             case "stats":
                 BedwarsStatsCommand.showStats(Arrays.copyOfRange(args, 1, args.length));
                 return;
+            case "duels":
+                BedwarsStatsCommand.showStats(DuelsGame.INSTANCE, Arrays.copyOfRange(args, 1, args.length));
+                return;
             case "urchin":
                 handleUrchin(sender, args);
                 return;
@@ -165,8 +171,9 @@ public class BedwarsQolCommand extends CommandBase {
     private void sendHelp(ICommandSender sender) {
         send(sender, "§7§m----§r §6§lCobblify §r§7(/cobblify, /bw)§r §7§m----");
         send(sender, "§f/cobblify §7— open the settings menu");
-        send(sender, "§f/cobblify <player> §7— a player's Bedwars stats");
+        send(sender, "§f/cobblify <player> §7— a player's stats for the game you are in (else Bedwars)");
         send(sender, "§f/cobblify stats §7— your own stats");
+        send(sender, "§f/cobblify duels [player] §7— a player's Duels stats, from anywhere");
         send(sender, "§f/cobblify mode <auto|all|solo|2s|3s|4s> §7— stats gamemode on every surface (§fshow§7 prints it)");
         send(sender, "§f/cobblify statsurl <url> §7— set the stats backend");
         send(sender, "§f/cobblify statstoken <token> §7— set the backend token");

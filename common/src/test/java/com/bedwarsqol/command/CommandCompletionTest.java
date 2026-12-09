@@ -22,6 +22,15 @@ public class CommandCompletionTest {
     }
 
     @Test
+    public void duelsIsOfferedAfterStatsAndTakesAPlayerName() {
+        java.util.List<String> all = Arrays.asList(CommandCompletion.SUBCOMMANDS);
+        assertEquals(all.indexOf("stats") + 1, all.indexOf("duels"));
+        assertEquals(Arrays.asList("duels"), CommandCompletion.suggest(new String[]{"du"}));
+        assertEquals(Arrays.asList("duels"), CommandCompletion.suggest(new String[]{"DUELS"}));
+        assertTrue(CommandCompletion.suggest(new String[]{"duels", ""}).isEmpty());   // player names come from the server
+    }
+
+    @Test
     public void modeSecondWordOffersTheOptionWords() {
         assertEquals(Arrays.asList("auto", "all", "solo", "2s", "3s", "4s"),
                 CommandCompletion.suggest(new String[]{"mode", ""}));

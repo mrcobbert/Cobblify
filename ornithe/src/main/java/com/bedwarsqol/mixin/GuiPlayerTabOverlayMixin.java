@@ -3,6 +3,7 @@ package com.bedwarsqol.mixin;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.Denicks;
+import com.bedwarsqol.game.GameModule;
 import com.bedwarsqol.game.Games;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.hud.OverlayItems;
@@ -43,7 +44,7 @@ import java.util.Map;
  *   - The tab list item: the whole vanilla list drawn at the item's box (moved and scaled; vanilla's top
  *     centre until moved), with the Background look (see-through black fills, or none).
  *   - Hide Header/Footer: suppresses the server-sent text above/below the list.
- *   - BedWars stats overlay, drawn inline on the vanilla list.
+ *   - Stats overlay (the game in a match: Bed Wars or Duels), drawn inline on the vanilla list.
  *
  * <p><b>How overlap is prevented (bulletproof).</b> Vanilla's column width is
  * {@code i1 = min(columns * ((head?9:0) + maxName + score + 13), width-50) / columns}. The literal
@@ -98,13 +99,16 @@ public abstract class GuiPlayerTabOverlayMixin implements TabOverlayScale {
     }
 
     /**
-     * True while in an active game (a Bed Wars match: {@link Games#inMatch()}, Bed Wars being the only
-     * registered game), where Hypixel masks every player's ping to a flat 1ms — so any ping readout
-     * (numeric value or the vanilla signal bars) is meaningless. We hide the ping element entirely there
-     * and give the freed width to names/stats; in lobbies and queues ping is real, so it renders as normal.
+     * True while the game in a match ({@link Games#matchGame()}) says the server masks pings
+     * ({@link GameModule#hidesTabPing()}): in a Bed Wars match Hypixel masks every player's ping to a flat
+     * 1ms, so any ping readout (numeric value or the vanilla signal bars) is meaningless. We hide the ping
+     * element entirely there and give the freed width to names/stats; in a Duels match, in lobbies and in
+     * queues ping is real, so it renders as normal. Called per player per frame: the match check is Bed Wars'
+     * check then a field read.
      */
     private static boolean bedwarsqol$hidePing() {
-        return Games.inMatch();
+        GameModule g = Games.matchGame();
+        return g != null && g.hidesTabPing();
     }
 
     /**
@@ -128,7 +132,7 @@ public abstract class GuiPlayerTabOverlayMixin implements TabOverlayScale {
 
     /** Width (px) the right-hand zone needs for one player: ping value (or vanilla bar) + stats overlay. */
     private static int bedwarsqol$rightReserveFor(FontRenderer fr, NetworkPlayerInfo info) {
-        // Vanilla's 13px bar reserve; the ping element is hidden entirely in an active game (reserves nothing).
+        // Vanilla's 13px bar reserve; the ping element is hidden entirely where pings are masked (reserves nothing).
         int reserve = bedwarsqol$hidePing() ? 0 : VANILLA_PING_RESERVE;
         String stats = bedwarsqol$statsFor(info);
         if (!stats.isEmpty()) {
@@ -360,8 +364,8 @@ public abstract class GuiPlayerTabOverlayMixin implements TabOverlayScale {
     }
 
     /**
-     * Draws the BedWars stats overlay inline on the vanilla tab list. In an active Bedwars game the
-     * meaningless 1ms ping is hidden entirely (cancelling vanilla's signal bars and reclaiming the width
+     * Draws the stats overlay inline on the vanilla tab list. Where the match game masks pings (a Bed Wars
+     * match) the meaningless 1ms ping is hidden entirely (cancelling vanilla's signal bars and reclaiming the width
      * for stats); otherwise vanilla's bar icon is left intact and the overlay is drawn to its left.
      * Everything here lives inside the right-hand zone that {@link #bedwarsqol$widenPingReserve} reserved,
      * so it never reaches the name.
@@ -377,11 +381,12 @@ public abstract class GuiPlayerTabOverlayMixin implements TabOverlayScale {
         // Left edge of the reserved zone; the stats overlay is right-aligned inside it.
         int rightEdge;
         if (hidePing) {
-            // In-game: Hypixel masks ping to 1ms, so draw nothing and cancel vanilla's bars below. The
+            // Pings masked (a Bed Wars match: 1ms), so draw nothing and cancel vanilla's bars below. The
             // stats overlay reclaims the full right margin.
             rightEdge = cellRight - 1;
         } else {
-            // Lobby: vanilla draws its bar icon at cellRight - 11 (10px wide); stop left of it.
+            // Pings real (lobby, queue, a Duels match): vanilla draws its bar icon at cellRight - 11 (10px
+            // wide); stop left of it.
             rightEdge = cellRight - 11 - 2;
         }
 
@@ -405,7 +410,7 @@ public abstract class GuiPlayerTabOverlayMixin implements TabOverlayScale {
             }
         }
 
-        // Suppress vanilla's bars in-game, where we've hidden the ping entirely and taken over the slot.
+        // Suppress vanilla's bars where pings are masked: we've hidden the ping entirely and taken over the slot.
         if (hidePing) ci.cancel();
     }
 }

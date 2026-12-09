@@ -14,8 +14,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * TASK A5, A6, A9: the pure Duels rules, on sidebar lines copied from the probe log of 2026-12-07
- * ({@code .ai/research/duels-probe.log}) with their formatting codes and stray symbols kept and every player name
+ * TASK A5, A6, A9: the pure Duels rules, on sidebar lines copied from cycle 1's Duels probe log of 2026-12-07
+ * (kept under {@code .ai/research/}) with their formatting codes and stray symbols kept and every player name
  * replaced by a made-up one. The fixtures here are shared with {@link DuelsPhaseTrackerTest}.
  */
 public class DuelsRulesTest {
