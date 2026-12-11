@@ -5,11 +5,13 @@ import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.PracticeRules;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.S19PacketEntityHeadLook;
 import net.minecraft.network.play.server.S38PacketPlayerListItem;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.BlockPos;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
@@ -169,6 +171,9 @@ public final class PracticeDummies {
         owner = player;
         server = srv;
         world.spawnEntityInWorld(d);
+        // The spawn packet carries no head yaw and the tracker reports only later changes, so the client would keep
+        // the random head yaw every new living entity starts with.
+        player.playerNetServerHandler.sendPacket(new S19PacketEntityHeadLook(d, (byte) MathHelper.floor_float(yaw * 256.0F / 360.0F)));
     }
 
     /**
