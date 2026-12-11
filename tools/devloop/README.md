@@ -126,6 +126,8 @@ cobdev probe practice-hit burst N                  # N damaging server-side mele
 cobdev probe practice-travel 1|0                   # the owner to the End and back out (cobdev save only)
 cobdev probe practice-lan                          # opens the cobdev world to LAN; reports the ticks until the dummy is gone
 cobdev probe practice-respawn                      # the death screen's Respawn
+cobdev probe practice-chunk X Z                    # read-only: block X Z's chunk loaded on the server (which object); spawn chunk
+cobdev probe practice-pickups                      # read-only: XP orbs and items within 16 blocks of the owner; the dummy's XP
 ```
 
 `hud-boxes` returns `{scale, sw, sh, boxes, states, editor}`: every `getEditorBoxes` box (content box
@@ -225,6 +227,15 @@ the client's entity and the tab entry):
   knocked into a hole cleared through the bedrock, its next move takes it below y 0 and it is home in that same tick
   (the reset runs in the tick it crosses y 0, so no sample shows it below); off a platform 25 blocks up
   (more than 30 ticks of flight measured) it stays where it landed for 30 ticks and only then returns.
+- Code review round 1 (`practice_review_round1`, between A8 and A9): I2 a dummy resting by the world spawn (a spawn
+  chunk), the owner 1,000 blocks away and back without touching it: the re-created client entity's head yaw is the
+  server's; I4 the owner a spectator, a fresh dummy placed on a pickup-ready XP orb and item: both still lie there 40
+  ticks later, the dummy has no experience and no items; I3 a floating two-high wall (0 16 3, 0 17 3) with nothing
+  under its face cell down to y 0: the key places nothing and an existing dummy stays home, and with only a sign under
+  it a placed dummy falls without standing and is removed below y 0 (blocks put back); I1 a dummy at 300.5 4 3.5 (not a
+  spawn chunk), the owner 1,000 blocks away until `practice-chunk` reads the chunk unloaded or loaded again as a new
+  Chunk object (vanilla's block ticking reloads the chunks around every entry of the world's player list): no dummy
+  anywhere, no tab entry, and the key places exactly one new one.
 - A9: the Practice fireball blast (`clutch-blast`), a summoned arrow and TNT: alive at full health, pushed.
 - A10: Practice off removes it; `/kill` of the owner removes it and, after `practice-respawn`, the new player object
   places one again; `practice-travel 1` (`transferPlayerToDimension` to the End, in creative so the dragon cannot hurt the

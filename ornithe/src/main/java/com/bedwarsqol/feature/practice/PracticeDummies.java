@@ -3,6 +3,8 @@ package com.bedwarsqol.feature.practice;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.PracticeRules;
+import com.bedwarsqol.mixin.EntityTrackerAccessor;
+import net.minecraft.entity.EntityTrackerEntry;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.play.server.S19PacketEntityHeadLook;
@@ -37,6 +39,8 @@ public final class PracticeDummies {
     private static volatile PracticeDummy dummy;
     private static EntityPlayerMP owner;
     private static MinecraftServer server;
+    /** True while the owner's client had the dummy's entity at the owner's last tick. */
+    private static boolean ownerSaw;
 
     /** The latest Practice key press not yet handled: {server, owner id, eye, look}; the server tick takes it. */
     private static final AtomicReference<Object[]> PRESS = new AtomicReference<Object[]>();
@@ -63,7 +67,9 @@ public final class PracticeDummies {
     private static boolean keep(PracticeDummy d) {
         MinecraftServer srv = MinecraftServer.getServer();
         return d != null && !d.isDead && srv == server && allowed(srv, owner) && owner.dimension == d.dimension
-                && srv.worldServerForDimension(d.dimension) == d.worldObj;
+                && srv.worldServerForDimension(d.dimension) == d.worldObj
+                // Still in its world: an unloaded chunk drops its entities without marking them dead.
+                && d.worldObj.getEntityByID(d.getEntityId()) == d;
     }
 
     /**
@@ -76,7 +82,16 @@ public final class PracticeDummies {
         if (press != null && press[0] == MinecraftServer.getServer()) onKey((UUID) press[1], (Vec3) press[2], (Vec3) press[3]);
         PracticeDummy d = dummy;
         if (d == null || player == d || !(player instanceof EntityPlayerMP)) return;
-        if (!keep(d)) remove();
+        if (!keep(d)) {
+            remove();
+            return;
+        }
+        if (player != owner) return;
+        // The owner ticks even where the dummy does not (its chunks not loaded around it), so a client that is sent
+        // the dummy again is always told its head yaw.
+        boolean sees = ownerSees(d);
+        if (sees && !ownerSaw) sendHeadLook(d);
+        ownerSaw = sees;
     }
 
     /** The dummy's own tick, first: false when it was removed (or is a leftover) and must not tick on. */
@@ -98,6 +113,7 @@ public final class PracticeDummies {
         dummy = null;
         owner = null;
         server = null;
+        ownerSaw = false;
         if (d == null || srv != MinecraftServer.getServer()) return; // a closed server: nothing left to tell
         d.worldObj.removeEntity(d);
         EntityPlayerMP to = srv.getConfigurationManager().getPlayerByUUID(o.getUniqueID());
@@ -170,10 +186,9 @@ public final class PracticeDummies {
         dummy = d;
         owner = player;
         server = srv;
+        ownerSaw = false;
+        // The tracker sends the owner its spawn now; the rest of this owner tick (onPlayerTick) sends its head yaw.
         world.spawnEntityInWorld(d);
-        // The spawn packet carries no head yaw and the tracker reports only later changes, so the client would keep
-        // the random head yaw every new living entity starts with.
-        player.playerNetServerHandler.sendPacket(new S19PacketEntityHeadLook(d, (byte) MathHelper.floor_float(yaw * 256.0F / 360.0F)));
     }
 
     /**
@@ -186,13 +201,42 @@ public final class PracticeDummies {
         if (fits(world, top)) return top;
         BlockPos cell = pos.offset(block.sideHit);
         double[] face = {cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5};
-        return fits(world, face) ? face : null;
+        return fits(world, face) && groundBelow(world, cell) ? face : null;
+    }
+
+    /** True when a block lies somewhere under {@code cell}: a dummy put there lands instead of falling out of the world. */
+    private static boolean groundBelow(World world, BlockPos cell) {
+        for (BlockPos p = cell.down(); p.getY() >= 0; p = p.down()) {
+            if (!world.isAirBlock(p)) return true;
+        }
+        return false;
     }
 
     private static boolean fits(World world, double[] feet) {
         AxisAlignedBB box = new AxisAlignedBB(feet[0] - 0.3, feet[1], feet[2] - 0.3, feet[0] + 0.3, feet[1] + 1.8,
                 feet[2] + 0.3);
         return world.getCollisionBoxes(box).isEmpty();
+    }
+
+    /** True while the owner's client has the dummy's entity (the server's tracker sent it and has not taken it back). */
+    private static boolean ownerSees(PracticeDummy d) {
+        EntityPlayerMP o = owner;
+        if (o == null || !(d.worldObj instanceof WorldServer)) return false;
+        EntityTrackerEntry entry = ((EntityTrackerAccessor) ((WorldServer) d.worldObj).getEntityTracker())
+                .bedwarsqol$entries().lookup(d.getEntityId());
+        return entry != null && entry.trackingPlayers.contains(o);
+    }
+
+    /**
+     * Tells the owner's client the dummy's head yaw. A player's spawn packet carries none and the tracker reports
+     * only later changes, so a client that has just been sent the dummy would keep the random head yaw every new
+     * living entity starts with.
+     */
+    private static void sendHeadLook(PracticeDummy d) {
+        EntityPlayerMP o = owner;
+        if (o == null) return;
+        o.playerNetServerHandler.sendPacket(
+                new S19PacketEntityHeadLook(d, (byte) MathHelper.floor_float(d.rotationYawHead * 256.0F / 360.0F)));
     }
 
     /** Back on its spot after a combo or a void fall: still, facing its owner. */

@@ -2595,6 +2595,247 @@ def practice_lookups_quiet(s, cfg, dummy):
         s.check("A11 the stats backend and relay URLs are put back", restored, None)
 
 
+def practice_poll(fn, ok, seconds, step=0.25):
+    """Calls fn() (a peek, unrecorded) until ok(its answer) or the time is up: (whether it got there, last answer)."""
+    end = time.time() + seconds
+    while True:
+        v = fn()
+        if v is not None and ok(v):
+            return True, v
+        if time.time() >= end:
+            return False, v
+        time.sleep(step)
+
+
+def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, head_check):
+    """Code review round 1 of the Practice dummy (rounds/code-1.md I1-I4), from a dummy resting at home (0.5 4 3.5)
+    back to the same:
+    - I2: a dummy resting next to the world spawn (a spawn chunk, always loaded, so I1 stays out of it); the owner goes
+      beyond tracking distance and comes back without touching it: the client's re-created entity gets the server's
+      head yaw (180 here; a new client entity starts with a random head yaw within 0-6.3 degrees, vanilla's
+      radians-for-degrees slip).
+    - I4: a fresh dummy placed on a pickup-ready XP orb and a pickup-ready item, the owner a spectator (an orb flies to
+      the closest non-spectator player, and the key reaches 6 blocks, inside an orb's 8): 40 ticks later both still
+      lie there and the dummy has no experience and no items.
+    - I3: a floating two-high wall whose face cell has nothing under it down to y 0: no dummy is placed and an existing
+      one stays home; with only a sign (no collision box) under it, a dummy placed there falls without ever standing
+      and is removed below y 0.
+    - I1: a dummy outside the spawn chunks, the owner 1,000 blocks away: its chunk unloads, the dummy is gone on the
+      server, the client and the tab list, and the key places exactly one new one.
+    """
+    def peek():
+        return s.peek("practice-dummy")
+
+    # ---- I2: tracker re-entry, by a dummy next to the world spawn (vanilla keeps spawn chunks loaded, apart from I1)
+    aim(0.5, 4, 0.5, 0, 0)
+    r = press()
+    s.check("I2 setup: the dummy at home is removed (aimed at)", gone(r), summary(r))
+    sx, sy, sz = s.probe("practice-chunk", 0, 0)["spawn"]
+    aim(sx + 0.5, sy, sz + 0.5, 0, 28.37)
+    time.sleep(1.0)
+    press()
+    aim(sx + 0.5, sy, sz + 0.5, 0, 0)
+    r0 = rest()
+    spot = (sx + 0.5, float(sy), sz + 3.5)
+    ck = s.probe("practice-chunk", sx, sz + 3)
+    if s.check("I2 setup: a dummy rests at home 3 blocks from the world spawn %s, in a spawn chunk (always loaded)"
+               % (spot,), r0 and at(r0, spot) and ck["loaded"] and ck["spawnChunk"],
+               {"dummy": r0 and summary(r0), "chunk": ck}):
+        d0 = r0["server"]["dummy"]
+        aim(sx + 1000.5, sy, sz + 0.5, 0, 0)
+        left, _ = practice_poll(peek, lambda r: not r["client"]["present"], 15)
+        r1 = dummy()
+        s.check("I2 the owner 1,000 blocks away: its client dropped the dummy, the server kept the same one in its"
+                " world", left and not r1["client"]["present"] and r1["server"]["present"]
+                and r1["server"]["dummy"]["id"] == d0["id"] and r1["server"]["dummiesInWorlds"] == 1,
+                dict(summary(r1), clientDropped=left))
+        aim(sx + 0.5, sy, sz + 0.5, 0, 0)
+        back, _ = practice_poll(peek, lambda r: r["client"]["present"], 15)
+        time.sleep(0.5)
+        r2 = dummy()
+        d2 = r2["server"].get("dummy") or {}
+        s.check("I2 back: the same dummy, untouched (at home, server head yaw unchanged), on the client again",
+                back and r2["client"]["present"] and d2.get("id") == d0["id"] and at(r2, spot)
+                and close_enough(d2.get("headYaw"), d0["headYaw"], 1e-6),
+                {"serverHeadYaw": [d0["headYaw"], d2.get("headYaw")], "pos": d2.get("pos"), "clientBack": back})
+        head_check("I2 back in tracking range: the re-created client entity's head yaw is the server's (within"
+                   " 360/256)", r2)
+    aim(sx + 0.5, sy, sz + 0.5, 0, 0)
+    r = press()
+    s.check("I2 the dummy is removed (aimed at)", gone(r), summary(r))
+
+    # ---- I4: no XP orb or item pickups from the first tick on
+    aim(0.5, 4, 0.5, 0, 0)
+
+    def on_spot(e):
+        return abs(e["pos"][0] - 0.5) < 0.75 and abs(e["pos"][2] - 3.5) < 0.75 and 3.9 < e["pos"][1] < 4.6
+
+    s.cmd("/kill @e[type=XPOrb]")
+    s.cmd("/kill @e[type=Item]")
+    s.cmd("/gamemode 3")
+    try:
+        s.cmd("/summon XPOrb 0.5 4 3.5 {Value:7}")
+        s.cmd("/summon Item 0.5 4 3.5 {Item:{id:minecraft:stone,Count:1},PickupDelay:0}")
+        time.sleep(1.0)
+        p0 = s.probe("practice-pickups")
+        orbs = [o for o in p0["orbs"] if on_spot(o) and not o["dead"]]
+        items = [i for i in p0["items"] if on_spot(i) and not i["dead"]]
+        if s.check("I4 setup: one pickup-ready XP orb and one pickup-ready item lie on the spot (0.5 4 3.5), the owner"
+                   " (a spectator) draws neither", len(orbs) == 1 and orbs[0]["pickupReady"] and len(items) == 1
+                   and items[0]["pickupReady"] and len(p0["orbs"]) == 1 and len(p0["items"]) == 1,
+                   {"orbs": p0["orbs"], "items": p0["items"]}):
+            aim(0.5, 4, 0.5, 0, 28.37)
+            r = press()
+            s.check("I4 a fresh dummy is placed on them (0.5 4 3.5)", at(r, (0.5, 4.0, 3.5))
+                    and r["server"]["dummiesInWorlds"] == 1, summary(r))
+            t0 = r["server"]["worldTime"]
+            waited, _ = practice_poll(lambda: s.peek("practice-pickups"), lambda p: p["worldTime"] >= t0 + 40, 10)
+            p1 = s.probe("practice-pickups")
+            dpos = (r["server"].get("dummy") or {}).get("pos") or (0.5, 4.0, 3.5)
+            orb = next((o for o in p1["orbs"] if o["id"] == orbs[0]["id"] and not o["dead"]), None)
+            item = next((i for i in p1["items"] if i["id"] == items[0]["id"] and not i["dead"]), None)
+            xp = p1.get("dummy") or {}
+
+            def in_reach(e):  # inside the dummy's box grown by (1, 0.5, 1), where vanilla runs a pickup
+                return e is not None and abs(e["pos"][0] - dpos[0]) < 1.3 and abs(e["pos"][2] - dpos[2]) < 1.3 \
+                    and dpos[1] - 0.5 < e["pos"][1] < dpos[1] + 2.3
+
+            s.check("I4 XP orb: 40 ticks after the dummy was placed on it the same orb still lies within its pickup"
+                    " reach, and the dummy has no experience",
+                    waited and in_reach(orb) and xp.get("experienceTotal") == 0 and xp.get("experienceLevel") == 0
+                    and close_enough(xp.get("experience"), 0.0, 0.0),
+                    {"ticks": p1["worldTime"] - t0, "orb": orb, "dummyXp": xp, "dummyPos": dpos})
+            s.check("I4 item: the stack on the spot is not picked up (still there, the dummy's inventory empty)",
+                    in_reach(item) and xp.get("inventoryStacks") == 0, {"item": item, "dummyXp": xp})
+    finally:
+        s.cmd("/kill @e[type=XPOrb]")
+        s.cmd("/kill @e[type=Item]")
+        s.cmd("/gamemode 1")
+
+    # ---- I3: an unsupported face cell
+    aim(0.5, 4, 0.5, 0, 0)
+    r = press()
+    s.check("I3 setup: no dummy (the I4 one removed, aimed at)", gone(r), summary(r))
+    column = [(0, y, 2) for y in range(0, 16)]
+    built = [(0, 15, 0, "minecraft:stone"), (0, 16, 3, "minecraft:stone"), (0, 17, 3, "minecraft:stone")]
+    cells = column + [b[:3] for b in built]
+    before = [(x, y, z, s.probe("block", "at", x, y, z)["block"]) for x, y, z in cells]
+    on_pillar = (0.5, 16, 0.5, 0, 24.13)  # aims at the lower wall block's front face (0.5 16.5 3), as A5's face cell
+    side_yaw = round(math.degrees(math.atan2(-2.0, 3.0)), 3)
+    try:
+        for x, y, z in column:
+            if y < 4:
+                s.cmd("/setblock %d %d %d minecraft:air" % (x, y, z))
+        for x, y, z, b in built:
+            s.cmd("/setblock %d %d %d %s" % (x, y, z, b))
+        s.check("I3 setup: a floating two-high wall (0 16 3, 0 17 3), nothing under the cell in front of it (0 16 2)"
+                " down to y 0, the owner's stand at 0 15 0",
+                all(s.probe("block", "at", x, y, z)["block"] == "minecraft:air" for x, y, z in column)
+                and all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in built), None)
+        aim(*on_pillar)
+        r = press()
+        s.check("I3 no dummy: aimed at the wall's lower front face (its top taken, nothing under the face cell),"
+                " nothing is placed", gone(r), summary(r))
+        aim(0.5, 4, 0.5, side_yaw, round(math.degrees(math.atan2(1.62, math.hypot(2.0, 3.0))), 3))
+        press()
+        aim(0.5, 4, 0.5, 0, 0)
+        r = rest()
+        if s.check("I3 setup: a dummy rests at home on (2.5 4 3.5)", r and at(r, (2.5, 4.0, 3.5)), r and summary(r)):
+            d = r["server"]["dummy"]
+            aim(*on_pillar)
+            press()
+            time.sleep(1.0)
+            r = dummy()
+            e = r["server"].get("dummy") or {}
+            s.check("I3 with a dummy: the same press leaves it where it was, its home kept",
+                    at(r, (2.5, 4.0, 3.5)) and e.get("id") == d["id"] and e.get("hasHome")
+                    and [e.get("homeX"), e.get("homeY"), e.get("homeZ")] == [2.5, 4.0, 3.5],
+                    {"pos": e.get("pos"), "hasHome": e.get("hasHome"),
+                     "home": [e.get("homeX"), e.get("homeY"), e.get("homeZ")]})
+        aim(0.5, 4, 0.5, side_yaw, 0)
+        r = press()
+        s.check("I3 the dummy is removed (aimed at)", gone(r), summary(r))
+        # A sign has no collision box: the face cell counts as having a block under it, yet nothing stops the fall.
+        s.cmd("/setblock 0 1 2 minecraft:standing_sign")
+        aim(*on_pillar)
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
+        time.sleep(0.15)
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+        samples = []
+        end = time.time() + 5
+        while time.time() < end:
+            p = peek()
+            if p:
+                samples.append(p)
+                if gone(p) and any(x["server"]["present"] for x in samples):
+                    break
+            time.sleep(0.02)
+        r = dummy()
+        seen = [x["server"]["dummy"] for x in samples if x["server"]["present"]]
+        fell = [e for e in seen if close_enough(e["pos"][0], 0.5, 1e-6) and close_enough(e["pos"][2], 2.5, 1e-6)]
+        s.check("I3 only a sign under the face cell: the dummy is placed there, falls without ever standing and is"
+                " removed below y 0 (server, every dimension, client, tab entry)",
+                fell and len(fell) == len(seen) and not any(e["hasHome"] for e in seen) and gone(r),
+                {"samples": len(samples), "placedSamples": len(fell), "sampledY": [round(e["pos"][1], 3) for e in seen],
+                 "after": summary(r)})
+    finally:
+        aim(0.5, 4, 0.5, 0, 0)
+        changed = [c[:3] for c in built] + [c for c in column if c[1] < 4]
+        for x, y, z, b in before:
+            if (x, y, z) in changed:
+                s.cmd("/setblock %d %d %d %s" % (x, y, z, b))
+        s.check("I3: the column, the wall and the stand are put back",
+                all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in before), [c[3] for c in before])
+
+    # ---- I1: a chunk unload
+    aim(0.5, 4, 0.5, 0, 0)
+    s.field(cp, False)  # whatever an earlier failure left behind
+    time.sleep(0.3)
+    s.field(cp, True)
+    time.sleep(0.3)
+    r = dummy()
+    s.check("I1 setup: no dummy (Practice switched off and on)", gone(r), summary(r))
+    aim(300.5, 4, 0.5, 0, 28.37)
+    time.sleep(1.0)
+    r = press()
+    ck = s.probe("practice-chunk", 300, 3)
+    if s.check("I1 setup: exactly one dummy on (300.5 4 3.5), in a loaded chunk that is not a spawn chunk",
+               at(r, (300.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1
+               and ck["loaded"] and not ck["spawnChunk"], dict(summary(r), chunk=ck)):
+        first = r["server"]["dummy"]["id"]
+        aim(300.5, 4, 0.5, 0, 0)
+        rest()
+        ck0 = s.probe("practice-chunk", 300, 3)
+        aim(1300.5, 4, 0.5, 0, 28.37)
+        # Unloaded, or unloaded and loaded again (a new Chunk object): vanilla's block ticking loads the chunks around
+        # every entry of the world's player list, which the detached dummy stays in until it is removed.
+        unloaded, _ = practice_poll(lambda: s.peek("practice-chunk", 300, 3),
+                                    lambda c: not c["loaded"] or c["instance"] != ck0["instance"], 30, 0.5)
+        ck = s.probe("practice-chunk", 300, 3)
+        practice_poll(peek, gone, 5)
+        r = dummy()
+        s.check("I1 the owner 1,000 blocks away: the dummy's chunk unloads and the dummy is gone (server, every"
+                " dimension, client, tab entry)", unloaded and gone(r),
+                dict(summary(r), chunkBefore=ck0["instance"], chunkAfter=ck["instance"], chunkLoaded=ck["loaded"]))
+        r = press()
+        s.check("I1 the key then places exactly one new dummy (1300.5 4 3.5), seen by the client, in the tab list",
+                at(r, (1300.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1
+                and r["client"]["tabEntry"] and r["server"]["dummy"]["inWorld"] and r["server"]["dummy"]["id"] != first,
+                summary(r))
+        aim(1300.5, 4, 0.5, 0, 0)
+        r = press()
+        s.check("I1 the new dummy is removed (aimed at)", gone(r), summary(r))
+
+    # Back home, the dummy resting on (0.5 4 3.5) for A9.
+    aim(0.5, 4, 0.5, 0, 28.37)
+    press()
+    aim(0.5, 4, 0.5, 0, 0)
+    r = rest()
+    s.check("back home: exactly one dummy rests on (0.5 4 3.5) again, seen by the client",
+            r and at(r, (0.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1,
+            r and summary(r))
+
+
 def smoke_practice(s, cfg):
     s.begin("PR", "Practice dummy: key place/move/remove (A5), seen as a player (A6), Hypixel knockback (A7),"
                   " durability and walk home (A8), other pushes (A9), when it disappears (A10), no lookups (A11)")
@@ -2892,6 +3133,9 @@ def smoke_practice(s, cfg):
             s.cmd("/fill 8 28 0 10 28 0 minecraft:air")
         aim(0.5, 4, 0.5, 0, 0)
         rest()
+
+        # ---- Code review round 1 (I1-I4); the dummy rests at home again before A9
+        practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, head_check)
 
         # ---- A9: the Practice fireball, an arrow, TNT
         before = dummy()["server"]["dummy"]
@@ -8115,7 +8359,7 @@ def build_parser():
     p = add("probe", cmd_probe, "named singleplayer probe: fov, hurt, player, block DX DY DZ [ID],"
                                 " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE],"
                                 " split-diag MARK; practice-dummy, practice-hit [sprint] [again] [ticks N]|burst N,"
-                                " practice-travel 1|0, practice-lan, practice-respawn;"
+                                " practice-travel 1|0, practice-lan, practice-respawn, practice-chunk X Z, practice-pickups;"
                                 " overlay items: overlay-boxes,"
                                 " chat-fixture overlays, chat-clear, chat-open, chat-at GX GY, chat-click GX GY,"
                                 " tab-header-footer H F|clear, place-item ID X Y, chat-heights F U|restore,"

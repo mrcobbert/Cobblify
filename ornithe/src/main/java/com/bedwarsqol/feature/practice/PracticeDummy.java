@@ -67,6 +67,7 @@ public final class PracticeDummy extends EntityPlayerMP {
         inventory = new NothingFits(this);
         inventoryContainer = new ContainerPlayer(inventory, true, this);
         openContainer = inventoryContainer;
+        xpCooldown = 20;
     }
 
     /** A connection to nowhere: every packet the server addresses to the dummy is dropped. */
@@ -114,6 +115,7 @@ public final class PracticeDummy extends EntityPlayerMP {
             pendingKnock = null;
         }
         if (ticksSinceHit < Integer.MAX_VALUE) ticksSinceHit++;
+        xpCooldown = 20; // no XP orb pickups: the orb's collision runs inside this tick's update
         boolean wasOnGround = onGround;
         double y0 = posY;
         super.onUpdate();
@@ -126,12 +128,14 @@ public final class PracticeDummy extends EntityPlayerMP {
                 homeX = posX;
                 homeY = posY;
                 homeZ = posZ;
+            } else if (posY < 0) {
+                PracticeDummies.remove(); // fell out of the world before it ever stood: no spot to return to
+                return;
             }
         } else if (PracticeRules.shouldReturn(ticksSinceHit, groundedTicks, atHome())
                 || ClutchRules.shouldVoidReset(posY, true, homeY) && !groundBelow()) {
             PracticeDummies.returnHome(this);
         }
-        xpCooldown = 20; // no XP orb pickups
     }
 
     boolean atHome() {

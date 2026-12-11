@@ -429,7 +429,7 @@ public final class PolicyTest {
         // Practice dummy (cycle 2026-12-10-practice): its probes, their arguments, and the cobdev save only
         for (String p : Policy.PRACTICE_PROBES) allowed(Policy.probeName(p));
         for (String p : new String[]{"practice-dummy", "practice-hit", "practice-travel", "practice-lan",
-                "practice-respawn"}) {
+                "practice-respawn", "practice-chunk", "practice-pickups"}) {
             allowed(Policy.probeName(p));
         }
         refused(Policy.probeName("practice-spawn"));
@@ -460,6 +460,14 @@ public final class PolicyTest {
         refused(Policy.practiceWorld(null));
         allowed(Policy.practiceNoArgs("practice-lan", java.util.Collections.<String>emptyList()));
         refused(Policy.practiceNoArgs("practice-lan", java.util.Arrays.asList("25565")));
+        refused(Policy.practiceNoArgs("practice-pickups", java.util.Arrays.asList("all")));
+        same("300,-3", joinAll(Policy.practiceChunk(java.util.Arrays.asList("300", "-3"))));
+        same("-29999984,29999984", joinAll(Policy.practiceChunk(java.util.Arrays.asList("-29999984", "29999984"))));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("29999985", "0")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0", "-2147483648")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("1.5", "0")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0", "0", "0")));
 
         System.out.println("PolicyTest: " + checks + " checks passed");
     }

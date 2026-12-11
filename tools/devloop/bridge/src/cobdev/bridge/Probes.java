@@ -143,6 +143,13 @@ final class Probes {
             case "practice-lan":
                 Refused.check(Policy.practiceNoArgs(name, args));
                 return practiceLan();
+            case "practice-chunk": {
+                int[] xz = Policy.practiceChunk(args);
+                return practiceChunk(xz[0], xz[1]);
+            }
+            case "practice-pickups":
+                Refused.check(Policy.practiceNoArgs(name, args));
+                return practicePickups();
             case "practice-respawn":
                 Refused.check(Policy.practiceNoArgs(name, args));
                 return Bridge.onMain(() -> {
@@ -159,6 +166,78 @@ final class Probes {
             default:
                 throw new Refused("unknown probe " + name);
         }
+    }
+
+    /**
+     * {@code practice-chunk X Z}, read-only: whether the owner's world (server) has the chunk holding block X Z loaded
+     * ({@code ChunkProviderServer.chunkExists}) and which Chunk object it is, whether vanilla keeps it loaded as a spawn
+     * chunk, and the world spawn.
+     */
+    private static Map<String, Object> practiceChunk(int x, int z) throws Exception {
+        return onServer(() -> {
+            WorldServer w = (WorldServer) serverPlayer().worldObj;
+            Map<String, Object> o = Bridge.ok();
+            o.put("chunk", Arrays.asList(x >> 4, z >> 4));
+            boolean loaded = w.theChunkProviderServer.chunkExists(x >> 4, z >> 4);
+            o.put("loaded", loaded);
+            // Which Chunk object: an unload followed by a reload gives a new one (provideChunk only looks it up here).
+            o.put("instance", loaded ? System.identityHashCode(w.theChunkProviderServer.provideChunk(x >> 4, z >> 4))
+                    : null);
+            o.put("spawnChunk", w.provider.canRespawnHere() && w.isSpawnChunk(x >> 4, z >> 4));
+            BlockPos spawn = w.getSpawnPoint();
+            o.put("spawn", Arrays.asList(spawn.getX(), spawn.getY(), spawn.getZ()));
+            o.put("worldTime", w.getTotalWorldTime());
+            return o;
+        });
+    }
+
+    /**
+     * {@code practice-pickups}, read-only: every XP orb and item within 16 blocks of the owner (server: id, position,
+     * whether it can be picked up now, an orb's value, an item's stack) and the dummy's experience and XP cooldown.
+     */
+    private static Map<String, Object> practicePickups() throws Exception {
+        return onServer(() -> {
+            EntityPlayerMP owner = serverPlayer();
+            Map<String, Object> o = Bridge.ok();
+            List<Object> orbs = new ArrayList<>();
+            List<Object> items = new ArrayList<>();
+            for (Entity e : owner.worldObj.loadedEntityList) {
+                if (e.getDistanceSqToEntity(owner) > 16 * 16) continue;
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", e.getEntityId());
+                m.put("pos", Arrays.asList(e.posX, e.posY, e.posZ));
+                m.put("dead", e.isDead);
+                if (e instanceof net.minecraft.entity.item.EntityXPOrb) {
+                    net.minecraft.entity.item.EntityXPOrb orb = (net.minecraft.entity.item.EntityXPOrb) e;
+                    m.put("value", orb.getXpValue());
+                    m.put("pickupReady", orb.delayBeforeCanPickup == 0);
+                    orbs.add(m);
+                } else if (e instanceof net.minecraft.entity.item.EntityItem) {
+                    net.minecraft.entity.item.EntityItem item = (net.minecraft.entity.item.EntityItem) e;
+                    ItemStack st = item.getEntityItem();
+                    m.put("item", st == null ? null : String.valueOf(Item.itemRegistry.getNameForObject(st.getItem())));
+                    m.put("count", st == null ? 0 : st.stackSize);
+                    m.put("pickupReady", !item.cannotPickup());
+                    items.add(m);
+                }
+            }
+            o.put("orbs", orbs);
+            o.put("items", items);
+            EntityPlayerMP d = currentDummy();
+            if (d != null) {
+                Map<String, Object> x = new LinkedHashMap<>();
+                x.put("experienceTotal", d.experienceTotal);
+                x.put("experienceLevel", d.experienceLevel);
+                x.put("experience", d.experience);
+                x.put("xpCooldown", d.xpCooldown);
+                int stacks = 0;
+                for (ItemStack st : d.inventory.mainInventory) if (st != null) stacks++;
+                x.put("inventoryStacks", stacks);
+                o.put("dummy", x);
+            }
+            o.put("worldTime", owner.worldObj.getTotalWorldTime());
+            return o;
+        });
     }
 
     /** {@code PracticeDummies.current()}: the dummy on the server, or null. Server thread. */

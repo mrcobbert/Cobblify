@@ -233,11 +233,15 @@ final class Policy {
      * entry, every dimension's count), {@code practice-hit [sprint] [again] [ticks N]} (a real client attack and a
      * per-tick server trace; {@code again} hits once more when the hurt window ends) or {@code practice-hit burst N}
      * (N damaging server-side melee hits in one tick), {@code practice-travel DIM} (the owner to the End or back),
-     * {@code practice-lan} (opens the world to LAN) and {@code practice-respawn} (the death screen's Respawn).
+     * {@code practice-lan} (opens the world to LAN), {@code practice-respawn} (the death screen's Respawn),
+     * {@code practice-chunk X Z} (read-only: whether the owner's world has the chunk of block X Z loaded, and whether
+     * it is a spawn chunk) and {@code practice-pickups} (read-only: XP orbs and items near the owner, the dummy's XP).
      * Travel and LAN act on the cobdev save only.
      */
     static final java.util.List<String> PRACTICE_PROBES = java.util.Arrays.asList("practice-dummy", "practice-hit",
-            "practice-travel", "practice-lan", "practice-respawn");
+            "practice-travel", "practice-lan", "practice-respawn", "practice-chunk", "practice-pickups");
+    /** How far from 0 {@code practice-chunk} reads, blocks (the world border's default radius). */
+    static final int PRACTICE_MAX_COORD = 29_999_984;
     /** The only save {@code practice-travel} and {@code practice-lan} act in. */
     static final String PRACTICE_SAVE = "cobdev";
     static final int PRACTICE_DEFAULT_TICKS = 80;
@@ -291,6 +295,22 @@ final class Policy {
             return Integer.parseInt(args.get(0));
         }
         throw new Refused("practice-travel 1 (the End) or 0 (back to the overworld)");
+    }
+
+    /** {@code practice-chunk X Z}: two whole block coordinates within the world border, as {X, Z}. */
+    static int[] practiceChunk(java.util.List<String> args) {
+        String usage = "practice-chunk X Z (whole block coordinates, at most " + PRACTICE_MAX_COORD + " from 0)";
+        if (args.size() != 2) throw new Refused(usage);
+        int[] out = new int[2];
+        for (int i = 0; i < 2; i++) {
+            try {
+                out[i] = Integer.parseInt(args.get(i));
+            } catch (NumberFormatException e) {
+                throw new Refused(usage);
+            }
+            if (Math.abs((long) out[i]) > PRACTICE_MAX_COORD) throw new Refused(usage);
+        }
+        return out;
     }
 
     /** {@code practice-travel} and {@code practice-lan} change the world's state: the cobdev save only. */
