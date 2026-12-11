@@ -1,5 +1,24 @@
 [
   {
+    "version": "0.20.0-dev.136",
+    "channel": "dev",
+    "date": "2026-12-10",
+    "sections": [
+      ["New", [
+        "Clutch Practice is now Practice, and it has a dummy player to hit. In a singleplayer world with Practice on, press V (change it under Controls, Place Practice Dummy) while looking at a block: the dummy appears on it, facing you. Press again on another block to move it, or while aiming at the dummy to remove it.",
+        "The dummy takes knockback measured from real Hypixel Bed Wars hits, so combos, W-taps and knocking it off a bridge behave like they do there. It never dies, and walks back to its spot about a second and a half after it lands or when it falls into the void."
+      ]],
+      ["Changed", [
+        "Practice no longer hands out pearls, fire charges or wool. Bring your own items; throwable fire charges, the fireball blast and your own void reset are unchanged. If Clutch Practice was on, Practice is on."
+      ]],
+      ["Good to know", [
+        "Measured from 614 recorded hits: the base push (0.4 away from the attacker, 0.36 up), the sprint hit (0.5 more along the attacker's aim, 0.07 more up, where plain Minecraft gives 0.1) and the lower lift of a hit taken in the air. The rule matches 169 of 195 recorded sprint hits; the rest were stronger or turned in ways it does not explain, so treat it as close, not exact.",
+        "Guesses: the Knockback enchantment (only 3 recorded hits), and reach and hit timing, which are plain singleplayer with no ping.",
+        "The dummy exists only in singleplayer. It is removed when Practice is switched off, when you die, change dimension, leave the world or open it to LAN, and it is never saved."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.135",
     "channel": "dev",
     "date": "2026-12-08",
