@@ -52,6 +52,8 @@ public final class PracticeDummy extends EntityPlayerMP {
     double shadowY = PracticeRules.GROUND_SHADOW_Y;
     /** Set by a melee hit, applied (and cleared) at the start of the next tick. */
     double[] pendingKnock;
+    /** The motion the pending hit found (vanilla puts it back after the hit). */
+    private final double[] pendingFrom = new double[3];
     int ticksSinceHit = PracticeRules.RETURN_DELAY_TICKS;
     int groundedTicks;
     boolean hasHome;
@@ -109,9 +111,11 @@ public final class PracticeDummy extends EntityPlayerMP {
     public void onUpdate() {
         if (!PracticeDummies.onDummyTick(this)) return;
         if (pendingKnock != null) {
-            motionX = pendingKnock[0];
-            motionY = pendingKnock[1];
-            motionZ = pendingKnock[2];
+            // The knock replaces the motion the hit found; whatever pushed the dummy after the hit and before this
+            // tick (an explosion later in the same tick) stays on top of it.
+            motionX = pendingKnock[0] + (motionX - pendingFrom[0]);
+            motionY = pendingKnock[1] + (motionY - pendingFrom[1]);
+            motionZ = pendingKnock[2] + (motionZ - pendingFrom[2]);
             pendingKnock = null;
         }
         if (ticksSinceHit < Integer.MAX_VALUE) ticksSinceHit++;
@@ -154,6 +158,7 @@ public final class PracticeDummy extends EntityPlayerMP {
     @Override
     public boolean attackEntityFrom(DamageSource source, float amount) {
         knocked = false;
+        double mx = motionX, my = motionY, mz = motionZ;
         boolean hit = super.attackEntityFrom(source, amount);
         if (hit && source != DamageSource.fall) ticksSinceHit = 0;
         Entity attacker = source.getEntity();
@@ -164,6 +169,9 @@ public final class PracticeDummy extends EntityPlayerMP {
             int extra = (player.isSprinting() ? 1 : 0) + EnchantmentHelper.getKnockbackModifier(player);
             pendingKnock = PracticeRules.meleeKnockback(shadowY, player.posX - posX, player.posZ - posZ,
                     player.rotationYaw, extra);
+            pendingFrom[0] = mx;
+            pendingFrom[1] = my;
+            pendingFrom[2] = mz;
         }
         knocked = false;
         return hit;

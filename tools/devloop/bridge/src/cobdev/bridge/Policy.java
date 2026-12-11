@@ -235,11 +235,15 @@ final class Policy {
      * (N damaging server-side melee hits in one tick), {@code practice-travel DIM} (the owner to the End or back),
      * {@code practice-lan} (opens the world to LAN), {@code practice-respawn} (the death screen's Respawn),
      * {@code practice-chunk X Z} (read-only: whether the owner's world has the chunk of block X Z loaded, and whether
-     * it is a spawn chunk) and {@code practice-pickups} (read-only: XP orbs and items near the owner, the dummy's XP).
+     * it is a spawn chunk), {@code practice-pickups} (read-only: XP orbs and items near the owner, the dummy's XP) and
+     * {@code practice-combo blast|both DX DY DZ} (a block-safe explosion beside the dummy, after a melee hit with both).
      * Travel and LAN act on the cobdev save only.
      */
     static final java.util.List<String> PRACTICE_PROBES = java.util.Arrays.asList("practice-dummy", "practice-hit",
-            "practice-travel", "practice-lan", "practice-respawn", "practice-chunk", "practice-pickups");
+            "practice-travel", "practice-lan", "practice-respawn", "practice-chunk", "practice-pickups", "practice-combo");
+    /** {@code practice-combo}'s explosion: strength (radius 2x) and how far from the dummy it may go off, blocks. */
+    static final float PRACTICE_COMBO_STRENGTH = 1.5f;
+    static final double PRACTICE_COMBO_REACH = 4.0;
     /** How far from 0 {@code practice-chunk} reads, blocks (the world border's default radius). */
     static final int PRACTICE_MAX_COORD = 29_999_984;
     /** The only save {@code practice-travel} and {@code practice-lan} act in. */
@@ -309,6 +313,22 @@ final class Policy {
                 throw new Refused(usage);
             }
             if (Math.abs((long) out[i]) > PRACTICE_MAX_COORD) throw new Refused(usage);
+        }
+        return out;
+    }
+
+    /** {@code practice-combo blast|both DX DY DZ} as {both (0/1), DX, DY, DZ}; each offset finite, at most 4. */
+    static double[] practiceCombo(java.util.List<String> args) {
+        String usage = "practice-combo blast|both DX DY DZ (offsets from the dummy, at most " + PRACTICE_COMBO_REACH + ")";
+        if (args.size() != 4 || !("blast".equals(args.get(0)) || "both".equals(args.get(0)))) throw new Refused(usage);
+        double[] out = {"both".equals(args.get(0)) ? 1 : 0, 0, 0, 0};
+        for (int i = 1; i < 4; i++) {
+            try {
+                out[i] = Double.parseDouble(args.get(i));
+            } catch (NumberFormatException e) {
+                throw new Refused(usage);
+            }
+            if (Double.isNaN(out[i]) || Math.abs(out[i]) > PRACTICE_COMBO_REACH) throw new Refused(usage);
         }
         return out;
     }

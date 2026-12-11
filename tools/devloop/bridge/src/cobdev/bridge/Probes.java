@@ -147,6 +147,10 @@ final class Probes {
                 int[] xz = Policy.practiceChunk(args);
                 return practiceChunk(xz[0], xz[1]);
             }
+            case "practice-combo": {
+                double[] c = Policy.practiceCombo(args);
+                return practiceCombo(c[0] == 1, c[1], c[2], c[3]);
+            }
             case "practice-pickups":
                 Refused.check(Policy.practiceNoArgs(name, args));
                 return practicePickups();
@@ -240,6 +244,66 @@ final class Probes {
         });
     }
 
+    /**
+     * {@code practice-combo blast|both DX DY DZ}: in one server task (where a client's attack packet runs, before the
+     * world's entity updates), with {@code both} first the owner's melee hit on the dummy (the server half of a click),
+     * then a vanilla explosion with no source entity (unplaced TNT's damage source), strength
+     * {@link Policy#PRACTICE_COMBO_STRENGTH}, no block damage, at the dummy's position + (DX, DY, DZ). Reports the
+     * sample before, the dummy's motion after the hit and after the blast, the blast's push (the difference), the
+     * melee rule's knock from the sample's inputs, then one server sample per tick for 4 ticks; {@code firstTick} is
+     * the displacement over the dummy's next tick.
+     */
+    private static Map<String, Object> practiceCombo(boolean melee, double dx, double dy, double dz) throws Exception {
+        Method rule = cobblifyClass(PRACTICE_RULES, "practice-combo").getMethod("meleeKnockback", double.class,
+                double.class, double.class, double.class, int.class);
+        Map<String, Object> out = onServer(() -> {
+            EntityPlayerMP d = currentDummy();
+            if (d == null) throw new Refused("practice-combo needs a dummy (press the Practice key first)");
+            EntityPlayerMP owner = serverPlayer();
+            Map<String, Object> o = Bridge.ok();
+            Map<String, Object> at = traceSample(d, owner);
+            o.put("at", at);
+            if (melee) {
+                int extra = (owner.isSprinting() ? 1 : 0)
+                        + net.minecraft.enchantment.EnchantmentHelper.getKnockbackModifier(owner);
+                double[] k = (double[]) rule.invoke(null, ((Number) at.get("shadowY")).doubleValue(),
+                        owner.posX - d.posX, owner.posZ - d.posZ, (double) owner.rotationYaw, extra);
+                o.put("knock", Arrays.asList(k[0], k[1], k[2]));
+                owner.attackTargetEntityWithCurrentItem(d);
+                o.put("hitLanded", d.hurtResistantTime == d.maxHurtResistantTime);
+            }
+            double[] before = {d.motionX, d.motionY, d.motionZ};
+            o.put("motionAfterHit", Arrays.asList(before[0], before[1], before[2]));
+            o.put("pendingKnock", fieldValue(d, "pendingKnock"));
+            d.worldObj.createExplosion(null, d.posX + dx, d.posY + dy, d.posZ + dz, Policy.PRACTICE_COMBO_STRENGTH,
+                    false);
+            o.put("motionAfterBlast", Arrays.asList(d.motionX, d.motionY, d.motionZ));
+            o.put("push", Arrays.asList(d.motionX - before[0], d.motionY - before[1], d.motionZ - before[2]));
+            return o;
+        });
+        @SuppressWarnings("unchecked")
+        Map<String, Object> at = (Map<String, Object>) out.get("at");
+        long start = (Long) at.get("t");
+        List<Map<String, Object>> samples = new ArrayList<>();
+        samples.add(at);
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (System.currentTimeMillis() < deadline) {
+            Map<String, Object> s = onServer(() -> {
+                EntityPlayerMP d = currentDummy();
+                return d == null ? null : traceSample(d, serverPlayer());
+            });
+            if (s == null) break;
+            if (!s.get("t").equals(samples.get(samples.size() - 1).get("t"))) samples.add(s);
+            if ((Long) s.get("t") - start >= 4) break;
+        }
+        out.put("samples", samples);
+        if (samples.size() > 1 && (Long) samples.get(1).get("t") - start == 1) {
+            List<?> p0 = (List<?>) at.get("pos"), p1 = (List<?>) samples.get(1).get("pos");
+            out.put("firstTick", Arrays.asList(d(p1, 0) - d(p0, 0), d(p1, 1) - d(p0, 1), d(p1, 2) - d(p0, 2)));
+        }
+        return out;
+    }
+
     /** {@code PracticeDummies.current()}: the dummy on the server, or null. Server thread. */
     private static EntityPlayerMP currentDummy() throws Exception {
         Class<?> c = cobblifyClass(PRACTICE_DUMMIES, "practice");
@@ -310,6 +374,8 @@ final class Probes {
             if (seen != null) {
                 o.put("id", seen.getEntityId());
                 o.put("class", seen.getClass().getSimpleName());
+                // The class name is remapped in a release jar; the check itself is compiled and remapped with the bridge.
+                o.put("otherPlayer", seen instanceof net.minecraft.client.entity.EntityOtherPlayerMP);
                 o.put("name", seen.getName());
                 o.put("width", seen.width);
                 o.put("height", seen.height);
@@ -426,6 +492,7 @@ final class Probes {
             mc.playerController.attackEntity(mc.thePlayer, seen);
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("class", seen.getClass().getSimpleName());
+            o.put("otherPlayer", seen instanceof net.minecraft.client.entity.EntityOtherPlayerMP);
             return o;
         });
     }

@@ -128,6 +128,8 @@ cobdev probe practice-lan                          # opens the cobdev world to L
 cobdev probe practice-respawn                      # the death screen's Respawn
 cobdev probe practice-chunk X Z                    # read-only: block X Z's chunk loaded on the server (which object); spawn chunk
 cobdev probe practice-pickups                      # read-only: XP orbs and items within 16 blocks of the owner; the dummy's XP
+cobdev probe practice-combo blast|both DX DY DZ    # one server task: (both: the owner's melee hit, then) a block-safe blast
+                                                   #   beside the dummy; push, knock and the next ticks' samples
 ```
 
 `hud-boxes` returns `{scale, sw, sh, boxes, states, editor}`: every `getEditorBoxes` box (content box
@@ -236,7 +238,11 @@ the client's entity and the tab entry):
   spawn chunk), the owner 1,000 blocks away until `practice-chunk` reads the chunk unloaded or loaded again as a new
   Chunk object (vanilla's block ticking reloads the chunks around every entry of the world's player list): no dummy
   anywhere, no tab entry, and the key places exactly one new one.
-- A9: the Practice fireball blast (`clutch-blast`), a summoned arrow and TNT: alive at full health, pushed.
+- Code review round 2 (`practice_melee_then_blast`): a blast 1.5 blocks east alone, then a melee hit and the same blast
+  in one server task (before the dummy's tick): the first-tick displacement is the melee knock plus the blast's push
+  (the same push as alone), not the knock alone.
+- A9: the Practice fireball blast (`clutch-blast`), a summoned arrow and TNT: alive at full health, pushed. A6's
+  `EntityOtherPlayerMP` check reads the bridge's `instanceof` (`otherPlayer`), so it holds on remapped release names.
 - A10: Practice off removes it; `/kill` of the owner removes it and, after `practice-respawn`, the new player object
   places one again; `practice-travel 1` (`transferPlayerToDimension` to the End, in creative so the dragon cannot hurt the
   player) leaves no dummy in any dimension, on the client or in the tab list, then `practice-travel 0` brings the

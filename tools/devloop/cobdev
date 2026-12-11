@@ -2836,6 +2836,34 @@ def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, he
             r and summary(r))
 
 
+def practice_melee_then_blast(s, rest):
+    """Code review round 2 I1: a melee hit and, later in the same tick before the dummy's own update, an explosion
+    (`practice-combo`: both in one server task, where a client's attack packet runs; no source entity, as unplaced TNT;
+    no block damage; 1.5 blocks east of the dummy at its feet). The dummy's first-tick displacement must be the melee
+    rule's knock plus the blast's push, the push the same as a blast alone gives there (measured the same way), and not
+    the melee knock alone."""
+    vec_eq = lambda a, b, tol: a is not None and b is not None and all(close_enough(x, y, tol) for x, y in zip(a, b))
+    off = (1.5, 0, 0)
+    rest()
+    b = s.probe("practice-combo", "blast", *off)
+    s.check("A9 blast alone (1.5 blocks east): the first-tick displacement is the motion the blast left, which it pushed"
+            " west and up", vec_eq(b.get("firstTick"), b["motionAfterBlast"], 1e-6) and b["push"][0] < -0.1
+            and b["push"][1] > 0.1, {k: b.get(k) for k in ("firstTick", "motionAfterBlast", "push")})
+    rest()
+    c = s.probe("practice-combo", "both", *off)
+    k, p = c.get("knock"), c["push"]
+    want = None if k is None else [k[i] + p[i] for i in range(3)]
+    s.check("A9 melee then blast in one tick: the hit landed with a pending knock, and the blast pushed as it does alone",
+            c.get("hitLanded") and c.get("pendingKnock") is not None and vec_eq(p, b["push"], 1e-9),
+            {"pendingKnock": c.get("pendingKnock"), "push": p, "pushAlone": b["push"]})
+    s.check("A9 melee then blast: the first-tick displacement is the melee knock plus the blast's push",
+            vec_eq(c.get("firstTick"), want, 1e-6), {"firstTick": c.get("firstTick"), "knockPlusPush": want, "knock": k})
+    s.check("A9 melee then blast: not the melee knock alone",
+            c.get("firstTick") is not None and k is not None and not vec_eq(c["firstTick"], k, 0.1),
+            {"firstTick": c.get("firstTick"), "knock": k})
+    rest()
+
+
 def smoke_practice(s, cfg):
     s.begin("PR", "Practice dummy: key place/move/remove (A5), seen as a player (A6), Hypixel knockback (A7),"
                   " durability and walk home (A8), other pushes (A9), when it disappears (A10), no lookups (A11)")
@@ -2941,10 +2969,11 @@ def smoke_practice(s, cfg):
         s.check("the dummy is a survival player in its world", d["inWorld"] and d["inWorldPlayers"] and d["survival"],
                 {k: d[k] for k in ("inWorld", "inWorldPlayers", "survival")})
         cl = r["client"]
+        # instanceof EntityOtherPlayerMP, checked by the bridge (a release jar runs remapped class names)
         s.check("A6 the client sees another player: EntityOtherPlayerMP named Dummy, 0.6 x 1.8, with a tab entry",
-                cl.get("class") == "EntityOtherPlayerMP" and cl.get("name") == "Dummy" and close_enough(
+                cl.get("otherPlayer") is True and cl.get("name") == "Dummy" and close_enough(
                     cl.get("width"), 0.6, 1e-6) and close_enough(cl.get("height"), 1.8, 1e-6) and cl["tabEntry"],
-                {k: cl.get(k) for k in ("class", "name", "width", "height", "tabEntry")})
+                {k: cl.get(k) for k in ("otherPlayer", "class", "name", "width", "height", "tabEntry")})
         first_id = d["id"]
         yaw = math.degrees(math.atan2(-2.0, 3.0))
         aim(0.5, 4, 0.5, round(yaw, 3), round(math.degrees(math.atan2(1.62, math.hypot(2.0, 3.0))), 3))
@@ -2984,8 +3013,9 @@ def smoke_practice(s, cfg):
         h = s.probe("practice-hit", "ticks", 2)
         r = dummy()
         s.check("A6 hurt flash: the client's dummy shows hurtTime after a client attack",
-                (r["client"].get("hurtTime") or 0) > 0 and h["client"]["class"] == "EntityOtherPlayerMP",
-                {"hurtTime": r["client"].get("hurtTime"), "attacked": h["client"]["class"]})
+                (r["client"].get("hurtTime") or 0) > 0 and h["client"].get("otherPlayer") is True,
+                {"hurtTime": r["client"].get("hurtTime"), "attackedOtherPlayer": h["client"].get("otherPlayer"),
+                 "attackedClass": h["client"]["class"]})
         s.shot("practice-hurt", wait=0)
         rest()
         for sprint in (False, True):
@@ -3136,6 +3166,8 @@ def smoke_practice(s, cfg):
 
         # ---- Code review round 1 (I1-I4); the dummy rests at home again before A9
         practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, head_check)
+        # ---- Code review round 2 (I1): a melee hit, then a blast before the dummy's next tick
+        practice_melee_then_blast(s, rest)
 
         # ---- A9: the Practice fireball, an arrow, TNT
         before = dummy()["server"]["dummy"]
@@ -8359,7 +8391,8 @@ def build_parser():
     p = add("probe", cmd_probe, "named singleplayer probe: fov, hurt, player, block DX DY DZ [ID],"
                                 " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE],"
                                 " split-diag MARK; practice-dummy, practice-hit [sprint] [again] [ticks N]|burst N,"
-                                " practice-travel 1|0, practice-lan, practice-respawn, practice-chunk X Z, practice-pickups;"
+                                " practice-travel 1|0, practice-lan, practice-respawn, practice-chunk X Z, practice-pickups,"
+                                " practice-combo blast|both DX DY DZ;"
                                 " overlay items: overlay-boxes,"
                                 " chat-fixture overlays, chat-clear, chat-open, chat-at GX GY, chat-click GX GY,"
                                 " tab-header-footer H F|clear, place-item ID X Y, chat-heights F U|restore,"

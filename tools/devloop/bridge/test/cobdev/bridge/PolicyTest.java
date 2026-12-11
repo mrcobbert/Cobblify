@@ -429,7 +429,7 @@ public final class PolicyTest {
         // Practice dummy (cycle 2026-12-10-practice): its probes, their arguments, and the cobdev save only
         for (String p : Policy.PRACTICE_PROBES) allowed(Policy.probeName(p));
         for (String p : new String[]{"practice-dummy", "practice-hit", "practice-travel", "practice-lan",
-                "practice-respawn", "practice-chunk", "practice-pickups"}) {
+                "practice-respawn", "practice-chunk", "practice-pickups", "practice-combo"}) {
             allowed(Policy.probeName(p));
         }
         refused(Policy.probeName("practice-spawn"));
@@ -468,6 +468,13 @@ public final class PolicyTest {
         refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("1.5", "0")));
         refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0")));
         refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0", "0", "0")));
+        same("1.0,1.5,0.0,-0.5", joinAll(Policy.practiceCombo(java.util.Arrays.asList("both", "1.5", "0", "-0.5"))));
+        same("0.0,-4.0,4.0,0.0", joinAll(Policy.practiceCombo(java.util.Arrays.asList("blast", "-4", "4", "0"))));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("melee", "1", "0", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "4.5", "0", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "NaN", "0", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "1", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "x", "0", "0")));
 
         System.out.println("PolicyTest: " + checks + " checks passed");
     }
@@ -500,6 +507,12 @@ public final class PolicyTest {
     private static String joinAll(int[] p) {
         StringBuilder sb = new StringBuilder();
         for (int v : p) sb.append(sb.length() == 0 ? "" : ",").append(v);
+        return sb.toString();
+    }
+
+    private static String joinAll(double[] p) {
+        StringBuilder sb = new StringBuilder();
+        for (double v : p) sb.append(sb.length() == 0 ? "" : ",").append(v);
         return sb.toString();
     }
 
