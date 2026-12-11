@@ -118,6 +118,7 @@ cobdev probe use-item [minecraft:fire_charge]      # server-side right-click wit
 cobdev probe hud-boxes        # Edit HUD boxes, module states and the open editor's selection/menu rects
 cobdev probe sheet-node resetPositions             # where the open settings sheet draws a node (GUI + display px)
 cobdev probe sheet-node keystrokes MODULE_TOGGLE   # TYPE picks between nodes sharing an id (header vs switch)
+cobdev probe sheet-texts                           # read-only: every node of the open sheet's frame (type, id, text, y, h)
 cobdev probe open-shop full                        # a chest window from bridge/resources/team-upgrades-full.json
 cobdev probe split-diag MARK                       # split: lines of ~/.cobblify/chat-diag.log after "cobdev-mark MARK"
 cobdev probe practice-dummy                        # the Practice dummy: server state, per-dimension count, client entity (head yaw too), tab entry
@@ -233,14 +234,18 @@ the client's entity and the tab entry):
   chunk), the owner 1,000 blocks away and back without touching it: the re-created client entity's head yaw is the
   server's; I4 the owner a spectator, a fresh dummy placed on a pickup-ready XP orb and item: both still lie there 40
   ticks later, the dummy has no experience and no items; I3 a floating two-high wall (0 16 3, 0 17 3) with nothing
-  under its face cell down to y 0: the key places nothing and an existing dummy stays home, and with only a sign under
-  it a placed dummy falls without standing and is removed below y 0 (blocks put back); I1 a dummy at 300.5 4 3.5 (not a
+  under its face cell down to y 0: the key places nothing; with only a sign under it (no collision box) nothing either
+  and an existing dummy stays home; a dummy placed over a stone that is broken while it falls never stands and is
+  removed below y 0 (blocks put back); I1 a dummy at 300.5 4 3.5 (not a
   spawn chunk), the owner 1,000 blocks away until `practice-chunk` reads the chunk unloaded or loaded again as a new
   Chunk object (vanilla's block ticking reloads the chunks around every entry of the world's player list): no dummy
   anywhere, no tab entry, and the key places exactly one new one.
 - Code review round 2 (`practice_melee_then_blast`): a blast 1.5 blocks east alone, then a melee hit and the same blast
   in one server task (before the dummy's tick): the first-tick displacement is the melee knock plus the blast's push
   (the same push as alone), not the knock alone.
+- A1 (first): the settings sheet's Combat page (`sheet-texts`) names the row "Practice", nothing reads "Clutch
+  Practice" (there or in a search for "clutch"), Block Damage's label and switch sit in the row's well; shot
+  `practice-sheet`. A8 also knocks it into the void hole over two signs (0 1 5, 0 2 6): back home as over empty void.
 - A9: the Practice fireball blast (`clutch-blast`), a summoned arrow and TNT: alive at full health, pushed. A6's
   `EntityOtherPlayerMP` check reads the bridge's `instanceof` (`otherPlayer`), so it holds on remapped release names.
 - A10: Practice off removes it; `/kill` of the owner removes it and, after `practice-respawn`, the new player object

@@ -2617,9 +2617,9 @@ def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, he
     - I4: a fresh dummy placed on a pickup-ready XP orb and a pickup-ready item, the owner a spectator (an orb flies to
       the closest non-spectator player, and the key reaches 6 blocks, inside an orb's 8): 40 ticks later both still
       lie there and the dummy has no experience and no items.
-    - I3: a floating two-high wall whose face cell has nothing under it down to y 0: no dummy is placed and an existing
-      one stays home; with only a sign (no collision box) under it, a dummy placed there falls without ever standing
-      and is removed below y 0.
+    - I3: a floating two-high wall whose face cell has nothing under it down to y 0: no dummy is placed; with only a sign
+      under it (no collision box: outcome round 1 I1) nothing is placed either and an existing dummy stays home; the
+      never-stood fallback: a dummy placed over a real block that is broken while it falls is removed below y 0.
     - I1: a dummy outside the spawn chunks, the owner 1,000 blocks away: its chunk unloads, the dummy is gone on the
       server, the client and the tab list, and the key places exactly one new one.
     """
@@ -2736,6 +2736,13 @@ def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, he
         r = press()
         s.check("I3 no dummy: aimed at the wall's lower front face (its top taken, nothing under the face cell),"
                 " nothing is placed", gone(r), summary(r))
+        # A sign has no collision box: it lies under the face cell but would not stop a fall (outcome round 1 I1).
+        s.cmd("/setblock 0 1 2 minecraft:standing_sign")
+        sign = s.probe("block", "at", 0, 1, 2)["block"]
+        aim(*on_pillar)
+        r = press()
+        s.check("I3 only a sign under the face cell (0 1 2): nothing is placed", sign == "minecraft:standing_sign"
+                and gone(r), dict(summary(r), under=sign))
         aim(0.5, 4, 0.5, side_yaw, round(math.degrees(math.atan2(1.62, math.hypot(2.0, 3.0))), 3))
         press()
         aim(0.5, 4, 0.5, 0, 0)
@@ -2747,21 +2754,26 @@ def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, he
             time.sleep(1.0)
             r = dummy()
             e = r["server"].get("dummy") or {}
-            s.check("I3 with a dummy: the same press leaves it where it was, its home kept",
-                    at(r, (2.5, 4.0, 3.5)) and e.get("id") == d["id"] and e.get("hasHome")
+            s.check("I3 with a dummy, only the sign under the face cell: the same press leaves it where it was, its"
+                    " home kept", at(r, (2.5, 4.0, 3.5)) and e.get("id") == d["id"] and e.get("hasHome")
                     and [e.get("homeX"), e.get("homeY"), e.get("homeZ")] == [2.5, 4.0, 3.5],
                     {"pos": e.get("pos"), "hasHome": e.get("hasHome"),
                      "home": [e.get("homeX"), e.get("homeY"), e.get("homeZ")]})
         aim(0.5, 4, 0.5, side_yaw, 0)
         r = press()
         s.check("I3 the dummy is removed (aimed at)", gone(r), summary(r))
-        # A sign has no collision box: the face cell counts as having a block under it, yet nothing stops the fall.
-        s.cmd("/setblock 0 1 2 minecraft:standing_sign")
+        # The never-stood fallback: a stone under the face cell makes the spot valid; the stone is broken while the
+        # placed dummy is still falling, so it never stands and falls out of the world.
+        s.cmd("/setblock 0 1 2 minecraft:stone")
         aim(*on_pillar)
         s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
         time.sleep(0.15)
         s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
         samples = []
+        placed, p = practice_poll(peek, lambda x: x["server"]["present"], 2, 0.02)
+        if p:
+            samples.append(p)
+        s.call("/command", post={"command": "/setblock 0 1 2 minecraft:air"})
         end = time.time() + 5
         while time.time() < end:
             p = peek()
@@ -2771,13 +2783,15 @@ def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, he
                     break
             time.sleep(0.02)
         r = dummy()
+        under = s.probe("block", "at", 0, 1, 2)["block"]
         seen = [x["server"]["dummy"] for x in samples if x["server"]["present"]]
         fell = [e for e in seen if close_enough(e["pos"][0], 0.5, 1e-6) and close_enough(e["pos"][2], 2.5, 1e-6)]
-        s.check("I3 only a sign under the face cell: the dummy is placed there, falls without ever standing and is"
-                " removed below y 0 (server, every dimension, client, tab entry)",
-                fell and len(fell) == len(seen) and not any(e["hasHome"] for e in seen) and gone(r),
+        s.check("I3 fallback: placed over a stone that is broken while it falls, the dummy never stands and is removed"
+                " below y 0 (server, every dimension, client, tab entry)",
+                fell and len(fell) == len(seen) and not any(e["hasHome"] for e in seen) and gone(r)
+                and under == "minecraft:air",
                 {"samples": len(samples), "placedSamples": len(fell), "sampledY": [round(e["pos"][1], 3) for e in seen],
-                 "after": summary(r)})
+                 "after": summary(r), "under": under})
     finally:
         aim(0.5, 4, 0.5, 0, 0)
         changed = [c[:3] for c in built] + [c for c in column if c[1] < 4]
@@ -2864,6 +2878,98 @@ def practice_melee_then_blast(s, rest):
     rest()
 
 
+def practice_sheet(s):
+    """A1: the settings sheet (Combat page, scrolled to the row) shows the row as "Practice", nowhere "Clutch Practice"
+    (the page and a search for "clutch"), and Block Damage as its sub-switch: the label and toggle `clutchBlocks` in the
+    well under the module's own switch. Read from the drawn frame (`probe sheet-texts`), plus a shot."""
+    fields = ("category", "scroll", "scrollShown", "query")
+    kept = {f: s.field(SHEET_STATE + "." + f).get("value") for f in fields}
+    expanded = False
+
+    def texts():
+        return s.probe("sheet-texts")["nodes"]
+
+    def click_open():
+        r = s.probe("sheet-node", "clutch", "OPEN")
+        if not r.get("visible"):
+            top = max(0.0, r["contentY"] - 20)
+            s.field(SHEET_STATE + ".scroll", top)
+            s.field(SHEET_STATE + ".scrollShown", top)
+            time.sleep(0.3)
+            r = s.probe("sheet-node", "clutch", "OPEN")
+        s.call("/click", {"x": r["centre"][0], "y": r["centre"][1]})
+        time.sleep(0.4)
+
+    try:
+        s.field(SHEET_STATE + ".category", "combat")
+        s.field(SHEET_STATE + ".query", "")
+        s.field(SHEET_STATE + ".scroll", 0)
+        s.field(SHEET_STATE + ".scrollShown", 0)
+        s.call("/open", {"class": SCREENS["settings"]})
+        time.sleep(0.8)  # the sheet slides in
+        n = texts()
+        if not any(x["type"] == "LABEL" and x["id"] == "clutchBlocks" for x in n):
+            click_open()
+            expanded = True
+            n = texts()
+        else:
+            r = s.probe("sheet-node", "clutch", "OPEN")
+            if not r.get("visible"):
+                top = max(0.0, r["contentY"] - 20)
+                s.field(SHEET_STATE + ".scroll", top)
+                s.field(SHEET_STATE + ".scrollShown", top)
+                time.sleep(0.4)
+                n = texts()
+        i = next((k for k, x in enumerate(n) if x["type"] == "OPEN" and x["id"] == "clutch"), None)
+        name = None if i is None else next((x["text"] for x in n[i + 1:] if x["type"] == "NAME"), None)
+        tg = next((k for k, x in enumerate(n) if x["type"] == "MODULE_TOGGLE" and x["id"] == "clutch"), None)
+        well = n[tg + 1] if tg is not None and tg + 1 < len(n) and n[tg + 1]["type"] == "WELL" else None
+
+        def in_well(t):
+            x = next((x for x in n if x["type"] == t and x["id"] == "clutchBlocks"), None)
+            return x is not None and well is not None and well["y"] <= x["y"] and x["y"] + x["h"] <= well["y"] + well["h"]
+
+        label = next((x["text"] for x in n if x["type"] == "LABEL" and x["id"] == "clutchBlocks"), None)
+        old = [x["text"] for x in n if "clutch practice" in (x["text"] or "").lower()]
+        s.check("A1 settings, Combat page: the row is labelled \"Practice\"", name == "Practice", name)
+        s.check("A1 settings, Combat page: no text reads \"Clutch Practice\"", not old, old)
+        s.check("A1 settings: Block Damage is the Practice row's sub-switch (label and toggle in its well)",
+                label == "Block Damage" and in_well("LABEL") and in_well("TOGGLE"),
+                {"label": label, "labelInWell": in_well("LABEL"), "toggleInWell": in_well("TOGGLE")})
+        top = max(0.0, s.probe("sheet-node", "clutch", "OPEN")["contentY"] - 20)  # the row and its well in view
+        s.field(SHEET_STATE + ".scroll", top)
+        s.field(SHEET_STATE + ".scrollShown", top)
+        time.sleep(0.4)
+        v = s.probe("sheet-texts")
+        sw = next((x for x in v["nodes"] if x["type"] == "TOGGLE" and x["id"] == "clutchBlocks"), None)
+        s.check("A1 settings: the Block Damage switch is in view for the shot",
+                sw is not None and 0 <= sw["y"] - v["scroll"] and sw["y"] - v["scroll"] + sw["h"] <= v["bodyHeight"],
+                {"switchY": sw and sw["y"], "scroll": v["scroll"], "bodyHeight": v["bodyHeight"]})
+        s.shot("practice-sheet")
+        s.field(SHEET_STATE + ".query", "clutch")
+        s.field(SHEET_STATE + ".scroll", 0)
+        s.field(SHEET_STATE + ".scrollShown", 0)
+        time.sleep(0.4)
+        q = texts()
+        names = [x["text"] for x in q if x["type"] == "NAME"]
+        old = [x["text"] for x in q if "clutch practice" in (x["text"] or "").lower()]
+        s.check("A1 settings, search \"clutch\": it finds \"Practice\", and nothing reads \"Clutch Practice\"",
+                "Practice" in names and not old, {"names": names, "clutchPractice": old})
+    finally:
+        s.try_call("/field", post={"path": SHEET_STATE + ".query", "value": kept.get("query") or ""})
+        if expanded:
+            try:
+                s.field(SHEET_STATE + ".category", "combat")
+                time.sleep(0.3)
+                click_open()  # fold the row back
+            except ApiError:
+                pass
+        s.try_call("/close")
+        for f in ("category", "scroll", "scrollShown"):
+            if kept.get(f) is not None:
+                s.try_call("/field", post={"path": SHEET_STATE + "." + f, "value": str(kept[f])})
+
+
 def smoke_practice(s, cfg):
     s.begin("PR", "Practice dummy: key place/move/remove (A5), seen as a player (A6), Hypixel knockback (A7),"
                   " durability and walk home (A8), other pushes (A9), when it disappears (A10), no lookups (A11)")
@@ -2939,6 +3045,7 @@ def smoke_practice(s, cfg):
         return land, back
 
     try:
+        practice_sheet(s)
         practice_home(s)
         s.cmd("/effect @p clear")
         s.cmd("/clear @p")
@@ -3123,6 +3230,26 @@ def smoke_practice(s, cfg):
                     " home in that tick", ys[low] < 3.0 and below < 0 and back == low + 1
                     and not any(p["dead"] for p in smp),
                     {"lowestSampledY": ys[low], "motionY": smp[low]["motion"][1], "nextY": below,
+                     "homeAgainAfterTicks": None if back is None else back - low})
+            # The same hole with signs under its fall line (no collision box; not side by side, or one would drop the
+            # other on its neighbour update): only blocks that stop a player count as ground, so it comes back as above.
+            s.cmd("/setblock 0 1 5 minecraft:standing_sign")
+            s.cmd("/setblock 0 2 6 minecraft:standing_sign")
+            rest()
+            h = s.probe("practice-hit", "ticks", 60)
+            smp = h["samples"]
+            ys = [p["pos"][1] for p in smp]
+            home = smp[0]["pos"]
+            low = min(range(len(ys)), key=lambda i: ys[i])
+            below = ys[low] + smp[low]["motion"][1]
+            back = next((i for i in range(low, len(ys)) if all(close_enough(a, b, 1e-6)
+                                                               for a, b in zip(smp[i]["pos"], home))), None)
+            signs = [s.probe("block", "at", 0, y, z)["block"] for y, z in ((1, 5), (2, 6))]
+            path = sorted({round(p["pos"][2], 2) for p in smp[:low + 1] if p["pos"][1] < 3.0})
+            s.check("A8 void over signs only (0 1 5, 0 2 6): its next move takes it below y 0 and it is put back home"
+                    " in that tick", signs == ["minecraft:standing_sign"] * 2 and ys[low] < 3.0 and below < 0
+                    and back == low + 1 and not any(p["dead"] for p in smp),
+                    {"signs": signs, "zInTheHole": path, "lowestSampledY": ys[low], "nextY": below,
                      "homeAgainAfterTicks": None if back is None else back - low})
         finally:
             s.cmd("/fill -1 0 5 1 0 8 minecraft:bedrock")
@@ -8389,7 +8516,7 @@ def build_parser():
     p.add_argument("--raw", action="store_true", help="hold the key's keyboard state, never the binding (also"
                                                       " key.forward/left/back/right/jump)")
     p = add("probe", cmd_probe, "named singleplayer probe: fov, hurt, player, block DX DY DZ [ID],"
-                                " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE],"
+                                " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE], sheet-texts,"
                                 " split-diag MARK; practice-dummy, practice-hit [sprint] [again] [ticks N]|burst N,"
                                 " practice-travel 1|0, practice-lan, practice-respawn, practice-chunk X Z, practice-pickups,"
                                 " practice-combo blast|both DX DY DZ;"

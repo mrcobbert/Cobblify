@@ -212,6 +212,7 @@ final class Policy {
             case "open-shop":
             case "hud-boxes":
             case "sheet-node":
+            case "sheet-texts":
             case "split-diag":
                 return null;
             default:

@@ -108,6 +108,9 @@ final class Probes {
                 return Bridge.onMain(Probes::hudBoxes);
             case "sheet-node":
                 return Bridge.onMain(() -> sheetNode(args));
+            case "sheet-texts":
+                Refused.check(Policy.practiceNoArgs(name, args));
+                return Bridge.onMain(Probes::sheetTexts);
             case "open-shop":
                 return openShop(args);
             case "split-diag":
@@ -1012,6 +1015,41 @@ final class Probes {
         out.put("gui", Arrays.asList(finite(dx / sf), finite(dy / sf), finite(dw / sf), finite(dh / sf)));
         out.put("device", Arrays.asList(finite(dx), finite(dy), finite(dw), finite(dh)));
         out.put("centre", Arrays.asList((int) ((dx + dw / 2f) / sf), (int) ((dy + dh / 2f) / sf)));
+        return out;
+    }
+
+    /**
+     * {@code sheet-texts}, read-only: the open settings sheet's last laid-out frame, node by node in drawing order
+     * (chrome, then body): type, id, text, whether it is a body node, its content top and height (sheet units); the
+     * drawn scroll and the body's height, so a body node shows when {@code 0 <= y - scroll} and
+     * {@code y - scroll + h <= bodyHeight}.
+     */
+    private static Map<String, Object> sheetTexts() throws Exception {
+        GuiScreen screen = Bridge.mc().currentScreen;
+        if (screen == null || !screen.getClass().getName().equals(SETTINGS_GUI)) {
+            throw new Refused("sheet-texts needs the settings sheet open (cobdev open settings)");
+        }
+        Object frame = raw(screen, "frame");
+        if (frame == null) throw new Refused("the sheet has not drawn a frame yet");
+        List<Object> nodes = new ArrayList<>();
+        for (String part : new String[]{"chrome", "body"}) {
+            for (Object n : (List<?>) raw(frame, part)) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("type", String.valueOf(raw(n, "type")));
+                m.put("id", raw(n, "id"));
+                m.put("text", raw(n, "text"));
+                m.put("body", part.equals("body"));
+                m.put("y", finite(((Number) raw(n, "y")).floatValue()));
+                m.put("h", finite(((Number) raw(n, "h")).floatValue()));
+                m.put("on", raw(n, "on"));
+                nodes.add(m);
+            }
+        }
+        Map<String, Object> out = Bridge.ok();
+        Object paint = raw(screen, "paint");
+        out.put("scroll", finite(paint == null ? 0f : ((Number) raw(paint, "scroll")).floatValue()));
+        out.put("bodyHeight", finite(((Number) raw(frame, "bodyHeight")).floatValue()));
+        out.put("nodes", nodes);
         return out;
     }
 

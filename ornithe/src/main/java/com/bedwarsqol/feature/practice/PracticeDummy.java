@@ -17,9 +17,7 @@ import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.ItemInWorldManager;
-import net.minecraft.util.BlockPos;
 import net.minecraft.util.DamageSource;
-import net.minecraft.util.MathHelper;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings;
 
@@ -137,22 +135,14 @@ public final class PracticeDummy extends EntityPlayerMP {
                 return;
             }
         } else if (PracticeRules.shouldReturn(ticksSinceHit, groundedTicks, atHome())
-                || ClutchRules.shouldVoidReset(posY, true, homeY) && !groundBelow()) {
+                || ClutchRules.shouldVoidReset(posY, true, homeY)
+                && !PracticeDummies.landsBelow(worldObj, posX, posY, posZ)) {
             PracticeDummies.returnHome(this);
         }
     }
 
     boolean atHome() {
         return getDistanceSq(homeX, homeY, homeZ) < 0.01;
-    }
-
-    /** True when any block lies under the dummy's column: it will land, not fall into the void. */
-    private boolean groundBelow() {
-        int x = MathHelper.floor_double(posX), z = MathHelper.floor_double(posZ);
-        for (int y = Math.min(MathHelper.floor_double(posY), 255); y >= 0; y--) {
-            if (!worldObj.isAirBlock(new BlockPos(x, y, z))) return true;
-        }
-        return false;
     }
 
     @Override

@@ -201,15 +201,17 @@ public final class PracticeDummies {
         if (fits(world, top)) return top;
         BlockPos cell = pos.offset(block.sideHit);
         double[] face = {cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5};
-        return fits(world, face) && groundBelow(world, cell) ? face : null;
+        return fits(world, face) && landsBelow(world, face[0], face[1], face[2]) ? face : null;
     }
 
-    /** True when a block lies somewhere under {@code cell}: a dummy put there lands instead of falling out of the world. */
-    private static boolean groundBelow(World world, BlockPos cell) {
-        for (BlockPos p = cell.down(); p.getY() >= 0; p = p.down()) {
-            if (!world.isAirBlock(p)) return true;
-        }
-        return false;
+    /**
+     * True when something solid lies under a dummy whose feet are at {@code x, feetY, z}: it will land there instead
+     * of falling out of the world. Its whole box counts, and only blocks that stop a player (a sign does not).
+     */
+    static boolean landsBelow(World world, double x, double feetY, double z) {
+        if (feetY <= 0) return false;
+        return !world.getCollisionBoxes(new AxisAlignedBB(x - 0.3, 0, z - 0.3, x + 0.3, Math.min(feetY, 256), z + 0.3))
+                .isEmpty();
     }
 
     private static boolean fits(World world, double[] feet) {
