@@ -237,6 +237,7 @@ final class Probes {
                 o.put("pos", Arrays.asList(seen.posX, seen.posY, seen.posZ));
                 if (seen instanceof net.minecraft.entity.EntityLivingBase) {
                     o.put("hurtTime", ((net.minecraft.entity.EntityLivingBase) seen).hurtTime);
+                    o.put("headYaw", ((net.minecraft.entity.EntityLivingBase) seen).rotationYawHead);
                 }
             }
             o.put("dimension", mc.thePlayer.dimension);
@@ -250,6 +251,7 @@ final class Probes {
         o.put("id", d.getEntityId());
         o.put("name", d.getName());
         o.put("yaw", d.rotationYaw);
+        o.put("headYaw", d.rotationYawHead);
         o.put("dimension", d.dimension);
         o.put("dead", d.isDead);
         o.put("inWorld", d.worldObj.loadedEntityList.contains(d));

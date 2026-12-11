@@ -120,7 +120,7 @@ cobdev probe sheet-node resetPositions             # where the open settings she
 cobdev probe sheet-node keystrokes MODULE_TOGGLE   # TYPE picks between nodes sharing an id (header vs switch)
 cobdev probe open-shop full                        # a chest window from bridge/resources/team-upgrades-full.json
 cobdev probe split-diag MARK                       # split: lines of ~/.cobblify/chat-diag.log after "cobdev-mark MARK"
-cobdev probe practice-dummy                        # the Practice dummy: server state, per-dimension count, client entity, tab entry
+cobdev probe practice-dummy                        # the Practice dummy: server state, per-dimension count, client entity (head yaw too), tab entry
 cobdev probe practice-hit [sprint] [again] [ticks N]   # a real client attack on it, then one server sample per tick
 cobdev probe practice-hit burst N                  # N damaging server-side melee hits in one tick
 cobdev probe practice-travel 1|0                   # the owner to the End and back out (cobdev save only)
@@ -198,12 +198,13 @@ it and checks the owner is back on the recorded spot, alive, at full health and 
 resting motion it had standing there, which a server tick on the ground sets after the reset zeroes it); the
 column is put back. The full smoke runs the same step.
 
-`cobdev smoke --only practice` runs the boot and world steps, then `PR` (cycle 2026-12-10-practice, TASK A5-A10); the
+`cobdev smoke --only practice` runs the boot and world steps, then `PR` (cycle 2026-12-10-practice, TASK A5-A11); the
 full smoke runs it after `A2-clutch`. It presses the "Place Practice Dummy" binding with `keyhold on`/`off` (one press
 through the binding) after aiming with `/tp`, and reads the dummy with `probe practice-dummy` (server, every dimension,
 the client's entity and the tab entry):
 - A5: Practice off, the key places nothing; the sky, nothing; a block 3 ahead, exactly one dummy on its top centre facing
-  the player; another block, the same dummy moves there; the sky again, it stays; aimed at, it is removed; a block whose
+  the player (its client head yaw equals the server's within the head-look packet's 360/256 step, here and after every
+  move and return home); another block, the same dummy moves there; the sky again, it stays; aimed at, it is removed; a block whose
   top is taken, the cell on the aimed face. A6: `EntityOtherPlayerMP` named Dummy, 0.6 x 1.8, a tab entry, hurtTime
   after a client attack (shot `practice-hurt`), never in the server's player list.
 - A7: `practice-hit` makes a real client attack (`PlayerControllerMP.attackEntity`; for a sprint hit the owner's
@@ -212,7 +213,15 @@ the client's entity and the tab entry):
   `PracticeRules.meleeKnockback` from that tick's inputs and the resting spot a vanilla flight simulated from that knock
   (`practice_flight`); the sprint is cleared. An airborne second hit (`sprint again`, the player looking away so the
   dummy stays in reach) must lift by the shadow motion's sequence counted from the lift-off, not 0.3608.
+- A11 (Phase 4): with the dummy resting 3 blocks ahead, Stats (tab, nametag, chat hover), Urchin (badges, alert), Nick
+  Utils and the chat relay (party and global) switched on, and the tab list held open for 5 s: the dummy stays in the
+  world, on the client and in the tab list, `StatsCache.SEQ` (one per lookup queued) and
+  `ScraperBackendClient.REQUESTS` (one per request opened, a refused connection included) do not move, the relay has
+  no socket and the party roster is empty (shot `practice-lookups`). Meanwhile the stats backend URL and the relay URL
+  point at `http://127.0.0.1:9`, so not even a lookup that slipped its gate could leave the Mac; both are read and put
+  back outside the report, and every switch is put back.
 - A8: 100 damaging hits (`burst`, a diamond sword): full health after each; back home 30 ground ticks after landing;
+  a return home after the owner stepped 2 blocks east faces the new spot (client head yaw too);
   knocked into a hole cleared through the bedrock, its next move takes it below y 0 and it is home in that same tick
   (the reset runs in the tick it crosses y 0, so no sample shows it below); off a platform 25 blocks up
   (more than 30 ticks of flight measured) it stays where it landed for 30 ticks and only then returns.
@@ -289,7 +298,8 @@ Urchin, the chat relay and the party roster keep the real `isOnHypixel()`. The s
   saves it) and the GUI scale, whatever happened.
 
 `cobdev smoke --only rewind` runs the boot and world steps, then `RW` (Rewind, PLAN A11): with Rewind and Record
-Games on it rejoins the smoke world, walks for a second, presses the Marker Key (`invoke
+Games on it rejoins the smoke world, places a Practice dummy north of the player with the Practice key (when the build
+has it; Practice is switched back afterwards) so it is in the recorded world and still there at the end, walks for a second, presses the Marker Key (`invoke
 com.bedwarsqol.rewind.Rewind.markerKeyPressed`), leaves, and checks the newest closed recording with
 `probe rewind-latest` (RewindCheck's counts only; pass = complete, no torn tail, NET and TICK records, a KEY marker,
 every segment starting at its boundary packet). Every staged runtime records into its own folder,

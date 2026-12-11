@@ -2505,9 +2505,99 @@ def practice_home(s):
         s.cmd(c)
 
 
+def practice_press(s):
+    """One press of the Practice key through its binding; the dummy as `probe practice-dummy` reads it after."""
+    s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
+    time.sleep(0.15)
+    s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+    time.sleep(0.5)  # the client tick takes the press, the server's next tick acts on it
+    return s.probe("practice-dummy")
+
+
+# Practice Phase 4 (A11): the switches every Cobblify feature that could look a player up needs on, the stats client's
+# own counters, and the loopback the stats backend and the chat relay point at during the check, so that even a lookup
+# that slipped past its gate could not leave this Mac (nothing listens on the discard port).
+PRACTICE_LOOKUP_SWITCHES = ("playerStats", "playerStatsTab", "playerStatsNametag", "playerStatsChatHover",
+                            "tagUtils", "urchinTags", "tagBadgeTab", "tagBadgeNametag", "tagChatAlert",
+                            "nickUtils", "chatParty", "chatGlobal")
+PRACTICE_QUEUED = "com.bedwarsqol.stats.StatsCache.SEQ"            # one per lookup queued
+PRACTICE_REQUESTS = "com.bedwarsqol.stats.ScraperBackendClient.REQUESTS"  # one per request opened
+PRACTICE_LOOPBACK = "http://127.0.0.1:9"
+PRACTICE_QUIET_SECONDS = 5
+
+
+def practice_quiet_field(path, value=None):
+    """A field read or write kept out of the smoke report (the stats backend URL and the relay URL are the user's)."""
+    post = {"path": path}
+    if value is not None:
+        post["value"] = value
+    return api_try("/field", None, post).get("value")
+
+
+def practice_lookups_quiet(s, cfg, dummy):
+    """A11: with Stats (tab, nametag, chat hover), Urchin (badges, alert), Nick Utils and the chat relay (party and
+    global) on, and the dummy in the tab list, in the world and in view with the tab list held open for 5 s, no stats
+    lookup is queued and no request is opened (StatsCache.SEQ, ScraperBackendClient.REQUESTS), the relay opens no
+    socket and the party roster stays empty. The stats backend and the relay point at a loopback port meanwhile."""
+    if not s.has("com.bedwarsqol.stats.ScraperBackendClient", "REQUESTS"):
+        return s.note("A11 lookup counters: ScraperBackendClient.REQUESTS is not in this build")
+    switches = {name: s.field(cfg + "." + name).get("value") for name in PRACTICE_LOOKUP_SWITCHES}
+    urls = {}
+    held = False
+    try:
+        for key in ("statsBackendUrl", "chatUrl"):
+            urls[key] = practice_quiet_field(cfg + "." + key)
+            practice_quiet_field(cfg + "." + key, PRACTICE_LOOPBACK)
+        for name in PRACTICE_LOOKUP_SWITCHES:
+            s.field(cfg + "." + name, True)
+        backend = s.call("/invoke", post={"path": "com.bedwarsqol.stats.StatsCache.useBackend", "args": ""})
+        hypixel = s.call("/invoke", post={"path": "com.bedwarsqol.stats.HypixelContext.isOnHypixel", "args": ""})
+        s.check("A11 setup: a stats backend is configured (a loopback port), not on Hypixel",
+                backend.get("value") is True and hypixel.get("value") is False,
+                {"useBackend": backend.get("value"), "isOnHypixel": hypixel.get("value")})
+        relay = "com.bedwarsqol.feature.ChatRelay.INSTANCE.socket"
+        roster = "com.bedwarsqol.feature.PartyRosterWatch.ROSTER.members"
+        q0, r0 = s.field(PRACTICE_QUEUED).get("value"), s.field(PRACTICE_REQUESTS).get("value")
+        s.call("/keyhold", {"name": PLAYER_LIST_KEY, "state": "on"})  # the binding: vanilla draws the tab list in game
+        held = True
+        first = dummy()
+        time.sleep(PRACTICE_QUIET_SECONDS / 2.0)
+        s.shot("practice-lookups", wait=0)  # the tab list with Dummy in it, the dummy's nametag ahead
+        time.sleep(PRACTICE_QUIET_SECONDS / 2.0)
+        last = dummy()
+        q1, r1 = s.field(PRACTICE_QUEUED).get("value"), s.field(PRACTICE_REQUESTS).get("value")
+        s.check("A11 the dummy stood in the world, on the client and in the tab list for the whole %d s"
+                % PRACTICE_QUIET_SECONDS,
+                all(r["server"]["present"] and r["client"]["present"] and r["client"]["tabEntry"] for r in (first, last))
+                and first["server"]["dummy"]["id"] == last["server"]["dummy"]["id"],
+                {"first": first["client"].get("name"), "last": last["client"].get("name")})
+        s.check("A11 no stats lookup queued (StatsCache.SEQ unchanged)", q0 is not None and int(q1) == int(q0),
+                {"before": q0, "after": q1})
+        s.check("A11 no stats or Urchin request opened (ScraperBackendClient.REQUESTS unchanged)",
+                r0 is not None and int(r1) == int(r0), {"before": r0, "after": r1})
+        sock = s.field(relay).get("value")
+        members = s.call("/invoke", post={"path": roster, "args": ""}).get("value")
+        s.check("A11 no chat-relay socket and an empty party roster", sock is None and members == [],
+                {"relaySocket": sock, "partyMembers": members})
+    finally:
+        if held:
+            s.try_call("/keyhold", {"name": PLAYER_LIST_KEY, "state": "off"})
+        for name, value in switches.items():
+            s.try_call("/field", post={"path": cfg + "." + name,
+                                       "value": str(value).lower() if isinstance(value, bool) else str(value)})
+        restored = True
+        for key, value in urls.items():
+            try:
+                practice_quiet_field(cfg + "." + key, value or "")
+                restored = restored and practice_quiet_field(cfg + "." + key) == (value or "")
+            except ApiError:
+                restored = False
+        s.check("A11 the stats backend and relay URLs are put back", restored, None)
+
+
 def smoke_practice(s, cfg):
     s.begin("PR", "Practice dummy: key place/move/remove (A5), seen as a player (A6), Hypixel knockback (A7),"
-                  " durability and walk home (A8), other pushes (A9), when it disappears (A10)")
+                  " durability and walk home (A8), other pushes (A9), when it disappears (A10), no lookups (A11)")
     if not cfg or not s.has(PRACTICE_DUMMIES):
         return s.unavailable(PRACTICE_DUMMIES + " is not in this build")
     cp = cfg + ".clutchPractice"
@@ -2541,6 +2631,14 @@ def smoke_practice(s, cfg):
     def yaw_is(r, yaw):
         y = r["server"]["dummy"]["yaw"] if r["server"]["present"] else None
         return y is not None and abs((y - yaw + 180) % 360 - 180) < 0.01
+
+    def head_check(name, r):
+        """The client's head yaw equals the server's within the head-look packet's 360/256 step (a client that never got
+        one keeps vanilla's random spawn head yaw)."""
+        sv = (r["server"].get("dummy") or {}).get("headYaw")
+        cl = r["client"].get("headYaw")
+        diff = None if sv is None or cl is None else abs((cl - sv + 180) % 360 - 180)
+        s.check(name, diff is not None and diff < 360.0 / 256 + 1e-4, {"server": sv, "client": cl, "diff": diff})
 
     def summary(r):
         sv, cl = r["server"], r["client"]
@@ -2595,6 +2693,7 @@ def smoke_practice(s, cfg):
             return
         d = r["server"]["dummy"]
         s.check("A5 place: it faces the player (yaw 180)", yaw_is(r, 180.0), d["yaw"])
+        head_check("A6 place: the client's head yaw is the server's (within 360/256)", r)
         s.check("A10 the dummy is not in the server's player list (one player counted)",
                 r["server"]["inServerPlayerList"] == 0 and r["server"]["serverPlayerCount"] == 1,
                 {k: r["server"][k] for k in ("inServerPlayerList", "serverPlayerCount")})
@@ -2614,6 +2713,7 @@ def smoke_practice(s, cfg):
                 and r["server"]["dummy"]["id"] == first_id, summary(r))
         s.check("A5 move: it faces the player", yaw_is(r, math.degrees(math.atan2(2.0, -3.0))),
                 r["server"].get("dummy", {}).get("yaw"))
+        head_check("A6 move: the client's head yaw is the server's (within 360/256)", r)
         aim(0.5, 4, 0.5, 0, -90)
         r = press()
         s.check("A5 aiming at nothing with a dummy: it stays where it is", at(r, (2.5, 4.0, 3.5)), summary(r))
@@ -2638,6 +2738,8 @@ def smoke_practice(s, cfg):
         aim(0.5, 4, 0.5, 0, 0)
         r = rest()
         s.check("the dummy rests at home before the hits", r and at(r, (0.5, 4.0, 3.5)), r and summary(r))
+        # ---- A11: Cobblify's own features ignore the dummy (Phase 4)
+        practice_lookups_quiet(s, cfg, dummy)
         h = s.probe("practice-hit", "ticks", 2)
         r = dummy()
         s.check("A6 hurt flash: the client's dummy shows hurtTime after a client attack",
@@ -2684,7 +2786,8 @@ def smoke_practice(s, cfg):
                 s.check("A7 sprint hit: the attacker's sprint is cleared",
                         h["ownerSprintingBefore"] is True and h["ownerSprintingAfter"] is False,
                         {"before": h["ownerSprintingBefore"], "after": h["ownerSprintingAfter"]})
-            rest()
+            r = rest()
+            head_check("A6 %s hit, back home: the client's head yaw is the server's (within 360/256)" % label, r)
         # Airborne second hit: the player looks away (yaw 180), so the sprint hit's 0.5 along the yaw nearly cancels
         # the 0.4 push and the dummy stays in reach; the second (standing) hit lands when the hurt window ends.
         aim(0.5, 4, 0.5, 180, 0)
@@ -2709,6 +2812,15 @@ def smoke_practice(s, cfg):
                     {"firstTick": h2["firstTick"], "expected": h2["expected"]})
         aim(0.5, 4, 0.5, 0, 0)
         rest()
+        # A return home that turns the dummy: hit it, step 2 blocks east while it flies; back home it faces the new spot.
+        s.probe("practice-hit", "ticks", 2)
+        s.cmd("/tp @p 2.5 4 0.5 0 0")
+        r = rest()
+        want = math.degrees(math.atan2(-2.0, -3.0))
+        s.check("A8 return home after the owner moved: it faces the owner's new spot", r and yaw_is(r, want),
+                r and r["server"].get("dummy", {}).get("yaw"))
+        head_check("A6 return home that turned it: the client's head yaw is the server's (within 360/256)", r)
+        aim(0.5, 4, 0.5, 0, 0)
 
         # ---- A8: 100 hits, the void, a long fall
         for slot in range(9):
@@ -5520,6 +5632,10 @@ def smoke_rewind(s, cfg):
         return s.unavailable(REWIND + " is not in this build")
     on, rec, fps = cfg + ".rewind", cfg + ".rewindRecordGames", cfg + ".fpsEnabled"
     was = s.field(on).get("value"), s.field(rec).get("value"), s.field(fps).get("value")
+    # Practice Phase 4 (A11): a Practice dummy stands in the recorded world, placed after this step's own reopen.
+    dummy = s.has(PRACTICE_DUMMIES)
+    cp = cfg + ".clutchPractice"
+    was_cp = s.field(cp).get("value") if dummy else None
     acted = None
     try:
         s.field(on, True)
@@ -5528,6 +5644,18 @@ def smoke_rewind(s, cfg):
         tu_reopen_world(s)  # recording starts with a connection made while it is on
         cleared = s.probe("rewind-clear")
         s.check("cobdev's own Rewind folder starts with no closed recording", cleared.get("left") == 0, cleared)
+        if dummy:
+            # North of the player, away from the actions (stone east, chests south) and behind the swing.
+            s.field(cp, True)
+            s.cmd("/tp @p 0.5 4 0.5 180 28.37")
+            time.sleep(0.5)
+            r = practice_press(s)
+            s.check("RW a Practice dummy placed in the recorded world (0.5 4 -2.5), on the client with a tab entry",
+                    r["server"]["present"] and r["client"]["present"] and r["client"]["tabEntry"]
+                    and all(close_enough(a, b, 1e-6) for a, b in zip(r["server"]["dummy"]["pos"], (0.5, 4.0, -2.5))),
+                    {"server": r["server"].get("dummy", {}).get("pos"), "client": r["client"].get("name"),
+                     "tab": r["client"]["tabEntry"]})
+            s.cmd("/tp @p 0.5 4 0.5 0 0")
         # RWW 3b (Rev 3 amendment 1): survival, hotbar slot 2 holding a sword, one swing, so the watched
         # recording has a held item, a selected slot, hearts and a swing to compare.
         watch = s.has(REWIND_PLAYBACK, "open")
@@ -5560,6 +5688,11 @@ def smoke_rewind(s, cfg):
         time.sleep(0.5)
         if watch:
             s.cmd("/gamemode 1")  # the smoke save stays creative for every other step
+        if dummy:
+            d = s.probe("practice-dummy")
+            s.check("RW the dummy is still in the world (server, client, tab entry) when the recording ends",
+                    d["server"]["present"] and d["client"]["present"] and d["client"]["tabEntry"],
+                    {"server": d["server"].get("dummy", {}).get("pos"), "client": d["client"].get("present")})
         s.call("/world", {"leave": "1"}, timeout=90)
         r = rewind_latest(s)
         s.check("leaving the world closed one recording", r.get("found") and r.get("closed") == 1, r)
@@ -5580,6 +5713,8 @@ def smoke_rewind(s, cfg):
         s.field(on, was[0])
         s.field(rec, was[1])
         s.field(fps, was[2])
+        if dummy:
+            s.field(cp, was_cp)
         tu_save(s, cfg)
 
 

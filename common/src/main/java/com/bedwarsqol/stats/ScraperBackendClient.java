@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -45,6 +46,13 @@ public final class ScraperBackendClient {
 
     /** The opt-in header the eligible owner client sends so the Worker enriches Urchin tags. */
     private static final String URCHIN_OPT_IN_HEADER = "X-BWQOL-Urchin";
+
+    /**
+     * Requests this client has opened (lookups, batches, Urchin lookups, secret POSTs), counted before each one
+     * connects, so a refused connection counts too. Read by the dev loop's Practice check, which shows that no
+     * request leaves while the dummy stands in the tab list. Package-private: not part of the client's API.
+     */
+    static final AtomicLong REQUESTS = new AtomicLong();
 
     private ScraperBackendClient() {}
 
@@ -262,6 +270,7 @@ public final class ScraperBackendClient {
     /** Opens (does not connect) and attaches the connection to {@code permit}, so entry can abort it. */
     private static HttpURLConnection open(String url, String token, int readTimeoutMs, PlaybackGate.Permit permit)
             throws IOException {
+        REQUESTS.incrementAndGet();
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         permit.attach(conn);
         conn.setRequestMethod("GET");
@@ -500,6 +509,7 @@ public final class ScraperBackendClient {
         PlaybackGate.Permit permit = PlaybackGate.global().tryBegin(null);
         if (permit == null) return new SecretPostResult(false, 0, "transport_error"); // a recording is playing
         try {
+            REQUESTS.incrementAndGet();
             HttpURLConnection conn = secretConnectionFactory.open(new URL(base + path));
             permit.attach(conn);
             conn.setInstanceFollowRedirects(false);

@@ -1442,6 +1442,98 @@ class MotionBlurDryRun(unittest.TestCase):
         self.assertEqual(steps["MB-still"]["status"], "pass")
 
 
+class PracticeLookupsQuiet(unittest.TestCase):
+    """PR's A11 (Practice Phase 4): the lookup counters must stay still, the backend and relay URLs point at a loopback
+    port meanwhile and are put back outside the report, and every switch comes back."""
+
+    CFG = "com.bedwarsqol.BedwarsQol.config"
+    PRESENT = {"server": {"present": True, "dummy": {"id": 7}},
+               "client": {"present": True, "tabEntry": True, "name": "Dummy"}}
+
+    def run_check(self, queued=(5, 5), requests=(2, 2), socket=None, members=(), backend=True):
+        fields = {self.CFG + "." + n: "false" for n in cobdev.PRACTICE_LOOKUP_SWITCHES}
+        fields[self.CFG + ".statsBackendUrl"] = "https://user.example"
+        fields[self.CFG + ".chatUrl"] = ""
+        reads = {cobdev.PRACTICE_QUEUED: list(queued), cobdev.PRACTICE_REQUESTS: list(requests)}
+        calls, quiet = [], []
+
+        class Fake(cobdev.Smoke):
+            def call(self, path, params=None, post=None, timeout=60):
+                q = dict(params or post or {})
+                calls.append((path, q))
+                self.step["commands"].append({"call": path, "params": q})
+                if path == "/field":
+                    if q["path"] in reads:
+                        return {"ok": True, "value": reads[q["path"]].pop(0)}
+                    if q["path"].endswith("ChatRelay.INSTANCE.socket"):
+                        return {"ok": True, "value": socket}
+                    if "value" in q:
+                        fields[q["path"]] = q["value"]
+                        return {"ok": True}
+                    return {"ok": True, "value": fields.get(q["path"])}
+                if path == "/invoke":
+                    if q["path"].endswith("useBackend"):
+                        return {"ok": True, "value": backend}
+                    if q["path"].endswith("isOnHypixel"):
+                        return {"ok": True, "value": False}
+                    return {"ok": True, "value": list(members)}
+                return {"ok": True}
+
+            def has(self, cls, member=None):
+                return True
+
+            def shot(self, tag, wait=300):
+                return None, None
+
+        def quiet_api(path, params=None, post=None, timeout=30):
+            quiet.append(dict(post))
+            if "value" in post:
+                fields[post["path"]] = post["value"]
+            return {"ok": True, "value": fields.get(post["path"])}
+
+        s = Fake("dev", "test")
+        s.begin("PR", "test")
+        with mock.patch.object(cobdev, "api_try", quiet_api), mock.patch.object(cobdev.time, "sleep"):
+            cobdev.practice_lookups_quiet(s, self.CFG, lambda: self.PRESENT)
+        return s, calls, quiet, fields
+
+    def failed(self, s):
+        return [c["check"] for c in s.step["checks"] if not c["ok"]]
+
+    def test_still_counters_pass_and_everything_comes_back(self):
+        s, calls, quiet, fields = self.run_check()
+        self.assertEqual(self.failed(s), [])
+        for n in cobdev.PRACTICE_LOOKUP_SWITCHES:
+            self.assertIn(("/field", {"path": self.CFG + "." + n, "value": "true"}), calls)
+            self.assertEqual(fields[self.CFG + "." + n], "false")
+        self.assertEqual(fields[self.CFG + ".statsBackendUrl"], "https://user.example")
+        self.assertEqual(fields[self.CFG + ".chatUrl"], "")
+        self.assertIn({"path": self.CFG + ".statsBackendUrl", "value": cobdev.PRACTICE_LOOPBACK}, quiet)
+        self.assertIn({"path": self.CFG + ".chatUrl", "value": cobdev.PRACTICE_LOOPBACK}, quiet)
+        # the user's URLs never reach the report
+        self.assertNotIn("user.example", json.dumps(s.report))
+        self.assertIn(("/keyhold", {"name": "key.playerlist", "state": "on"}), calls)
+        self.assertIn(("/keyhold", {"name": "key.playerlist", "state": "off"}), calls)
+
+    def test_a_queued_lookup_fails(self):
+        s, _, _, fields = self.run_check(queued=(5, 6))
+        self.assertEqual(self.failed(s), ["A11 no stats lookup queued (StatsCache.SEQ unchanged)"])
+        self.assertEqual(fields[self.CFG + ".statsBackendUrl"], "https://user.example")
+
+    def test_a_request_a_socket_or_a_party_member_fails(self):
+        s, _, _, _ = self.run_check(requests=(2, 3))
+        self.assertEqual(self.failed(s),
+                         ["A11 no stats or Urchin request opened (ScraperBackendClient.REQUESTS unchanged)"])
+        s, _, _, _ = self.run_check(socket="ChatSocket@1")
+        self.assertEqual(self.failed(s), ["A11 no chat-relay socket and an empty party roster"])
+        s, _, _, _ = self.run_check(members=("m",))
+        self.assertEqual(self.failed(s), ["A11 no chat-relay socket and an empty party roster"])
+
+    def test_no_backend_fails_the_setup(self):
+        s, _, _, _ = self.run_check(backend=False)
+        self.assertEqual(self.failed(s), ["A11 setup: a stats backend is configured (a loopback port), not on Hypixel"])
+
+
 class RewindSmoke(unittest.TestCase):
     """RW (PLAN A11): passes only on RewindCheck's verdict for one closed recording, records into cobdev's own
     relative folder, and puts both Rewind settings back whatever happens."""
@@ -1452,10 +1544,16 @@ class RewindSmoke(unittest.TestCase):
             "inventoryShown": True, "perspectiveShown": True, "chestOpened": True, "chestSlots": 90, "chestFilled": 54,
             "jumped": True}
 
-    def run_step(self, latest, present=True, playback=False, actions=None, cleanup=None, poll_error=None):
+    # Practice Phase 4: the dummy RW places after its reopen, as probe practice-dummy reports it.
+    DUMMY = {"ok": True, "server": {"present": True, "dummy": {"pos": [0.5, 4.0, -2.5]}},
+             "client": {"present": True, "tabEntry": True, "name": "Dummy"}}
+
+    def run_step(self, latest, present=True, playback=False, actions=None, cleanup=None, poll_error=None,
+                 practice=True, dummy=None):
         calls = []
         fields = {self.CFG + ".rewind": "false", self.CFG + ".rewindRecordGames": "true",
-                  self.CFG + ".fpsEnabled": "false"}
+                  self.CFG + ".fpsEnabled": "false", self.CFG + ".clutchPractice": "false"}
+        dummy_reply = self.DUMMY if dummy is None else dummy
         status = self.DONE if actions is None else actions
 
         def actions_reply(arg):
@@ -1478,12 +1576,16 @@ class RewindSmoke(unittest.TestCase):
                 if path == "/probe":
                     if q["name"] == "rewind-watch-actions":
                         return actions_reply(q["args"])
+                    if q["name"] == "practice-dummy":
+                        return dummy_reply
                     return {"ok": True, "deleted": 0, "left": 0} if q["name"] == "rewind-clear" else latest
                 if path == "/world":
                     return {"ok": True, "save": "cobdev"}
                 return {"ok": True}
 
             def has(self, cls, member=None):
+                if cls == cobdev.PRACTICE_DUMMIES:
+                    return present and practice
                 return playback if cls == cobdev.REWIND_PLAYBACK else present
 
             def peek(self, name, *args):
@@ -1514,8 +1616,9 @@ class RewindSmoke(unittest.TestCase):
         i_creative = seq.index(("/command", "/gamemode 1"))
         i_leave = max(i for i, c in enumerate(calls) if c == ("/world", {"leave": "1"}))
         self.assertLess(i_survival, i_swing)
-        # a raw keyhold never sets a binding, so RW holds none: the actions' jump is what writes INPUT
-        self.assertFalse([c for c in calls if c[0] == "/keyhold"])
+        # a raw keyhold never sets a binding, so RW holds none (the Practice key's press aside, which places the dummy
+        # and is no movement binding): the actions' jump is what writes INPUT
+        self.assertFalse([c for c in calls if c[0] == "/keyhold" and c[1].get("name") != cobdev.PRACTICE_KEY])
         # Rewind parity Phase 16: the actions run while recording, after the swing; their cleanup before the leave
         acts = [c[1]["args"] for c in calls if c[0] == "/probe" and c[1]["name"] == "rewind-watch-actions"]
         self.assertEqual(acts, ["status", "start", "cleanup"])
@@ -1592,7 +1695,7 @@ class RewindSmoke(unittest.TestCase):
         self.assertEqual(fields[self.CFG + ".rewind"], "false")
         self.assertEqual(fields[self.CFG + ".rewindRecordGames"], "true")
         paths = [c[0] for c in calls]
-        self.assertFalse([c for c in calls if c[0] == "/keyhold"])
+        self.assertFalse([c for c in calls if c[0] == "/keyhold" and c[1].get("name") != cobdev.PRACTICE_KEY])
         self.assertIn(("/invoke", {"path": cobdev.REWIND + ".markerKeyPressed", "args": ""}), calls)
         self.assertLess(paths.index("/invoke"), max(i for i, c in enumerate(calls) if c == ("/world", {"leave": "1"})))
         clears = [c for c in calls if c[0] == "/probe" and c[1]["name"] == "rewind-clear"]
@@ -1614,6 +1717,38 @@ class RewindSmoke(unittest.TestCase):
         self.assertEqual(s.step["status"], "fail")
         self.assertEqual(fields[self.CFG + ".rewind"], "false")
         self.assertEqual(calls[-1][0], "/invoke")  # the restored settings are saved last
+
+    def test_a_dummy_is_placed_after_the_reopen_and_practice_comes_back(self):
+        # Practice Phase 4 (A11): the dummy is in the recorded world: placed after this step's own reopen (the
+        # recording's connection), still there before the leave; the Practice switch is put back before the save.
+        latest = {"ok": True, "found": True, "closed": 1, "exit": 0, "pass": True, "line": RewindExtCounts.LINE}
+        s, calls, fields = self.run_step(latest)
+        self.assertEqual(s.step["status"], "pass", s.step["checks"])
+        reopen = calls.index(("/world", {}))
+        press = calls.index(("/keyhold", {"name": cobdev.PRACTICE_KEY, "state": "on"}))
+        leaves = [i for i, c in enumerate(calls) if c == ("/world", {"leave": "1"})]
+        self.assertLess(leaves[0], reopen)
+        self.assertLess(reopen, press)
+        self.assertLess(press, leaves[-1])
+        self.assertIn(("/field", {"path": self.CFG + ".clutchPractice", "value": "true"}), calls)
+        self.assertEqual(fields[self.CFG + ".clutchPractice"], "false")
+        self.assertEqual(calls[-1][0], "/invoke")  # the restored settings are saved last
+        names = [c["check"] for c in s.step["checks"]]
+        self.assertIn("RW the dummy is still in the world (server, client, tab entry) when the recording ends", names)
+
+    def test_a_dummy_that_is_not_placed_fails_rw(self):
+        latest = {"ok": True, "found": True, "closed": 1, "exit": 0, "pass": True, "line": RewindExtCounts.LINE}
+        none = {"ok": True, "server": {"present": False}, "client": {"present": False, "tabEntry": False}}
+        s, _, fields = self.run_step(latest, dummy=none)
+        self.assertEqual(s.step["status"], "fail")
+        self.assertEqual(fields[self.CFG + ".clutchPractice"], "false")
+
+    def test_a_build_without_practice_places_no_dummy(self):
+        latest = {"ok": True, "found": True, "closed": 1, "exit": 0, "pass": True, "line": RewindExtCounts.LINE}
+        s, calls, _ = self.run_step(latest, practice=False)
+        self.assertEqual(s.step["status"], "pass", s.step["checks"])
+        self.assertFalse([c for c in calls if c[0] == "/keyhold"])
+        self.assertFalse([c for c in calls if c[0] == "/field" and c[1]["path"].endswith(".clutchPractice")])
 
     def test_no_recording_fails(self):
         s, _, _ = self.run_step({"ok": True, "found": False, "closed": 0})
