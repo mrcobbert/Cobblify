@@ -2433,6 +2433,474 @@ def smoke_clutch_void_reset(s, heal):
             all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in column), [c[3] for c in column])
 
 
+# Practice dummy (cycle 2026-12-10-practice, PLAN Phase 3): the key, the dummy as the client sees it, Hypixel's
+# melee knockback on a real client attack, durability and the walk home, other pushes, and when it must disappear.
+PRACTICE_DUMMIES = "com.bedwarsqol.feature.practice.PracticeDummies"
+PRACTICE_KEY = "Place Practice Dummy"
+PRACTICE_REPAIR = ("/fill -24 1 -24 24 2 24 minecraft:dirt", "/fill -24 3 -24 24 3 24 minecraft:grass",
+                   "/fill -24 4 -24 24 9 24 minecraft:air")
+
+
+def f32(x):
+    """A Java float."""
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def practice_flight(p0, v, ground_y, ticks=120):
+    """Vanilla 1.8 physics of a player with no input from p0 on flat ground at ground_y, set moving at v on the
+    ground (the dummy's first tick after a melee hit): small motion zeroed, the move, then gravity, drag and the
+    friction of the tick's starting ground state. Returns [(x, y, z, onGround)] after each tick."""
+    x, y, z = p0
+    vx, vy, vz = v
+    on_ground = True
+    ground_f = f32(f32(0.6) * f32(0.91))
+    air_f = f32(0.91)
+    out = []
+    for _ in range(ticks):
+        vx = 0.0 if abs(vx) < 0.005 else vx
+        vy = 0.0 if abs(vy) < 0.005 else vy
+        vz = 0.0 if abs(vz) < 0.005 else vz
+        f = ground_f if on_ground else air_f
+        if y + vy < ground_y:
+            y, landed = ground_y, True
+            vy = 0.0
+        else:
+            y, landed = y + vy, False
+        on_ground = landed or (vy == 0.0 and y == ground_y)
+        x += vx
+        z += vz
+        vy = (vy - 0.08) * 0.98
+        vx *= f
+        vz *= f
+        out.append((x, y, z, on_ground))
+    return out
+
+
+def practice_shadow(ticks_after_liftoff):
+    """The shadow motion Y a 1.8 server keeps for a player n ticks after a lift-off it took for a jump."""
+    s = 0.42
+    for _ in range(ticks_after_liftoff):
+        s = (s - 0.08) * 0.98
+    return s
+
+
+def practice_lift(shadow, extra):
+    return min(shadow / 2 + 0.4, 0.4) + (0.07 if extra else 0.0)
+
+
+def practice_home(s):
+    """The owner back in the overworld (the End's exit respawn when elsewhere), on the smoke's spot, creative."""
+    r = s.peek("practice-dummy")
+    if r and r["server"]["owner"]["dimension"] != 0:
+        s.probe("practice-travel", 0)
+        for _ in range(30):
+            time.sleep(0.5)
+            r = s.peek("practice-dummy")
+            if r and r["client"].get("dimension") == 0 and r["server"]["owner"]["dimension"] == 0:
+                break
+        time.sleep(1)
+    s.cmd("/gamemode 1")
+    s.cmd("/tp @p 0.5 4 0.5 0 0")
+    for c in PRACTICE_REPAIR:
+        s.cmd(c)
+
+
+def smoke_practice(s, cfg):
+    s.begin("PR", "Practice dummy: key place/move/remove (A5), seen as a player (A6), Hypixel knockback (A7),"
+                  " durability and walk home (A8), other pushes (A9), when it disappears (A10)")
+    if not cfg or not s.has(PRACTICE_DUMMIES):
+        return s.unavailable(PRACTICE_DUMMIES + " is not in this build")
+    cp = cfg + ".clutchPractice"
+    was = s.field(cp).get("value")
+
+    def dummy():
+        return s.probe("practice-dummy")
+
+    def press():
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
+        time.sleep(0.15)
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+        time.sleep(0.5)  # the client tick takes the press, the server's next tick acts on it
+        return dummy()
+
+    def aim(x, y, z, yaw, pitch):
+        s.cmd("/tp @p %s %s %s %s %s" % (x, y, z, yaw, pitch))
+        time.sleep(0.5)
+
+    def gone(r):
+        sv, cl = r["server"], r["client"]
+        return (not sv["present"] and sv["dummiesInWorlds"] == 0 and not cl["present"] and not cl["tabEntry"])
+
+    def where(r):
+        return r["server"]["dummy"]["pos"] if r["server"]["present"] else None
+
+    def at(r, pos, tol=1e-6):
+        p = where(r)
+        return p is not None and all(close_enough(a, b, tol) for a, b in zip(p, pos))
+
+    def yaw_is(r, yaw):
+        y = r["server"]["dummy"]["yaw"] if r["server"]["present"] else None
+        return y is not None and abs((y - yaw + 180) % 360 - 180) < 0.01
+
+    def summary(r):
+        sv, cl = r["server"], r["client"]
+        return {"server": where(r), "worlds": sv["dummiesInWorlds"], "client": cl.get("count"), "tab": cl["tabEntry"]}
+
+    def rest():
+        """Waits until the dummy stands still at home (after a hit it lands and walks back within ~2.5 s)."""
+        r = None
+        for _ in range(40):
+            r = dummy()
+            d = r["server"].get("dummy") or {}
+            if d.get("hasHome") and d.get("onGround") and d.get("groundedTicks", 0) >= 5 and close_enough(
+                    (d["pos"][0] - d["homeX"]) ** 2 + (d["pos"][1] - d["homeY"]) ** 2 + (d["pos"][2] - d["homeZ"]) ** 2,
+                    0.0, 1e-4) and d.get("ticksSinceHit", 0) >= 30:
+                return r
+            time.sleep(0.25)
+        return r
+
+    def first_tick_ok(hit, tol=1e-6):
+        return all(close_enough(a, b, tol) for a, b in zip(hit["firstTick"], hit["expected"]))
+
+    def home_return(samples, i0, home):
+        """From sample i0 (after a hit): (first sample on the ground, first sample back at home) indexes or None."""
+        land = next((i for i in range(i0, len(samples)) if samples[i]["onGround"]), None)
+        if land is None:
+            return None, None
+        back = next((i for i in range(land, len(samples)) if all(
+            close_enough(a, b, 1e-6) for a, b in zip(samples[i]["pos"], home))), None)
+        return land, back
+
+    try:
+        practice_home(s)
+        s.cmd("/effect @p clear")
+        s.cmd("/clear @p")
+        s.cmd("/difficulty 2")
+        s.field(cp, False)
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A10 Practice off: the key places nothing", gone(r), summary(r))
+        s.field(cp, True)
+
+        # ---- A5: the key
+        aim(0.5, 4, 0.5, 0, -90)
+        r = press()
+        s.check("A5 aiming at nothing (the sky): no dummy", gone(r), summary(r))
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A5 place: exactly one dummy on the aimed block's top centre (0.5 4 3.5)",
+                at(r, (0.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1,
+                summary(r))
+        if not r["server"]["present"]:
+            return
+        d = r["server"]["dummy"]
+        s.check("A5 place: it faces the player (yaw 180)", yaw_is(r, 180.0), d["yaw"])
+        s.check("A10 the dummy is not in the server's player list (one player counted)",
+                r["server"]["inServerPlayerList"] == 0 and r["server"]["serverPlayerCount"] == 1,
+                {k: r["server"][k] for k in ("inServerPlayerList", "serverPlayerCount")})
+        s.check("the dummy is a survival player in its world", d["inWorld"] and d["inWorldPlayers"] and d["survival"],
+                {k: d[k] for k in ("inWorld", "inWorldPlayers", "survival")})
+        cl = r["client"]
+        s.check("A6 the client sees another player: EntityOtherPlayerMP named Dummy, 0.6 x 1.8, with a tab entry",
+                cl.get("class") == "EntityOtherPlayerMP" and cl.get("name") == "Dummy" and close_enough(
+                    cl.get("width"), 0.6, 1e-6) and close_enough(cl.get("height"), 1.8, 1e-6) and cl["tabEntry"],
+                {k: cl.get(k) for k in ("class", "name", "width", "height", "tabEntry")})
+        first_id = d["id"]
+        yaw = math.degrees(math.atan2(-2.0, 3.0))
+        aim(0.5, 4, 0.5, round(yaw, 3), round(math.degrees(math.atan2(1.62, math.hypot(2.0, 3.0))), 3))
+        r = press()
+        s.check("A5 move: pressing again elsewhere moves the same dummy to (2.5 4 3.5), still exactly one",
+                at(r, (2.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1
+                and r["server"]["dummy"]["id"] == first_id, summary(r))
+        s.check("A5 move: it faces the player", yaw_is(r, math.degrees(math.atan2(2.0, -3.0))),
+                r["server"].get("dummy", {}).get("yaw"))
+        aim(0.5, 4, 0.5, 0, -90)
+        r = press()
+        s.check("A5 aiming at nothing with a dummy: it stays where it is", at(r, (2.5, 4.0, 3.5)), summary(r))
+        aim(0.5, 4, 0.5, round(yaw, 3), 0)
+        r = press()
+        s.check("A5 remove: pressing while aiming at the dummy removes it (server, client, tab entry)", gone(r),
+                summary(r))
+        # The aimed block's top is taken (a two-high wall): the dummy goes in the cell on the aimed face.
+        s.cmd("/fill 0 4 3 0 5 3 minecraft:stone")
+        aim(0.5, 4, 0.5, 0, 24.13)
+        r = press()
+        s.check("A5 place: the aimed block's top is taken, so the cell on the aimed face (0.5 4 2.5)",
+                at(r, (0.5, 4.0, 2.5)), summary(r))
+        aim(0.5, 4, 0.5, 0, 0)
+        r = press()
+        s.check("A5 remove again (aimed at)", gone(r), summary(r))
+        s.cmd("/fill 0 4 3 0 5 3 minecraft:air")
+
+        # ---- A6 + A7 on a resting dummy 3 blocks ahead, the player facing it
+        aim(0.5, 4, 0.5, 0, 28.37)
+        press()
+        aim(0.5, 4, 0.5, 0, 0)
+        r = rest()
+        s.check("the dummy rests at home before the hits", r and at(r, (0.5, 4.0, 3.5)), r and summary(r))
+        h = s.probe("practice-hit", "ticks", 2)
+        r = dummy()
+        s.check("A6 hurt flash: the client's dummy shows hurtTime after a client attack",
+                (r["client"].get("hurtTime") or 0) > 0 and h["client"]["class"] == "EntityOtherPlayerMP",
+                {"hurtTime": r["client"].get("hurtTime"), "attacked": h["client"]["class"]})
+        s.shot("practice-hurt", wait=0)
+        rest()
+        for sprint in (False, True):
+            label = "sprint" if sprint else "standing"
+            h = s.probe("practice-hit", *(["sprint"] if sprint else []), "ticks", 80)
+            samples, hits = h["samples"], h["hits"]
+            s.step.setdefault("practiceHits", []).append({"kind": label, "hits": hits,
+                                                         "ownerSprintingBefore": h["ownerSprintingBefore"],
+                                                         "ownerSprintingAfter": h["ownerSprintingAfter"]})
+            if not s.check("A7 %s hit: the client attack landed once" % label, len(hits) == 1, len(hits)):
+                continue
+            hit = hits[0]
+            e = hit["expected"]
+            want = (0.0, 0.4308, 0.9) if sprint else (0.0, 0.3608, 0.4)
+            s.check("A7 %s hit: the rule gives %s (0.4 away%s)" % (label, want,
+                    ", + 0.5 along the yaw, lift + 0.07" if sprint else ", lift 0.3608"),
+                    all(close_enough(a, b, 1e-6) for a, b in zip(e, want)), e)
+            s.check("A7 %s hit: the dummy's first-tick motion equals the rule" % label, first_tick_ok(hit),
+                    {"firstTick": hit["firstTick"], "expected": e})
+            i0 = hit["index"] + 1
+            land, back = home_return(samples, i0, samples[hit["index"]]["pos"])
+            sim = practice_flight(samples[hit["index"]]["pos"], e, 4.0)
+            stop = next(i for i in range(1, len(sim)) if sim[i][:3] == sim[i - 1][:3] and sim[i][3])
+            if land is None or back is None:
+                s.check("A7 %s hit: lands and walks home within the trace" % label, False, {"land": land, "back": back})
+                continue
+            rested = samples[back - 1]["pos"]
+            s.check("A7 %s hit: resting spot equals vanilla flight from the rule's knock (%.4f blocks on)"
+                    % (label, sim[stop][2] - samples[hit["index"]]["pos"][2]),
+                    all(close_enough(a, b, 1e-3) for a, b in zip(rested, sim[stop][:3])),
+                    {"rested": rested, "simulated": sim[stop][:3], "flightTicks": land - i0 + 1,
+                     "simFlightTicks": next(i for i, p in enumerate(sim) if p[3] and i > 0) + 1})
+            grounded = samples[back]["t"] - samples[land]["t"] + 1  # ticks on the ground, the landing tick included
+            s.check("A8 %s hit: back home 1.5 s after landing (30 ticks on the ground), not before" % label,
+                    grounded in (30, 31) and all(not close_enough(samples[i]["pos"][2], samples[hit["index"]]["pos"][2],
+                                                                  0.5) for i in range(land, back)),
+                    {"groundTicksBeforeReturn": grounded, "landedAt": samples[land]["t"], "homeAt": samples[back]["t"]})
+            if sprint:
+                s.check("A7 sprint hit: the attacker's sprint is cleared",
+                        h["ownerSprintingBefore"] is True and h["ownerSprintingAfter"] is False,
+                        {"before": h["ownerSprintingBefore"], "after": h["ownerSprintingAfter"]})
+            rest()
+        # Airborne second hit: the player looks away (yaw 180), so the sprint hit's 0.5 along the yaw nearly cancels
+        # the 0.4 push and the dummy stays in reach; the second (standing) hit lands when the hurt window ends.
+        aim(0.5, 4, 0.5, 180, 0)
+        rest()
+        h = s.probe("practice-hit", "sprint", "again", "ticks", 80)
+        hits, samples = h["hits"], h["samples"]
+        s.step.setdefault("practiceHits", []).append({"kind": "sprint then airborne", "hits": hits,
+                                                     "secondSentAt": h.get("secondSentAt")})
+        if s.check("A7 airborne second hit: two hits landed", len(hits) == 2, len(hits)):
+            h1, h2 = hits
+            s.check("A7 airborne: the first (sprint) hit's first-tick motion equals the rule", first_tick_ok(h1),
+                    {"firstTick": h1["firstTick"], "expected": h1["expected"]})
+            airborne = not samples[h2["index"]]["onGround"]
+            n = h2["t"] - h1["t"] - 1
+            lift = practice_lift(practice_shadow(n), 0)
+            s.check("A7 airborne: the second hit came while the dummy was in the air", airborne,
+                    {"ticksAfterFirst": h2["t"] - h1["t"], "pos": samples[h2["index"]]["pos"]})
+            s.check("A7 airborne: its lift is the shadow motion's (%d ticks after lift-off: %.4f), not 0.3608"
+                    % (n, lift), close_enough(h2["firstTick"][1], lift, 1e-6) and not close_enough(lift, 0.3608, 1e-3),
+                    {"measured": h2["firstTick"][1], "shadowLift": lift, "dummyShadowY": h2["shadowY"]})
+            s.check("A7 airborne: the second hit's first-tick motion equals the rule", first_tick_ok(h2),
+                    {"firstTick": h2["firstTick"], "expected": h2["expected"]})
+        aim(0.5, 4, 0.5, 0, 0)
+        rest()
+
+        # ---- A8: 100 hits, the void, a long fall
+        for slot in range(9):
+            s.cmd("/replaceitem entity @p slot.hotbar.%d minecraft:diamond_sword" % slot)
+        b = s.probe("practice-hit", "burst", 100)
+        a = b["after"]
+        s.check("A8 100 damaging hits (diamond sword): alive at full health after every one",
+                b["damaged"] == 100 and close_enough(b["minHealthAfterHit"], a["maxHealth"], 1e-6)
+                and close_enough(a["health"], a["maxHealth"], 1e-6) and not a["dead"],
+                {k: b[k] for k in ("hits", "damaged", "minHealthAfterHit", "held")})
+        s.cmd("/clear @p")
+        r = rest()
+        s.check("A8 after 100 hits: still there, alive, home", r and at(r, (0.5, 4.0, 3.5)) and not r["server"]["dummy"]["dead"],
+                r and summary(r))
+        # The void: a hole beyond where a standing hit lands, cleared down through the bedrock.
+        s.cmd("/fill -1 0 5 1 3 8 minecraft:air")
+        try:
+            h = s.probe("practice-hit", "ticks", 60)
+            smp = h["samples"]
+            ys = [p["pos"][1] for p in smp]
+            home = smp[0]["pos"]
+            low = min(range(len(ys)), key=lambda i: ys[i])
+            # The reset runs in the tick the dummy crosses y 0, so no sample shows it below 0: the lowest sample's own
+            # motion must carry it below y 0 on the next move, and the next sample must be home.
+            below = ys[low] + smp[low]["motion"][1]
+            back = next((i for i in range(low, len(ys)) if all(close_enough(a, b, 1e-6)
+                                                               for a, b in zip(smp[i]["pos"], home))), None)
+            s.check("A8 void: knocked into a hole to the void, its next move takes it below y 0 and it is put back"
+                    " home in that tick", ys[low] < 3.0 and below < 0 and back == low + 1
+                    and not any(p["dead"] for p in smp),
+                    {"lowestSampledY": ys[low], "motionY": smp[low]["motion"][1], "nextY": below,
+                     "homeAgainAfterTicks": None if back is None else back - low})
+        finally:
+            s.cmd("/fill -1 0 5 1 0 8 minecraft:bedrock")
+            s.cmd("/fill -1 1 5 1 2 8 minecraft:dirt")
+            s.cmd("/fill -1 3 5 1 3 8 minecraft:grass")
+        rest()
+        # A long fall: off a platform 25 blocks up (a standing hit flies 33 ticks), it stays where it landed for
+        # 30 ticks and only then walks home.
+        s.cmd("/fill 8 28 0 10 28 0 minecraft:stone")
+        try:
+            aim(8.5, 29, 0.5, -90, round(math.degrees(math.atan2(1.62, 2.0)), 3))
+            r = press()
+            s.check("A8 platform: the dummy moves onto the platform edge (10.5 29 0.5)", at(r, (10.5, 29.0, 0.5)),
+                    summary(r))
+            aim(8.5, 29, 0.5, -90, 0)
+            rest()
+            h = s.probe("practice-hit", "ticks", 100)
+            samples, hits = h["samples"], h["hits"]
+            if s.check("A8 platform: the hit landed", len(hits) == 1, len(hits)):
+                i0 = hits[0]["index"] + 1
+                home = samples[hits[0]["index"]]["pos"]
+                land, back = home_return(samples, i0, home)
+                flight = None if land is None else samples[land]["t"] - samples[hits[0]["index"]]["t"]
+                if s.check("A8 platform: the measured flight lasts more than 30 ticks", flight is not None and flight > 30,
+                           {"flightTicks": flight, "landedAt": None if land is None else samples[land]["pos"]}):
+                    spot = samples[land]["pos"]
+                    stayed = back is not None and all(
+                        all(close_enough(a, b, 0.05) for a, b in zip(samples[i]["pos"], spot)) for i in range(land, back))
+                    grounded = None if back is None else samples[back]["t"] - samples[land]["t"] + 1
+                    s.check("A8 platform: it stays where it landed for 30 ticks, then is back on the platform",
+                            stayed and grounded in (30, 31),
+                            {"groundTicksBeforeReturn": grounded, "landed": spot,
+                             "home": None if back is None else samples[back]["pos"]})
+            aim(0.5, 4, 0.5, 0, 28.37)
+            r = press()
+            s.check("the dummy moves back to the ground (0.5 4 3.5)", at(r, (0.5, 4.0, 3.5)), summary(r))
+        finally:
+            s.cmd("/fill 8 28 0 10 28 0 minecraft:air")
+        aim(0.5, 4, 0.5, 0, 0)
+        rest()
+
+        # ---- A9: the Practice fireball, an arrow, TNT
+        before = dummy()["server"]["dummy"]
+        blast = s.probe("clutch-blast", 0, 0, 2.2)
+        time.sleep(0.15)
+        r = dummy()
+        d = r["server"].get("dummy")
+        s.check("A9 Practice fireball blast 1.3 blocks away: it survives at full health and is pushed",
+                d and not d["dead"] and close_enough(d["health"], d["maxHealth"], 1e-6)
+                and (abs(d["pos"][2] - before["pos"][2]) > 0.05 or abs(d["motion"][2]) > 0.05),
+                {"before": before["pos"], "after": d and d["pos"], "motion": d and d["motion"],
+                 "blastAt": blast["blastAt"]})
+        rest()
+        s.cmd("/summon Arrow 0.5 5.2 1.5 {Motion:[0.0,0.0,1.5]}")
+        time.sleep(0.2)
+        r = dummy()
+        d = r["server"].get("dummy")
+        s.check("A9 arrow: it takes the hit and survives at full health",
+                d and not d["dead"] and d["hurtResistantTime"] > 0 and close_enough(d["health"], d["maxHealth"], 1e-6),
+                d and {k: d[k] for k in ("hurtResistantTime", "health", "pos")})
+        s.cmd("/kill @e[type=Arrow]")
+        rest()
+        before = dummy()["server"]["dummy"]
+        s.cmd("/summon PrimedTnt 0.5 4 5 {Fuse:0}")
+        time.sleep(0.3)
+        r = dummy()
+        d = r["server"].get("dummy")
+        s.check("A9 TNT 1.5 blocks behind it: it survives at full health and is pushed",
+                d and not d["dead"] and close_enough(d["health"], d["maxHealth"], 1e-6)
+                and d["pos"] != before["pos"], {"before": before["pos"], "after": d and d["pos"]})
+
+        # ---- A10: Practice off, then the area put back
+        s.field(cp, False)
+        time.sleep(0.3)
+        r = dummy()
+        s.check("A10 Practice off: the dummy is gone (server, every dimension, client, tab entry)", gone(r), summary(r))
+        for c in PRACTICE_REPAIR:
+            s.cmd(c)
+        s.field(cp, True)
+        time.sleep(0.3)
+        r = dummy()
+        s.check("A10 Practice on again: no dummy comes back by itself", gone(r), summary(r))
+
+        # The owner dies (/kill): gone; the death screen's Respawn; a new player object places a new one.
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("a dummy before the owner's death", r["server"]["present"], summary(r))
+        s.cmd("/kill @p")
+        time.sleep(0.6)
+        r = dummy()
+        s.check("A10 the owner dies: the dummy is gone", gone(r) and r["server"]["owner"]["health"] <= 0,
+                dict(summary(r), ownerHealth=r["server"]["owner"]["health"]))
+        s.probe("practice-respawn")
+        time.sleep(1.5)
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A10 after respawning (a new player object) the key places a dummy again",
+                at(r, (0.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1, summary(r))
+
+        # Dimension change (B1): the owner to the End (transferPlayerToDimension, creative so the dragon cannot hurt it)
+        # and back the way vanilla leaves the End (the respawn after the credits).
+        s.cmd("/gamemode 1")
+        try:
+            s.probe("practice-travel", 1)
+            r = None
+            for _ in range(30):
+                time.sleep(0.5)
+                r = s.peek("practice-dummy")
+                if r and r["client"].get("dimension") == 1 and r["server"]["owner"]["dimension"] == 1:
+                    break
+            time.sleep(0.5)
+            r = dummy()
+            s.check("A10 dimension change (to the End): no dummy in any dimension, none on the client, no tab entry",
+                    gone(r) and r["server"]["owner"]["dimension"] == 1 and all(
+                        n == 0 for n in r["server"]["dummiesByDimension"].values()),
+                    dict(summary(r), byDimension=r["server"]["dummiesByDimension"],
+                         ownerDimension=r["server"]["owner"]["dimension"]))
+        finally:
+            practice_home(s)
+        r = dummy()
+        s.check("back in the overworld: still no dummy", gone(r) and r["server"]["owner"]["dimension"] == 0, summary(r))
+
+        # Leave and rejoin (A10): never in the save, and the reopened world (a second server) starts with none.
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("a dummy before leaving the world, seen by the client (after the End trip too)",
+                r["server"]["present"] and r["client"]["count"] == 1, summary(r))
+        tu_reopen_world(s)
+        r = dummy()
+        s.check("A10 leave and rejoin: no dummy in the reopened world (not saved), none on the client, no tab entry",
+                gone(r), summary(r))
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A10 the reopened world (a new server) places exactly one dummy", at(r, (0.5, 4.0, 3.5))
+                and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1, summary(r))
+
+        # Open to LAN (B1): the dummy is gone within 2 ticks and the key places nothing; leaving closes the port.
+        lan = s.probe("practice-lan")
+        try:
+            s.check("A10 LAN: the world is open to LAN", lan["public"] and lan["opened"],
+                    {k: lan.get(k) for k in ("wasPublic", "opened", "public")})
+            s.check("A10 LAN: the dummy is gone on the server within 2 ticks",
+                    lan.get("goneAfterTicks") is not None and lan["goneAfterTicks"] <= 2, lan.get("goneAfterTicks"))
+            time.sleep(0.3)
+            r = dummy()
+            s.check("A10 LAN: gone on the client too, no tab entry", gone(r), summary(r))
+            r = press()
+            s.check("A10 LAN: the key places nothing while the world is public", gone(r) and r["server"]["public"],
+                    summary(r))
+        finally:
+            tu_reopen_world(s)
+        r = dummy()
+        s.check("A10 LAN: leaving the world closed it (the reopened world is not public)",
+                not r["server"]["public"] and gone(r), {"public": r["server"]["public"]})
+    finally:
+        s.try_call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+        s.try_call("/field", post={"path": cp, "value": str(was).lower() if isinstance(was, bool) else str(was)})
+        for c in ("/gamemode 1", "/clear @p", "/effect @p clear", "/tp @p 0.5 4 0.5 0 0") + PRACTICE_REPAIR:
+            s.try_call("/command", post={"command": c})
+
+
 # Edit HUD (A4-edithud): each module's position fields in ClientSettings (prefix + X, Y, Anchor, Scale).
 EDIT_HUD_LAYOUT = {"potion": "potionHud", "armor": "armorHud", "inventory": "inventoryHud",
                    "diamondtimer": "diamondTimerHud", "emeraldtimer": "emeraldTimerHud", "keystrokes": "keystrokesHud",
@@ -7333,6 +7801,7 @@ def cmd_smoke(args):
                   lambda: smoke_hud_look(s, cfg_box.get("cfg"), lambda: restart(wt, args, stage=False)),
                   lambda: smoke_overlays(s, cfg_box.get("cfg"))] + overlay_steps(s, cfg_box) + [
                   lambda: smoke_clutch(s, cfg_box.get("cfg")),
+                  lambda: smoke_practice(s, cfg_box.get("cfg")),
                   lambda: smoke_team_upgrades(s, cfg_box.get("cfg")),
                   lambda: smoke_team_upgrades_look(s, cfg_box.get("cfg"), mode),
                   lambda: smoke_edithud(s, cfg_box.get("cfg"), mode),
@@ -7350,6 +7819,10 @@ def cmd_smoke(args):
             steps = steps[:1] + [lambda: smoke_world(s),
                                  lambda: cfg_box.setdefault("cfg", find_config(s)),
                                  lambda: smoke_clutch(s, cfg_box.get("cfg"))]
+        elif args.only == "practice":
+            steps = steps[:1] + [lambda: smoke_world(s),
+                                 lambda: cfg_box.setdefault("cfg", find_config(s)),
+                                 lambda: smoke_practice(s, cfg_box.get("cfg"))]
     for step in steps:
         try:
             step()
@@ -7506,7 +7979,8 @@ def build_parser():
                                                       " key.forward/left/back/right/jump)")
     p = add("probe", cmd_probe, "named singleplayer probe: fov, hurt, player, block DX DY DZ [ID],"
                                 " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE],"
-                                " split-diag MARK;"
+                                " split-diag MARK; practice-dummy, practice-hit [sprint] [again] [ticks N]|burst N,"
+                                " practice-travel 1|0, practice-lan, practice-respawn;"
                                 " overlay items: overlay-boxes,"
                                 " chat-fixture overlays, chat-clear, chat-open, chat-at GX GY, chat-click GX GY,"
                                 " tab-header-footer H F|clear, place-item ID X Y, chat-heights F U|restore,"
@@ -7524,11 +7998,13 @@ def build_parser():
     p.add_argument("--no-stage", action="store_true", help="use what is running if it is already this mode")
     p.add_argument("--keep", action="store_true", help="after --prod, leave the game in prod mode")
     p.add_argument("--only", choices=["overlays", "team-upgrades", "rewind", "motion-blur", "rewind-export-spike",
-                                      "rewind-export", "rewind-export-k11", "rewind-export-ui", "split", "clutch"],
+                                      "rewind-export", "rewind-export-k11", "rewind-export-ui", "split", "clutch",
+                                      "practice"],
                    help="boot, world, then only these steps (overlays: OV-*; team-upgrades: TU, TU-look;"
                         " rewind: RW, RWW, RWW-time; motion-blur: MB, MB-cut, MB-still, MB-turn;"
                         " rewind-export-spike: RWX; rewind-export: RWE then RWU; rewind-export-k11: RWX-K11;"
-                        " rewind-export-ui: RWU; split: SP, dev mode only; clutch: A2-clutch, Practice)")
+                        " rewind-export-ui: RWU; split: SP, dev mode only; clutch: A2-clutch, Practice;"
+                        " practice: PR, the Practice dummy)")
     add("selftest", cmd_selftest, "checks that need no game (refusal rules, helpers, jar check)")
     p = add("jarcheck", cmd_jarcheck, "prove the release jar carries no bridge or dev runtime mods")
     p.add_argument("jar", nargs="?")

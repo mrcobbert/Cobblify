@@ -113,10 +113,368 @@ final class Probes {
             case "split-diag":
                 return splitDiag(Policy.diagMark(args));
             default:
+                if (Policy.PRACTICE_PROBES.contains(name)) return practice(name, args);
                 if (Policy.OVERLAY_PROBES.contains(name)) return OverlayProbes.run(name, args);
                 if (Policy.MOTION_BLUR_PROBES.contains(name)) return MotionBlurProbes.run(name, args);
                 throw new Refused("unknown probe " + name);
         }
+    }
+
+    // ------------------------------------------------------------------ Practice dummy (cycle 2026-12-10-practice)
+
+    static final String PRACTICE_DUMMIES = "com.bedwarsqol.feature.practice.PracticeDummies";
+    static final String PRACTICE_DUMMY = "com.bedwarsqol.feature.practice.PracticeDummy";
+    static final String PRACTICE_RULES = "com.bedwarsqol.feature.PracticeRules";
+    /** The dummy's own state, read by name ({@code PracticeDummy}'s package-private fields). */
+    private static final String[] DUMMY_FIELDS = {"shadowY", "ticksSinceHit", "groundedTicks", "hasHome", "homeX",
+            "homeY", "homeZ"};
+
+    private static Object practice(String name, List<String> args) throws Exception {
+        switch (name) {
+            case "practice-dummy":
+                Refused.check(Policy.practiceNoArgs(name, args));
+                return practiceDummy();
+            case "practice-hit": {
+                int[] o = Policy.practiceHit(args);
+                return o[3] > 0 ? practiceBurst(o[3]) : practiceHit(o[0] == 1, o[1] == 1, o[2]);
+            }
+            case "practice-travel":
+                return practiceTravel(Policy.practiceTravel(args));
+            case "practice-lan":
+                Refused.check(Policy.practiceNoArgs(name, args));
+                return practiceLan();
+            case "practice-respawn":
+                Refused.check(Policy.practiceNoArgs(name, args));
+                return Bridge.onMain(() -> {
+                    Minecraft mc = Bridge.mc();
+                    boolean dead = mc.thePlayer.getHealth() <= 0 || mc.thePlayer.isDead;
+                    if (dead) {
+                        mc.thePlayer.respawnPlayer(); // the death screen's Respawn button
+                        mc.displayGuiScreen(null);
+                    }
+                    Map<String, Object> out = Bridge.ok();
+                    out.put("wasDead", dead);
+                    return out;
+                });
+            default:
+                throw new Refused("unknown probe " + name);
+        }
+    }
+
+    /** {@code PracticeDummies.current()}: the dummy on the server, or null. Server thread. */
+    private static EntityPlayerMP currentDummy() throws Exception {
+        Class<?> c = cobblifyClass(PRACTICE_DUMMIES, "practice");
+        return (EntityPlayerMP) c.getMethod("current").invoke(null);
+    }
+
+    private static java.util.UUID dummyId() throws Exception {
+        return (java.util.UUID) cobblifyClass(PRACTICE_DUMMY, "practice").getField("ID").get(null);
+    }
+
+    /**
+     * {@code practice-dummy}, read-only: the dummy on the server (state, its own fields, whether it is in its world,
+     * the world's players and the server's player list), every dimension's dummy count, the owner, then the client:
+     * the entity with the dummy's id, its class, name, box and hurtTime, and the tab entry.
+     */
+    private static Map<String, Object> practiceDummy() throws Exception {
+        java.util.UUID id = dummyId();
+        Map<String, Object> out = Bridge.ok();
+        Map<String, Object> server = onServer(() -> {
+            Map<String, Object> o = new LinkedHashMap<>();
+            IntegratedServer srv = Minecraft.getMinecraft().getIntegratedServer();
+            EntityPlayerMP d = currentDummy();
+            o.put("present", d != null);
+            if (d != null) o.put("dummy", dummyState(d));
+            Map<String, Object> perDim = new LinkedHashMap<>();
+            int total = 0;
+            for (WorldServer w : srv.worldServers) {
+                if (w == null) continue;
+                int n = 0;
+                for (Entity e : w.loadedEntityList) if (id.equals(e.getUniqueID())) n++;
+                perDim.put(String.valueOf(w.provider.getDimensionId()), n);
+                total += n;
+            }
+            o.put("dummiesByDimension", perDim);
+            o.put("dummiesInWorlds", total);
+            int listed = 0;
+            for (EntityPlayerMP p : srv.getConfigurationManager().getPlayerList()) if (id.equals(p.getUniqueID())) listed++;
+            o.put("inServerPlayerList", listed);
+            o.put("serverPlayerCount", srv.getConfigurationManager().getCurrentPlayerCount());
+            o.put("public", srv.getPublic());
+            EntityPlayerMP owner = serverPlayer();
+            Map<String, Object> ow = describe(owner);
+            ow.put("yaw", owner.rotationYaw);
+            ow.put("dimension", owner.dimension);
+            ow.put("sprinting", owner.isSprinting());
+            ow.put("dead", owner.isDead);
+            o.put("owner", ow);
+            o.put("worldTime", owner.worldObj.getTotalWorldTime());
+            return o;
+        });
+        out.put("server", server);
+        out.put("client", Bridge.onMain(() -> {
+            Minecraft mc = Bridge.mc();
+            Map<String, Object> o = new LinkedHashMap<>();
+            Entity seen = null;
+            int count = 0;
+            if (mc.theWorld != null) {
+                for (Entity e : mc.theWorld.loadedEntityList) {
+                    if (id.equals(e.getUniqueID())) {
+                        seen = e;
+                        count++;
+                    }
+                }
+            }
+            o.put("present", seen != null);
+            o.put("count", count);
+            o.put("tabEntry", mc.getNetHandler() != null && mc.getNetHandler().getPlayerInfo(id) != null);
+            if (seen != null) {
+                o.put("id", seen.getEntityId());
+                o.put("class", seen.getClass().getSimpleName());
+                o.put("name", seen.getName());
+                o.put("width", seen.width);
+                o.put("height", seen.height);
+                o.put("pos", Arrays.asList(seen.posX, seen.posY, seen.posZ));
+                if (seen instanceof net.minecraft.entity.EntityLivingBase) {
+                    o.put("hurtTime", ((net.minecraft.entity.EntityLivingBase) seen).hurtTime);
+                }
+            }
+            o.put("dimension", mc.thePlayer.dimension);
+            return o;
+        }));
+        return out;
+    }
+
+    private static Map<String, Object> dummyState(EntityPlayerMP d) throws Exception {
+        Map<String, Object> o = describe(d);
+        o.put("id", d.getEntityId());
+        o.put("name", d.getName());
+        o.put("yaw", d.rotationYaw);
+        o.put("dimension", d.dimension);
+        o.put("dead", d.isDead);
+        o.put("inWorld", d.worldObj.loadedEntityList.contains(d));
+        o.put("inWorldPlayers", d.worldObj.playerEntities.contains(d));
+        o.put("survival", !d.capabilities.isCreativeMode && !d.capabilities.disableDamage);
+        for (String f : DUMMY_FIELDS) o.put(f, fieldValue(d, f));
+        Object pending = fieldValue(d, "pendingKnock");
+        o.put("pendingKnock", pending);
+        return o;
+    }
+
+    /** One server-thread sample of the trace: the dummy and the owner as this tick's queued tasks see them. */
+    private static Map<String, Object> traceSample(EntityPlayerMP d, EntityPlayerMP owner) throws Exception {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("t", d.worldObj.getTotalWorldTime());
+        o.put("pos", Arrays.asList(d.posX, d.posY, d.posZ));
+        o.put("motion", Arrays.asList(d.motionX, d.motionY, d.motionZ));
+        o.put("onGround", d.onGround);
+        o.put("hurtTime", d.hurtTime);
+        o.put("hurtResistantTime", d.hurtResistantTime);
+        o.put("health", d.getHealth());
+        o.put("dead", d.isDead);
+        for (String f : new String[]{"ticksSinceHit", "shadowY", "groundedTicks"}) o.put(f, raw(d, f)); // exact
+        o.put("ownerPos", Arrays.asList(owner.posX, owner.posY, owner.posZ));
+        o.put("ownerYaw", owner.rotationYaw);
+        o.put("ownerSprinting", owner.isSprinting());
+        return o;
+    }
+
+    /**
+     * {@code practice-hit [sprint] [again] [ticks N]}: a real client attack on the dummy
+     * ({@code PlayerControllerMP.attackEntity}, the C02 path), then one server sample per tick for N ticks. With
+     * {@code sprint} the owner's server-side sprint is set first (a standing client cannot hold a sprint); with
+     * {@code again} a second client attack follows once the dummy's hurt window lets a hit knock it again. For each
+     * hit the reply has the tick it landed, the rule's knock ({@code PracticeRules.meleeKnockback}) from that tick's
+     * inputs, and the dummy's first-tick displacement.
+     */
+    private static Map<String, Object> practiceHit(boolean sprint, boolean again, int ticks) throws Exception {
+        Map<String, Object> out = Bridge.ok();
+        Object[] pre = onServer(() -> {
+            EntityPlayerMP d = currentDummy();
+            if (d == null) throw new Refused("practice-hit needs a dummy (press the Practice key first)");
+            EntityPlayerMP owner = serverPlayer();
+            if (sprint) owner.setSprinting(true);
+            int level = net.minecraft.enchantment.EnchantmentHelper.getKnockbackModifier(owner);
+            return new Object[]{d.getEntityId(), level, owner.isSprinting(), traceSample(d, owner)};
+        });
+        int id = (Integer) pre[0];
+        int level = (Integer) pre[1];
+        out.put("knockbackLevel", level);
+        out.put("ownerSprintingBefore", pre[2]);
+        List<Map<String, Object>> samples = new ArrayList<>();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> first = (Map<String, Object>) pre[3];
+        samples.add(first);
+        out.put("client", clientAttack(id));
+        boolean secondSent = !again;
+        long start = (Long) first.get("t");
+        long deadline = System.currentTimeMillis() + ticks * 50L + 5_000;
+        while (System.currentTimeMillis() < deadline) {
+            Map<String, Object> s = onServer(() -> {
+                EntityPlayerMP d = currentDummy();
+                return d == null ? null : traceSample(d, serverPlayer());
+            });
+            if (s == null) break;
+            Map<String, Object> last = samples.get(samples.size() - 1);
+            if (!s.get("t").equals(last.get("t"))) samples.add(s);
+            long t = (Long) s.get("t");
+            if (!secondSent && hitCount(samples) == 1) {
+                int resistant = (Integer) s.get("hurtResistantTime");
+                // The next tick's drain runs the attack: the hurt window (20 ticks, knockback after 10) is then over.
+                if (resistant <= 11) {
+                    out.put("secondClient", clientAttack(id));
+                    out.put("secondSentAt", t);
+                    secondSent = true;
+                }
+            }
+            if (t - start >= ticks) break;
+        }
+        out.put("samples", samples);
+        out.put("hits", hits(samples, sprint ? 1 : 0, level));
+        out.put("ownerSprintingAfter", samples.get(samples.size() - 1).get("ownerSprinting"));
+        return out;
+    }
+
+    /** The client half of a hit: swing and attack the dummy's client entity, as a left click does. */
+    private static Map<String, Object> clientAttack(int id) throws Exception {
+        return Bridge.onMain(() -> {
+            Minecraft mc = Bridge.mc();
+            Entity seen = mc.theWorld.getEntityByID(id);
+            if (seen == null) throw new Refused("the client has no entity " + id + " (the dummy)");
+            mc.thePlayer.swingItem();
+            mc.playerController.attackEntity(mc.thePlayer, seen);
+            Map<String, Object> o = new LinkedHashMap<>();
+            o.put("class", seen.getClass().getSimpleName());
+            return o;
+        });
+    }
+
+    /** Hits seen in the samples: a sample whose {@code ticksSinceHit} is 1 follows the tick a hit landed in. */
+    private static int hitCount(List<Map<String, Object>> samples) {
+        int n = 0;
+        for (int i = 1; i < samples.size(); i++) if (Integer.valueOf(1).equals(samples.get(i).get("ticksSinceHit"))) n++;
+        return n;
+    }
+
+    /**
+     * For each hit: {@code at} (the sample of the tick it landed in, taken before that tick's movement),
+     * {@code expected} (the rule from that sample's inputs: the dummy's shadow Y, the owner's position and yaw, sprint
+     * for the first hit plus the Knockback level) and {@code firstTick} (the displacement over that tick).
+     */
+    private static List<Object> hits(List<Map<String, Object>> samples, int sprint, int level) throws Exception {
+        Method rule = cobblifyClass(PRACTICE_RULES, "practice-hit").getMethod("meleeKnockback", double.class,
+                double.class, double.class, double.class, int.class);
+        List<Object> out = new ArrayList<>();
+        for (int i = 2; i < samples.size(); i++) {
+            Map<String, Object> s = samples.get(i);
+            if (!Integer.valueOf(1).equals(s.get("ticksSinceHit"))) continue;
+            Map<String, Object> at = samples.get(i - 1);
+            if ((Long) s.get("t") - (Long) at.get("t") != 1) continue; // a skipped tick: no exact first tick
+            List<?> p0 = (List<?>) at.get("pos"), p1 = (List<?>) s.get("pos"), o = (List<?>) at.get("ownerPos");
+            double shadow = ((Number) at.get("shadowY")).doubleValue();
+            int extra = (out.isEmpty() ? sprint : 0) + level;
+            double[] expected = (double[]) rule.invoke(null, shadow, d(o, 0) - d(p0, 0), d(o, 2) - d(p0, 2),
+                    ((Number) at.get("ownerYaw")).doubleValue(), extra);
+            Map<String, Object> h = new LinkedHashMap<>();
+            h.put("t", at.get("t"));
+            h.put("index", i - 1);
+            h.put("extra", extra);
+            h.put("shadowY", shadow);
+            h.put("expected", Arrays.asList(expected[0], expected[1], expected[2]));
+            h.put("firstTick", Arrays.asList(d(p1, 0) - d(p0, 0), d(p1, 1) - d(p0, 1), d(p1, 2) - d(p0, 2)));
+            out.add(h);
+        }
+        return out;
+    }
+
+    private static double d(List<?> v, int i) {
+        return ((Number) v.get(i)).doubleValue();
+    }
+
+    /**
+     * {@code practice-hit burst N}: N damaging melee hits by the owner ({@code attackTargetEntityWithCurrentItem},
+     * the server half of a click) in one tick, the hurt window cleared before each so every one deals damage.
+     */
+    private static Map<String, Object> practiceBurst(int n) throws Exception {
+        return onServer(() -> {
+            EntityPlayerMP d = currentDummy();
+            if (d == null) throw new Refused("practice-hit burst needs a dummy (press the Practice key first)");
+            EntityPlayerMP owner = serverPlayer();
+            int damaged = 0;
+            float min = Float.MAX_VALUE;
+            for (int i = 0; i < n; i++) {
+                d.hurtResistantTime = 0;
+                owner.attackTargetEntityWithCurrentItem(d);
+                if (d.hurtResistantTime == d.maxHurtResistantTime) damaged++;
+                min = Math.min(min, d.getHealth());
+            }
+            Map<String, Object> out = Bridge.ok();
+            out.put("hits", n);
+            out.put("damaged", damaged);
+            out.put("minHealthAfterHit", min);
+            out.put("held", owner.getHeldItem() == null ? null
+                    : String.valueOf(Item.itemRegistry.getNameForObject(owner.getHeldItem().getItem())));
+            out.put("after", dummyState(d));
+            return out;
+        });
+    }
+
+    /**
+     * {@code practice-travel DIM}: the owner to the End (1) with {@code transferPlayerToDimension}, as an End portal
+     * sends a player, or back to the overworld (0) the way vanilla brings a player out of the End: the respawn after
+     * the credits ({@code recreatePlayerEntity(player, 0, true)}, a new player object at the world spawn).
+     */
+    private static Map<String, Object> practiceTravel(int dim) throws Exception {
+        return onServer(() -> {
+            IntegratedServer srv = Minecraft.getMinecraft().getIntegratedServer();
+            Refused.check(Policy.practiceWorld(srv.getFolderName()));
+            EntityPlayerMP owner = serverPlayer();
+            Map<String, Object> out = Bridge.ok();
+            out.put("from", owner.dimension);
+            if (owner.dimension != dim) {
+                if (dim == 0) {
+                    // As NetHandlerPlayServer.processClientStatus does: the connection drives the new player object.
+                    owner.playerNetServerHandler.playerEntity =
+                            srv.getConfigurationManager().recreatePlayerEntity(owner, 0, true);
+                } else {
+                    srv.getConfigurationManager().transferPlayerToDimension(owner, dim);
+                }
+            }
+            out.put("to", serverPlayer().dimension);
+            return out;
+        });
+    }
+
+    /**
+     * {@code practice-lan}: opens the cobdev world to LAN (the Esc menu's Open to LAN, survival, no cheats), then reads
+     * the server once per tick: {@code goneAfterTicks} is how many ticks after the opening the dummy was gone (0: in the
+     * opening tick), null when it was still there 10 ticks later.
+     */
+    private static Map<String, Object> practiceLan() throws Exception {
+        Map<String, Object> out = onServer(() -> {
+            IntegratedServer srv = Minecraft.getMinecraft().getIntegratedServer();
+            Refused.check(Policy.practiceWorld(srv.getFolderName()));
+            Map<String, Object> o = Bridge.ok();
+            o.put("hadDummy", currentDummy() != null);
+            o.put("wasPublic", srv.getPublic());
+            o.put("opened", srv.shareToLAN(net.minecraft.world.WorldSettings.GameType.SURVIVAL, false) != null);
+            o.put("public", srv.getPublic());
+            o.put("worldTime", serverPlayer().worldObj.getTotalWorldTime());
+            return o;
+        });
+        long opened = (Long) out.get("worldTime");
+        Object goneAfter = null;
+        for (int i = 0; i < 40; i++) {
+            Object[] s = onServer(() -> new Object[]{serverPlayer().worldObj.getTotalWorldTime(), currentDummy() != null});
+            long ticks = (Long) s[0] - opened;
+            if (!(Boolean) s[1]) {
+                goneAfter = ticks;
+                break;
+            }
+            if (ticks > 10) break;
+        }
+        out.put("goneAfterTicks", goneAfter);
+        return out;
     }
 
     // ------------------------------------------------------------------ Split diag

@@ -2,6 +2,8 @@ package com.bedwarsqol.feature;
 
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
+import com.bedwarsqol.feature.practice.PracticeDummies;
+import com.bedwarsqol.feature.practice.PracticeDummy;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
@@ -180,9 +182,15 @@ public class ClutchPractice {
         return id == null ? null : id.toString();
     }
 
-    /** End of a server-side {@code EntityPlayer.onUpdate}: the player's tick, after vanilla's own update. */
+    /**
+     * End of a server-side {@code EntityPlayer.onUpdate}: the player's tick, after vanilla's own update. The Practice
+     * dummy's own tick is ignored; every other player's tick first lets {@link PracticeDummies} remove the dummy when
+     * it must not exist (Practice off included).
+     */
     public void onPlayerTick(EntityPlayer tickingPlayer) {
-        if (tickingPlayer == null || tickingPlayer.worldObj.isRemote || !active(tickingPlayer)) return;
+        if (tickingPlayer == null || tickingPlayer.worldObj.isRemote || tickingPlayer instanceof PracticeDummy) return;
+        PracticeDummies.onPlayerTick(tickingPlayer);
+        if (!active(tickingPlayer)) return;
         EntityPlayerMP player = (EntityPlayerMP) tickingPlayer;
 
         if (safeFor != player || safeDim != player.dimension) {

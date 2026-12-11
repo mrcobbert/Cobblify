@@ -217,12 +217,91 @@ final class Policy {
             default:
                 return OVERLAY_PROBES.contains(name) || MOTION_BLUR_PROBES.contains(name)
                         || REWIND_PROBES.contains(name) || REWIND_WATCH_PROBES.contains(name)
-                        || REWIND_EXPORT_PROBES.contains(name) ? null
+                        || REWIND_EXPORT_PROBES.contains(name) || PRACTICE_PROBES.contains(name) ? null
                         : "unknown probe " + name + " (fov, hurt, player, block, clutch-blast, use-item, open-shop, hud-boxes, "
-                        + "sheet-node, split-diag, " + String.join(", ", OVERLAY_PROBES) + ", "
+                        + "sheet-node, split-diag, " + String.join(", ", PRACTICE_PROBES) + ", "
+                        + String.join(", ", OVERLAY_PROBES) + ", "
                         + String.join(", ", MOTION_BLUR_PROBES) + ", " + String.join(", ", REWIND_PROBES) + ", "
                         + String.join(", ", REWIND_WATCH_PROBES) + ", " + String.join(", ", REWIND_EXPORT_PROBES) + ")";
         }
+    }
+
+    // ------------------------------------------------------------------ Practice dummy (cycle 2026-12-10-practice)
+
+    /**
+     * Step PR's probes (singleplayer only): {@code practice-dummy} (the dummy on the server and the client, its tab
+     * entry, every dimension's count), {@code practice-hit [sprint] [again] [ticks N]} (a real client attack and a
+     * per-tick server trace; {@code again} hits once more when the hurt window ends) or {@code practice-hit burst N}
+     * (N damaging server-side melee hits in one tick), {@code practice-travel DIM} (the owner to the End or back),
+     * {@code practice-lan} (opens the world to LAN) and {@code practice-respawn} (the death screen's Respawn).
+     * Travel and LAN act on the cobdev save only.
+     */
+    static final java.util.List<String> PRACTICE_PROBES = java.util.Arrays.asList("practice-dummy", "practice-hit",
+            "practice-travel", "practice-lan", "practice-respawn");
+    /** The only save {@code practice-travel} and {@code practice-lan} act in. */
+    static final String PRACTICE_SAVE = "cobdev";
+    static final int PRACTICE_DEFAULT_TICKS = 80;
+    static final int PRACTICE_MAX_TICKS = 200;
+    static final int PRACTICE_MAX_BURST = 200;
+
+    /**
+     * {@code practice-hit} arguments as {sprint (0/1), again (0/1), ticks, burst}: {@code [sprint] [again]
+     * [ticks N]} (each once, N 1-200) or {@code burst N} alone (N 1-200, ticks 0).
+     */
+    static int[] practiceHit(java.util.List<String> args) {
+        String usage = "practice-hit [sprint] [again] [ticks 1-" + PRACTICE_MAX_TICKS + "] or practice-hit burst 1-"
+                + PRACTICE_MAX_BURST;
+        if (!args.isEmpty() && "burst".equals(args.get(0))) {
+            if (args.size() != 2) throw new Refused(usage);
+            return new int[]{0, 0, 0, count(args.get(1), PRACTICE_MAX_BURST, usage)};
+        }
+        int sprint = 0, again = 0, ticks = -1;
+        for (int i = 0; i < args.size(); i++) {
+            String a = args.get(i);
+            if ("sprint".equals(a) && sprint == 0) {
+                sprint = 1;
+            } else if ("again".equals(a) && again == 0) {
+                again = 1;
+            } else if ("ticks".equals(a) && ticks < 0 && i + 1 < args.size()) {
+                ticks = count(args.get(++i), PRACTICE_MAX_TICKS, usage);
+            } else {
+                throw new Refused(usage);
+            }
+        }
+        return new int[]{sprint, again, ticks < 0 ? PRACTICE_DEFAULT_TICKS : ticks, 0};
+    }
+
+    private static int count(String s, int max, String usage) {
+        try {
+            int n = Integer.parseInt(s);
+            if (n >= 1 && n <= max) return n;
+        } catch (NumberFormatException ignored) {
+            // refused below
+        }
+        throw new Refused(usage);
+    }
+
+    /**
+     * {@code practice-travel DIM}: 1 (the End) or 0 (back to the overworld). Never the Nether: vanilla's
+     * {@code transferPlayerToDimension} places a player there only after it stood in a portal (its last portal
+     * position), and fails otherwise.
+     */
+    static int practiceTravel(java.util.List<String> args) {
+        if (args.size() == 1 && ("1".equals(args.get(0)) || "0".equals(args.get(0)))) {
+            return Integer.parseInt(args.get(0));
+        }
+        throw new Refused("practice-travel 1 (the End) or 0 (back to the overworld)");
+    }
+
+    /** {@code practice-travel} and {@code practice-lan} change the world's state: the cobdev save only. */
+    static String practiceWorld(String saveFolder) {
+        return PRACTICE_SAVE.equals(saveFolder) ? null
+                : "practice probes that travel or open to LAN act in the " + PRACTICE_SAVE + " save only, not " + saveFolder;
+    }
+
+    /** A practice probe that takes no arguments. */
+    static String practiceNoArgs(String probe, java.util.List<String> args) {
+        return args == null || args.isEmpty() ? null : probe + " takes no arguments";
     }
 
     // ------------------------------------------------------------------ Split diag (cycle 2026-12-04-split-robust)

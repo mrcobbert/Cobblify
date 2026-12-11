@@ -34,6 +34,7 @@ import com.bedwarsqol.feature.SweatReport;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
 import com.bedwarsqol.feature.TntFuseDisplay;
 import com.bedwarsqol.feature.UrchinAlert;
+import com.bedwarsqol.feature.practice.PracticeKey;
 import com.bedwarsqol.game.DuelsGame;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.ornithe.ClientCommands;
@@ -88,6 +89,8 @@ public class BedwarsQol implements ClientModInitializer {
     public static KeyBinding toggleSprintKeyBinding;
     /** Press to toggle Fullbright (unbound; options.txt {@code key_Toggle Fullbright}) — see {@link com.bedwarsqol.feature.Fullbright}. */
     public static KeyBinding fullbrightKeyBinding;
+    /** Practice dummy: place, move or remove it (default V; options.txt {@code key_Place Practice Dummy}) — see {@link PracticeKey}. */
+    public static KeyBinding practiceKeyBinding;
 
     @Override
     public void initClient() {
@@ -115,6 +118,7 @@ public class BedwarsQol implements ClientModInitializer {
                 com.bedwarsqol.feature.SprintRules.DEFAULT_TOGGLE_SPRINT_KEY, "Cobblify"));
         fullbrightKeyBinding = KeybindRegistry.register(new KeyBinding(
                 com.bedwarsqol.feature.FullbrightRules.TOGGLE_KEY_NAME, Keyboard.KEY_NONE, "Cobblify"));
+        practiceKeyBinding = KeybindRegistry.register(new KeyBinding("Place Practice Dummy", Keyboard.KEY_V, "Cobblify"));
     }
 
     private static void onReady() {
@@ -137,6 +141,8 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.CLIENT_TICK.register(mc -> com.bedwarsqol.feature.Fullbright.onClientTick(fullbrightKeyBinding));
         IncSender incSender = new IncSender(incKeyBinding);
         ModEvents.CLIENT_TICK.register(mc -> incSender.onKeyInput());
+        PracticeKey practiceKey = new PracticeKey(practiceKeyBinding);
+        ModEvents.CLIENT_TICK.register(mc -> practiceKey.onClientTick());
         ChatNotifications chatNotifications = new ChatNotifications();
         ModEvents.CHAT.register(chatNotifications::onChat);
         ModEvents.CLIENT_TICK.register(mc -> chatNotifications.onClientTick());

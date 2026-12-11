@@ -120,6 +120,12 @@ cobdev probe sheet-node resetPositions             # where the open settings she
 cobdev probe sheet-node keystrokes MODULE_TOGGLE   # TYPE picks between nodes sharing an id (header vs switch)
 cobdev probe open-shop full                        # a chest window from bridge/resources/team-upgrades-full.json
 cobdev probe split-diag MARK                       # split: lines of ~/.cobblify/chat-diag.log after "cobdev-mark MARK"
+cobdev probe practice-dummy                        # the Practice dummy: server state, per-dimension count, client entity, tab entry
+cobdev probe practice-hit [sprint] [again] [ticks N]   # a real client attack on it, then one server sample per tick
+cobdev probe practice-hit burst N                  # N damaging server-side melee hits in one tick
+cobdev probe practice-travel 1|0                   # the owner to the End and back out (cobdev save only)
+cobdev probe practice-lan                          # opens the cobdev world to LAN; reports the ticks until the dummy is gone
+cobdev probe practice-respawn                      # the death screen's Respawn
 ```
 
 `hud-boxes` returns `{scale, sw, sh, boxes, states, editor}`: every `getEditorBoxes` box (content box
@@ -191,6 +197,34 @@ repaired ground at 0.5 4 0.5 it clears the column at x 3, z 0 down to y 0 with `
 it and checks the owner is back on the recorded spot, alive, at full health and with no fall speed left (the
 resting motion it had standing there, which a server tick on the ground sets after the reset zeroes it); the
 column is put back. The full smoke runs the same step.
+
+`cobdev smoke --only practice` runs the boot and world steps, then `PR` (cycle 2026-12-10-practice, TASK A5-A10); the
+full smoke runs it after `A2-clutch`. It presses the "Place Practice Dummy" binding with `keyhold on`/`off` (one press
+through the binding) after aiming with `/tp`, and reads the dummy with `probe practice-dummy` (server, every dimension,
+the client's entity and the tab entry):
+- A5: Practice off, the key places nothing; the sky, nothing; a block 3 ahead, exactly one dummy on its top centre facing
+  the player; another block, the same dummy moves there; the sky again, it stays; aimed at, it is removed; a block whose
+  top is taken, the cell on the aimed face. A6: `EntityOtherPlayerMP` named Dummy, 0.6 x 1.8, a tab entry, hurtTime
+  after a client attack (shot `practice-hurt`), never in the server's player list.
+- A7: `practice-hit` makes a real client attack (`PlayerControllerMP.attackEntity`; for a sprint hit the owner's
+  server-side sprint is set first, since a standing client cannot hold one) and samples the server once per tick. A
+  standing hit must give (0, 0.3608, 0.4) and a sprint hit (0, 0.4308, 0.9); the first-tick displacement must equal
+  `PracticeRules.meleeKnockback` from that tick's inputs and the resting spot a vanilla flight simulated from that knock
+  (`practice_flight`); the sprint is cleared. An airborne second hit (`sprint again`, the player looking away so the
+  dummy stays in reach) must lift by the shadow motion's sequence counted from the lift-off, not 0.3608.
+- A8: 100 damaging hits (`burst`, a diamond sword): full health after each; back home 30 ground ticks after landing;
+  knocked into a hole cleared through the bedrock, its next move takes it below y 0 and it is home in that same tick
+  (the reset runs in the tick it crosses y 0, so no sample shows it below); off a platform 25 blocks up
+  (more than 30 ticks of flight measured) it stays where it landed for 30 ticks and only then returns.
+- A9: the Practice fireball blast (`clutch-blast`), a summoned arrow and TNT: alive at full health, pushed.
+- A10: Practice off removes it; `/kill` of the owner removes it and, after `practice-respawn`, the new player object
+  places one again; `practice-travel 1` (`transferPlayerToDimension` to the End, in creative so the dragon cannot hurt the
+  player) leaves no dummy in any dimension, on the client or in the tab list, then `practice-travel 0` brings the
+  player back the way vanilla leaves the End (`recreatePlayerEntity`, the respawn after the credits). The Nether is not
+  used: vanilla places a player there only after it stood in a portal; leaving and reopening the world leaves no dummy (never saved), and the reopened world (a new server) places
+  one; `practice-lan` opens the world to LAN: the dummy must be gone on the server within 2 ticks and on the client,
+  the key places nothing, then the step leaves the world (which closes the LAN port) and reopens it. A real LAN guest is
+  never exercised; the claim checked is that no dummy exists while the world is public.
 
 `cobdev smoke --only motion-blur` runs the boot and world steps, then the Motion Blur step `MB` (cycle
 2026-11-17-motion-blur; the full smoke runs it last). It saves and puts back every field it sets (`motionBlur`,

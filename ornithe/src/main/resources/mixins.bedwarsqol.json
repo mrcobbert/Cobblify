@@ -7,6 +7,7 @@
   },
   "mixins": [
     "EntityPlayerMixin",
+    "EntityPlayerMPAccessor",
     "ItemInWorldManagerMixin"
   ],
   "client": [
