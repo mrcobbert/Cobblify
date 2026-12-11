@@ -8,9 +8,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.play.server.S12PacketEntityVelocity;
 import net.minecraft.network.play.server.S27PacketExplosion;
@@ -29,9 +27,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Clutch Practice: drill the Bedwars pearl + fireball void clutch in singleplayer. Everything runs
- * on the integrated server thread and only for the world's owner, so it can never act on a
- * multiplayer server (there is no integrated server there).
+ * Practice (labelled Clutch Practice before): drill the Bedwars pearl + fireball void clutch in
+ * singleplayer. Everything runs on the integrated server thread and only for the world's owner, so
+ * it can never act on a multiplayer server (there is no integrated server there).
  *
  * <ul>
  *   <li>Right-clicking a fire charge throws a {@link ClutchFireball} (no vanilla ignite), 0.5 s
@@ -39,7 +37,7 @@ import java.util.List;
  *   <li>Its blast pushes and lightly hurts nearby entities and never sets fire. With Block Damage on
  *       it breaks what it reaches by blast resistance, with no drops; glass stops it and
  *       {@link ClutchRules#breaks end stone, obsidian, beds} and containers never break.</li>
- *   <li>Pearls, fire charges and wool stay topped up. Damage is vanilla: falls, pearls and blasts
+ *   <li>Nothing is handed out or topped up. Damage is vanilla: falls, pearls and blasts
  *       can kill. Falling {@link ClutchRules#shouldVoidReset into the void}, with nothing solid
  *       beneath you, puts you back on your last solid ground at full health.</li>
  * </ul>
@@ -186,7 +184,6 @@ public class ClutchPractice {
     public void onPlayerTick(EntityPlayer tickingPlayer) {
         if (tickingPlayer == null || tickingPlayer.worldObj.isRemote || !active(tickingPlayer)) return;
         EntityPlayerMP player = (EntityPlayerMP) tickingPlayer;
-        refill(player);
 
         if (safeFor != player || safeDim != player.dimension) {
             safeFor = null;
@@ -218,27 +215,5 @@ public class ClutchPractice {
     private static boolean standsOnSolid(EntityPlayer player) {
         BlockPos below = new BlockPos(player.posX, player.posY - 0.5, player.posZ);
         return player.worldObj.getBlockState(below).getBlock().getMaterial().isSolid();
-    }
-
-    private static void refill(EntityPlayerMP player) {
-        topUp(player, Items.ender_pearl);
-        topUp(player, Items.fire_charge);
-        topUp(player, Item.getItemFromBlock(Blocks.wool));
-    }
-
-    /** Fills every stack of {@code item} to its max, or adds a full stack when there is none. */
-    private static void topUp(EntityPlayerMP player, Item item) {
-        ItemStack[] inv = player.inventory.mainInventory;
-        boolean found = false;
-        for (ItemStack stack : inv) {
-            if (stack == null || stack.getItem() != item) continue;
-            found = true;
-            if (stack.stackSize < stack.getMaxStackSize()) stack.stackSize = stack.getMaxStackSize();
-        }
-        if (!found) {
-            ItemStack stack = new ItemStack(item);
-            stack.stackSize = stack.getMaxStackSize();
-            player.inventory.addItemStackToInventory(stack);
-        }
     }
 }

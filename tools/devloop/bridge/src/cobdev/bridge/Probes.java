@@ -248,7 +248,10 @@ final class Probes {
         return out;
     }
 
-    /** Read-only: the client player, and the integrated server's copy (authoritative for health). */
+    /**
+     * Read-only: the client player, and the integrated server's copy (authoritative for health), with the
+     * server's main inventory ({@code id:meta xN} per slot, null when empty), total world time and isDead.
+     */
     private static Map<String, Object> player() throws Exception {
         Map<String, Object> out = Bridge.onMain(() -> {
             Map<String, Object> o = Bridge.ok();
@@ -259,8 +262,24 @@ final class Probes {
             o.put("client", client);
             return o;
         });
-        out.put("server", onServer(() -> describe(serverPlayer())));
+        out.put("server", onServer(() -> {
+            EntityPlayerMP p = serverPlayer();
+            Map<String, Object> o = describe(p);
+            o.put("inventory", inventory(p));
+            o.put("worldTime", p.worldObj.getTotalWorldTime());
+            o.put("dead", p.isDead);
+            return o;
+        }));
         return out;
+    }
+
+    private static List<Object> inventory(EntityPlayerMP p) {
+        List<Object> slots = new ArrayList<>();
+        for (ItemStack stack : p.inventory.mainInventory) {
+            slots.add(stack == null ? null : Item.itemRegistry.getNameForObject(stack.getItem()) + ":"
+                    + stack.getMetadata() + " x" + stack.stackSize);
+        }
+        return slots;
     }
 
     /**

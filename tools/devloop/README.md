@@ -111,9 +111,9 @@ cobdev keyhold                                                         # list Co
 cobdev keyhold Zoom on        # held until "off" (re-applied every few ms)
 cobdev probe fov              # EntityRenderer.getFOVModifier(1, true), read-only
 cobdev probe hurt             # hurtTime = maxHurtTime = 10 on the local player
-cobdev probe player           # health, motion, hurtResistantTime, position (client + server)
+cobdev probe player           # health, motion, hurtResistantTime, position (client + server); server inventory, world time
 cobdev probe block 3 0 1 [minecraft:wool]          # read or place one block near the player
-cobdev probe clutch-blast 3 0 0                    # Clutch Practice's own blast, server thread
+cobdev probe clutch-blast 3 0 0                    # Practice's own fireball blast (ClutchPractice), server thread
 cobdev probe use-item [minecraft:fire_charge]      # server-side right-click with the held item
 cobdev probe hud-boxes        # Edit HUD boxes, module states and the open editor's selection/menu rects
 cobdev probe sheet-node resetPositions             # where the open settings sheet draws a node (GUI + display px)
@@ -153,8 +153,8 @@ to get a real world load; `cobdev world` opens it again.
 
 ## Smoke checks
 
-`cobdev smoke [--prod] [--boot-only] [--only overlays|team-upgrades|motion-blur|split|...]` runs PLAN Verification A3-A6,
-the Clutch Practice check, the HUD look step `HL`, the overlay steps `OV-*`, the Team Upgrades steps (synthetic
+`cobdev smoke [--prod] [--boot-only] [--only overlays|team-upgrades|motion-blur|split|clutch|...]` runs PLAN Verification A3-A6,
+the Practice check `A2-clutch`, the HUD look step `HL`, the overlay steps `OV-*`, the Team Upgrades steps (synthetic
 Bed Wars scoreboard, chat lines, titles and shop windows, then an Edit HUD sweep over window sizes, GUI scales
 and HUD Size that checks Team Upgrades' default spot against every switched-on module and the hotbar, with the
 profile's modules and again with all of them on, where only a screen whose other modules already overlap one
@@ -182,6 +182,15 @@ icon cache is never used for them. The step saves every setting it touches and r
 OV-tab, OV-tabhide, OV-chat, OV-chatclick): drawn bounding boxes against `probe overlay-boxes` at three
 placements, Background fill ratios against the plain-sky backdrop, chat rows closed/open, the Tab-hides-HUD
 frame comparison with `TabHudGate.mismatchFrames`, and scripted chat clicks. The full smoke runs them too.
+
+`cobdev smoke --only clutch` runs the boot and world steps, then only `A2-clutch`: Practice (labelled Clutch Practice
+before; the class is still `ClutchPractice`). With Practice on in survival it gives one ender pearl and one fire charge
+and checks the server inventory is unchanged after 100 server ticks (no refills), then the fireball blast's damage
+and knockback, Block Damage, the TNT isolation checks and the fire-charge throw. Last, the owner's void reset: on the
+repaired ground at 0.5 4 0.5 it clears the column at x 3, z 0 down to y 0 with `/setblock`, teleports the owner above
+it and checks the owner is back on the recorded spot, alive, at full health and with no fall speed left (the
+resting motion it had standing there, which a server tick on the ground sets after the reset zeroes it); the
+column is put back. The full smoke runs the same step.
 
 `cobdev smoke --only motion-blur` runs the boot and world steps, then the Motion Blur step `MB` (cycle
 2026-11-17-motion-blur; the full smoke runs it last). It saves and puts back every field it sets (`motionBlur`,

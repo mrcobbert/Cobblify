@@ -414,11 +414,12 @@ public class ClientSettings {
     public int tntFuseRadius = 10;
 
     /**
-     * Clutch Practice (singleplayer only): throwable fire charges, unlimited pearls / fire
-     * charges / wool, and a void reset to the last solid ground. Inert on any multiplayer server.
+     * Practice, labelled "Clutch Practice" before (singleplayer only): throwable fire charges and a void
+     * reset to the last solid ground; it hands out no items. Inert on any multiplayer server. The key keeps
+     * its old name so a saved on/off carries over.
      */
     public boolean clutchPractice = false;
-    /** Sub of Clutch Practice: fireballs break blocks by blast resistance; glass, end stone hold. */
+    /** Sub of Practice: fireballs break blocks by blast resistance; glass, end stone hold. */
     public boolean clutchBlockDamage = false;
 
     /**

@@ -2277,9 +2277,10 @@ def smoke_hud(s, cfg):
 
 
 def smoke_clutch(s, cfg):
-    s.begin("A2-clutch", "Clutch Practice: blast damage/knockback, block damage, isolation, fire charge")
+    s.begin("A2-clutch", "Practice (was Clutch Practice): no refills, blast damage/knockback, block damage,"
+                         " isolation, fire charge, owner void reset")
     if not s.has("com.bedwarsqol.feature.ClutchPractice") or not cfg:
-        return s.unavailable("Clutch Practice is not in this build (Track A port)")
+        return s.unavailable("Practice (ClutchPractice) is not in this build (Track A port)")
     ready = s.call("/invoke", post={"path": CLUTCH_GET, "args": ""}).get("value")
     if not s.check("ClutchPractice.get() is set (READY reached)", ready is not None, ready):
         return
@@ -2302,6 +2303,26 @@ def smoke_clutch(s, cfg):
     s.field(bd, False)
     s.cmd("/gamemode 0")
     s.cmd("/tp @p ~ ~ ~ 0 0")
+    # No refills (Practice, 2026-12-10): a partial pearl stack, one fire charge and no wool stay exactly as
+    # they are for 100 server ticks (the old top-up made them 16, 64 and added a stack of wool).
+    s.cmd("/clear @p")
+    s.cmd("/give @p minecraft:ender_pearl 1")
+    s.cmd("/give @p minecraft:fire_charge 1")
+    inv0 = s.probe("player")["server"]
+    deadline = time.time() + 30
+    inv1 = inv0
+    while time.time() < deadline:
+        time.sleep(1)
+        inv1 = s.probe("player")["server"]
+        if inv1["worldTime"] - inv0["worldTime"] >= 100:
+            break
+    ticks = inv1["worldTime"] - inv0["worldTime"]
+    held = [x for x in inv0["inventory"] if x]
+    s.check("Practice on: the inventory is unchanged over 100 ticks (no refills)",
+            ticks >= 100 and inv1["inventory"] == inv0["inventory"] and sorted(held) == sorted(
+                ["minecraft:ender_pearl:0 x1", "minecraft:fire_charge:0 x1"]),
+            "%d ticks: %s -> %s" % (ticks, held, [x for x in inv1["inventory"] if x]))
+    s.cmd("/clear @p")
     heal()
     r = s.probe("clutch-blast", 3, 0, 0)
     drop = r["before"]["health"] - r["after"]["health"]
@@ -2360,10 +2381,56 @@ def smoke_clutch(s, cfg):
     u = s.probe("use-item", "minecraft:fire_charge")
     s.check("use-item with a fire charge spawns a Clutch fireball",
             any(c.endswith("ClutchFireball") for c in u.get("spawned", [])), u.get("spawned"))
+    smoke_clutch_void_reset(s, heal)
     s.field(cp, False)
     s.cmd("/gamerule naturalRegeneration true")
     s.cmd("/gamemode 1")
     heal()
+
+
+def smoke_clutch_void_reset(s, heal):
+    """The owner's void reset (plan R1-B2): survival on solid ground, one column cleared down to y 0 beside the
+    player, a teleport above it; the owner must come back to the recorded ground, alive, at full health with zero
+    motion. The column is put back afterwards."""
+    for c in ("/fill -24 1 -24 24 2 24 minecraft:dirt", "/fill -24 3 -24 24 3 24 minecraft:grass",
+              "/fill -24 4 -24 24 9 24 minecraft:air", "/gamemode 0", "/tp @p 0.5 4 0.5 0 0"):
+        s.cmd(c)
+    heal()
+    s.cmd("/effect @p clear")
+    time.sleep(1)  # on the ground for a while: Practice records this spot
+    ground = s.probe("player")["server"]
+    if not s.check("void reset: the owner stands on the ground first", ground["onGround"], ground["pos"]):
+        return
+    hx, hz = 3, 0
+    column = [(hx, y, hz, s.probe("block", "at", hx, y, hz)["block"]) for y in range(0, 4)]
+    try:
+        for x, y, z, _ in column:
+            s.cmd("/setblock %d %d %d minecraft:air" % (x, y, z))
+        s.check("void reset: the column is open down to y 0",
+                all(s.probe("block", "at", x, y, z)["block"] == "minecraft:air" for x, y, z, _ in column),
+                [c[3] for c in column])
+        s.cmd("/tp @p %.1f 6 %.1f" % (hx + 0.5, hz + 0.5))
+        time.sleep(3)  # falls under y 0 in about a second, then is put back
+        after = s.probe("player")["server"]
+        gx, gy, gz = ground["pos"]
+        ax, ay, az = after["pos"]
+        s.check("void reset: the owner is back on the recorded ground",
+                close_enough(ax, gx, 1e-3) and close_enough(ay, gy, 1e-3) and close_enough(az, gz, 1e-3),
+                "at %s, ground %s" % (after["pos"], ground["pos"]))
+        s.check("void reset: alive at full health", not after["dead"] and after["health"] > 0
+                and close_enough(after["health"], after["maxHealth"], 1e-3),
+                "%.2f / %.2f, dead %s" % (after["health"], after["maxHealth"], after["dead"]))
+        # The reset zeroes the motion; every server tick on the ground after it gives a standing player the
+        # vanilla resting motion (0, -0.0784, 0), so "zero motion" reads as: exactly what it had standing there.
+        s.check("void reset: zero motion (no fall speed left, the standing motion it had before)",
+                all(close_enough(m, g, 1e-6) for m, g in zip(after["motion"], ground["motion"]))
+                and close_enough(after["motion"][0], 0.0, 1e-6) and close_enough(after["motion"][2], 0.0, 1e-6),
+                "%s, standing %s" % (after["motion"], ground["motion"]))
+    finally:
+        for x, y, z, block in column:
+            s.cmd("/setblock %d %d %d %s" % (x, y, z, block))
+    s.check("void reset: the column is put back",
+            all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in column), [c[3] for c in column])
 
 
 # Edit HUD (A4-edithud): each module's position fields in ClientSettings (prefix + X, Y, Anchor, Scale).
@@ -7279,6 +7346,10 @@ def cmd_smoke(args):
             steps = steps[:1] + [lambda: smoke_world(s),
                                  lambda: cfg_box.setdefault("cfg", find_config(s)),
                                  lambda: smoke_motion_blur(s, cfg_box.get("cfg"))]
+        elif args.only == "clutch":
+            steps = steps[:1] + [lambda: smoke_world(s),
+                                 lambda: cfg_box.setdefault("cfg", find_config(s)),
+                                 lambda: smoke_clutch(s, cfg_box.get("cfg"))]
     for step in steps:
         try:
             step()
@@ -7445,7 +7516,7 @@ def build_parser():
                                 " mb-pose YAW PITCH, mb-shot [stopTurn]")
     p.add_argument("name")
     p.add_argument("args", nargs="*")
-    p = add("smoke", cmd_smoke, "in-game smoke checks (PLAN A3-A6, HUD look, Clutch, Team Upgrades, Edit HUD,"
+    p = add("smoke", cmd_smoke, "in-game smoke checks (PLAN A3-A6, HUD look, Practice, Team Upgrades, Edit HUD,"
                                 " Motion Blur),"
                                 " report in ~/.cache/cobdev/smoke")
     p.add_argument("--prod", action="store_true", help="boot the release jar in the production layout")
@@ -7453,11 +7524,11 @@ def build_parser():
     p.add_argument("--no-stage", action="store_true", help="use what is running if it is already this mode")
     p.add_argument("--keep", action="store_true", help="after --prod, leave the game in prod mode")
     p.add_argument("--only", choices=["overlays", "team-upgrades", "rewind", "motion-blur", "rewind-export-spike",
-                                      "rewind-export", "rewind-export-k11", "rewind-export-ui", "split"],
+                                      "rewind-export", "rewind-export-k11", "rewind-export-ui", "split", "clutch"],
                    help="boot, world, then only these steps (overlays: OV-*; team-upgrades: TU, TU-look;"
                         " rewind: RW, RWW, RWW-time; motion-blur: MB, MB-cut, MB-still, MB-turn;"
                         " rewind-export-spike: RWX; rewind-export: RWE then RWU; rewind-export-k11: RWX-K11;"
-                        " rewind-export-ui: RWU; split: SP, dev mode only)")
+                        " rewind-export-ui: RWU; split: SP, dev mode only; clutch: A2-clutch, Practice)")
     add("selftest", cmd_selftest, "checks that need no game (refusal rules, helpers, jar check)")
     p = add("jarcheck", cmd_jarcheck, "prove the release jar carries no bridge or dev runtime mods")
     p.add_argument("jar", nargs="?")

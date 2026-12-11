@@ -418,7 +418,8 @@ public final class SheetSchema {
                         stored(c -> c.dynamicFov, (c, v) -> c.dynamicFov = v)),
                 module("toggleSprint", "Toggle Sprint", "Press once to keep sprinting; bind in Controls", "auto sprint run",
                         stored(c -> c.toggleSprintEnabled, (c, v) -> c.toggleSprintEnabled = v)),
-                module("clutch", "Clutch Practice", "Pearl and fireball drill in singleplayer", "void fireball pearl",
+                module("clutch", "Practice", "Dummy and fireball drill in singleplayer",
+                        "dummy knockback combo clutch void fireball pearl",
                         stored(c -> c.clutchPractice, (c, v) -> c.clutchPractice = v),
                         toggle("clutchBlocks", "Block Damage", "Fireballs break blocks; glass and end stone hold",
                                 stored(c -> c.clutchBlockDamage, (c, v) -> c.clutchBlockDamage = v)))));
