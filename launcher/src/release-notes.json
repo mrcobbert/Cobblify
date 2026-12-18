@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.20.0-dev.137",
+    "channel": "dev",
+    "date": "2026-12-18",
+    "sections": [
+      ["Fixes", [
+        "Rewind: your hand and held item no longer jerk sideways for a moment when your view turns past north or south while watching your own view."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.136",
     "channel": "dev",
     "date": "2026-12-10",
