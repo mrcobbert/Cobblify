@@ -402,6 +402,33 @@ public class PlaybackCameraStateTest {
         assertEquals(200f, cam.prevRenderArmYaw, 0f);
     }
 
+    /**
+     * The hand glitch: the recording holds the live client's raw, unwrapped yaw (the dec18 recordings reach -800..2544
+     * and cross a multiple of 360 hundreds of times), but vanilla's {@code setPositionAndRotation} ends in
+     * {@code setRotation}'s {@code yaw % 360}. A turn from 359 to 361 then put 1 on the camera while the hand's lag
+     * stayed near 359, and {@code ItemRenderer} turned the hand by {@code (rotationYaw - renderArmYaw) x 0.1}: about
+     * 18 degrees for a 2 degree turn. The camera keeps the recorded yaw as the live player had it.
+     */
+    @Test
+    public void aTurnAcrossAWholeTurnDoesNotJerkTheHand() throws Exception {
+        RewindCamera cam = cameraWithDataWatcher();
+        CameraStatePart part = new CameraStatePart();
+        cam.pose(0, 65.62, 0, 358f, 5f);
+        part.viewSwitched(cam, true);
+        part.snapIfPending(cam, true);
+        float[] yaws = {359f, 360.5f, 361f, 362f, 361f, 359.5f, 359f};
+        for (float yaw : yaws) {
+            cam.pose(0, 65.62, 0, yaw, 5f);
+            assertEquals("the camera keeps the recorded yaw", yaw, cam.rotationYaw, 0f);
+            assertEquals(yaw, cam.prevRotationYaw, 0f);
+            part.turn(cam, true);
+            part.apply(cam, true);
+            float handTurn = (cam.rotationYaw - cam.renderArmYaw) * 0.1f; // ItemRenderer.rotateWithPlayerRotations
+            assertTrue("hand turn " + handTurn + " at yaw " + yaw, Math.abs(handTurn) < 1f);
+        }
+        assertTrue(Math.abs(cam.rotationYaw - cam.renderArmYaw) < 2f);
+    }
+
     /** The camera's own pose no longer pins the hand's lag or the bob (holdPose leaves them to the part). */
     @Test
     public void holdPoseLeavesTheSwayAndBobAlone() throws Exception {
