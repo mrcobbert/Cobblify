@@ -5,7 +5,7 @@
     "date": "2026-12-18",
     "sections": [
       ["Fixes", [
-        "Rewind: your hand and held item no longer jerk sideways for a moment when your view turns past north or south while watching your own view."
+        "Rewind: your hand and held item no longer jerk sideways for a moment when your view turns through south while watching your own view."
       ]]
     ]
   },
