@@ -323,6 +323,46 @@ public final class RewindGameRules {
     }
 
     /**
+     * How a Bed Wars run that opened compared with the game that was left (PLAN "Wiring", last bullet): booleans and
+     * counts only, never a server, mode or map name, so it can go to the DiagLog as is ({@link #toString()}).
+     */
+    public static final class ResumeDecision {
+        /** The clock comparison: equal within the tolerance, not, not comparable (no measured offset), no reading. */
+        public enum Clock { MATCH, DIFFER, UNMEASURED, NONE }
+
+        public final boolean resume;
+        public final boolean sameServer;
+        public final boolean queueSeen;
+        public final boolean sameMode;
+        public final boolean sameMap;
+        public final Clock clock;
+        /** Whole seconds between the compared due times or game starts; -1 when not compared. */
+        public final long clockDiffS;
+        /** Whole seconds since the left game closed. */
+        public final long ageS;
+
+        ResumeDecision(boolean resume, boolean sameServer, boolean queueSeen, boolean sameMode, boolean sameMap,
+                       Clock clock, long clockDiffS, long ageS) {
+            this.resume = resume;
+            this.sameServer = sameServer;
+            this.queueSeen = queueSeen;
+            this.sameMode = sameMode;
+            this.sameMap = sameMap;
+            this.clock = clock;
+            this.clockDiffS = clockDiffS;
+            this.ageS = ageS;
+        }
+
+        @Override
+        public String toString() {
+            return "resume=" + resume + " server=" + (sameServer ? "match" : "differ") + " queue="
+                    + (queueSeen ? "seen" : "unseen") + " mode=" + (sameMode ? "match" : "differ") + " map="
+                    + (sameMap ? "match" : "differ") + " clock=" + clock.name().toLowerCase(Locale.ROOT)
+                    + " clockDiffS=" + clockDiffS + " ageS=" + ageS;
+        }
+    }
+
+    /**
      * One instruction for the wiring. Fields not used by a type keep their defaults (segments -1,
      * nulls, false).
      */
@@ -356,18 +396,20 @@ public final class RewindGameRules {
         public final long gameId;
         /** OPEN: the game id of the left game this one returns to ({@link #gameId} is still new); 0 for none. */
         public final long resumeOf;
+        /** OPEN of a Bed Wars run while a left game was remembered: how it compared (for the DiagLog); else null. */
+        public final ResumeDecision resume;
 
         private Command(CommandType type, int firstSegment, int lastSegment, long timeUs, StartSource startSource,
                         GameInfo info, List<MarkerEvent> markers, boolean keyMarked, Marker marker,
                         EndReason endedBy, Result result, boolean failed, RunStats stats, long gameId) {
             this(type, firstSegment, lastSegment, timeUs, startSource, info, markers, keyMarked, marker, endedBy, result,
-                    failed, stats, gameId, 0L);
+                    failed, stats, gameId, 0L, null);
         }
 
         private Command(CommandType type, int firstSegment, int lastSegment, long timeUs, StartSource startSource,
                         GameInfo info, List<MarkerEvent> markers, boolean keyMarked, Marker marker,
                         EndReason endedBy, Result result, boolean failed, RunStats stats, long gameId,
-                        long resumeOf) {
+                        long resumeOf, ResumeDecision resume) {
             this.type = type;
             this.firstSegment = firstSegment;
             this.lastSegment = lastSegment;
@@ -383,6 +425,7 @@ public final class RewindGameRules {
             this.stats = stats;
             this.gameId = gameId;
             this.resumeOf = resumeOf;
+            this.resume = resume;
         }
 
         static Command simple(CommandType type) {
@@ -1274,6 +1317,7 @@ public final class RewindGameRules {
         if (visit.state == State.BEDWARS_PENDING && sidebarValid && bwActive && visitIsCurrent) {
             if (cand != null) mergeCandidate(nowUs);
             if (visit.state == State.BEDWARS_PENDING) {          // a failure in the merged candidate fails it
+                Left remembered = left;                          // for the decision line, even past the window
                 Left l = returnCandidate(nowUs);
                 long resumeOf = 0L;
                 boolean wait = false;
@@ -1288,7 +1332,8 @@ public final class RewindGameRules {
                 if (!wait) {
                     // The rising edge; if the game was already active when the visit began, its start.
                     visit.gameStartUs = activeEdgeUs >= visit.startUs ? activeEdgeUs : visit.startUs;
-                    open(nowUs, StartSource.BEDWARS, resumeOf);
+                    open(nowUs, StartSource.BEDWARS, resumeOf,
+                            remembered == null ? null : decision(nowUs, remembered, resumeOf != 0L));
                 }
             }
         } else if (visit.state == State.SERVER_PENDING) {
@@ -1663,11 +1708,11 @@ public final class RewindGameRules {
     }
 
     private void open(long nowUs, StartSource source) {
-        open(nowUs, source, 0L);
+        open(nowUs, source, 0L, null);
     }
 
-    /** {@code resumeOf}: the left game this one returns to, 0 for none. */
-    private void open(long nowUs, StartSource source, long resumeOf) {
+    /** {@code resumeOf}: the left game this one returns to, 0 for none; {@code decision}: how it compared, or null. */
+    private void open(long nowUs, StartSource source, long resumeOf, ResumeDecision decision) {
         if (visit.skip) {
             skipRun();
             return;
@@ -1683,7 +1728,7 @@ public final class RewindGameRules {
                 : Collections.unmodifiableList(new ArrayList<MarkerEvent>(visit.pendingMarkers));
         visit.pendingMarkers.clear();
         out.add(new Command(CommandType.OPEN, visit.firstSeg, visit.lastSeg, visit.gameStartUs, source, info(),
-                markers, visit.keyMarked, null, null, null, false, null, visit.gameId, resumeOf));
+                markers, visit.keyMarked, null, null, null, false, null, visit.gameId, resumeOf, decision));
     }
 
     // ---- return to a left game
@@ -1749,10 +1794,33 @@ public final class RewindGameRules {
      * the left game's (also measured). Anything else is not.
      */
     private boolean sameGameClock(Left l) {
-        if (clockEvent.equals(l.clockEvent)) return Math.abs(clockDueUs - l.clockDueUs) <= CLOCK_TOLERANCE_US;
+        long diff = clockDiffUs(l);
+        return diff >= 0 && diff <= CLOCK_TOLERANCE_US;
+    }
+
+    /**
+     * How far the stable reading ({@link #clockEvent}, not null) is from the left game's clock: the due times of the
+     * same event, or else the game starts implied by measured offsets; -1 when there is nothing to compare.
+     */
+    private long clockDiffUs(Left l) {
+        if (clockEvent.equals(l.clockEvent)) return Math.abs(clockDueUs - l.clockDueUs);
         int offset = BedwarsEventClock.offsetSeconds(visit.mode, clockEvent);
-        if (offset < 0 || l.clockStartUs == NO_TIME) return false;
-        return Math.abs(clockDueUs - offset * SECOND_US - l.clockStartUs) <= CLOCK_TOLERANCE_US;
+        if (offset < 0 || l.clockStartUs == NO_TIME) return -1L;
+        return Math.abs(clockDueUs - offset * SECOND_US - l.clockStartUs);
+    }
+
+    /** The current visit, opening now, against the remembered left game {@code l}: booleans and counts only. */
+    private ResumeDecision decision(long nowUs, Left l, boolean resume) {
+        ResumeDecision.Clock clock = ResumeDecision.Clock.NONE;
+        long diffUs = -1L;
+        if (clockEvent != null) {
+            diffUs = clockDiffUs(l);
+            clock = diffUs < 0 ? ResumeDecision.Clock.UNMEASURED
+                    : diffUs <= CLOCK_TOLERANCE_US ? ResumeDecision.Clock.MATCH : ResumeDecision.Clock.DIFFER;
+        }
+        return new ResumeDecision(resume, visit.server != null && visit.server.equals(l.server), visit.sawQueue,
+                visit.mode != null && visit.mode.equals(l.mode), visit.map != null && visit.map.equals(l.map), clock,
+                diffUs < 0 ? -1L : diffUs / SECOND_US, (nowUs - l.closedAtUs) / SECOND_US);
     }
 
     private void acceptMarker(long nowUs, Marker m) {

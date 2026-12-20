@@ -2151,4 +2151,68 @@ public class RewindGameRulesTest {
         rejoin(s, 230 * S, GAME).countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
         assertNotResumed(s);
     }
+
+    // ------------------------------------------------------------------ the decision, for the DiagLog line
+
+    private static RewindGameRules.ResumeDecision decisionOf(Script s) {
+        assertNull("the first game had nothing to return to", s.of(CommandType.OPEN).get(0).resume);
+        RewindGameRules.ResumeDecision d = lastOpen(s).resume;
+        assertNotNull("a Bed Wars OPEN while a left game was remembered carries its decision", d);
+        assertFalse(d.toString(), d.toString().contains("mini4"));
+        assertFalse(d.toString(), d.toString().contains("Fake"));
+        assertFalse(d.toString(), d.toString().contains("BEDWARS"));
+        return d;
+    }
+
+    @Test
+    public void aReturnsOpenCarriesItsDecisionWithBooleansAndCountsOnly() {
+        Script s = rejoin(leftGame(GAME), 230 * S, GAME);
+        s.countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        RewindGameRules.ResumeDecision d = decisionOf(s);
+        assertTrue(d.resume);
+        assertEquals("resume=true server=match queue=unseen mode=match map=match clock=match clockDiffS=0 ageS=41",
+                d.toString());
+    }
+
+    @Test
+    public void aNewRecordingsOpenSaysWhichConditionFailed() {
+        Script server = rejoin(leftGame(GAME), 230 * S, GAME_OTHER_SERVER);
+        server.countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals("resume=false server=differ queue=unseen mode=match map=match clock=none clockDiffS=-1 ageS=40",
+                decisionOf(server).toString());
+
+        Script queue = rejoin(leftGame(GAME), 230 * S, GAME);
+        queue.ticks(241 * S, 250 * S, true, false);
+        queue.countdown(251 * S, 260 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals("resume=false server=match queue=seen mode=match map=match clock=none clockDiffS=-1 ageS=50",
+                decisionOf(queue).toString());
+
+        Script mode = rejoin(leftGame(GAME), 230 * S, GAME_OTHER_MODE);
+        mode.countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals("resume=false server=match queue=unseen mode=differ map=match clock=none clockDiffS=-1 ageS=40",
+                decisionOf(mode).toString());
+
+        Script later = rejoin(leftGame(GAME), 1000 * S, GAME);           // review B1: a later game, 969 s later
+        later.countdown(1011 * S, 1020 * S, "Diamond II", 990 * S + 360 * S);
+        assertEquals("resume=false server=match queue=unseen mode=match map=match clock=differ clockDiffS=969 ageS=811",
+                decisionOf(later).toString());
+
+        Script noClock = rejoin(leftGame(GAME), 230 * S, GAME);
+        noClock.ticks(241 * S, 244 * S, false, true);
+        assertEquals("resume=false server=match queue=unseen mode=match map=match clock=none clockDiffS=-1 ageS=43",
+                decisionOf(noClock).toString());
+
+        Script unmeasured = rejoin(leftGame(BW_A), 600 * S, BW_A);       // another event, no offset for this mode
+        unmeasured.countdown(611 * S, 620 * S, "Emerald II", EMERALD_II_DUE);
+        RewindGameRules.ResumeDecision u = lastOpen(unmeasured).resume;
+        assertFalse(u.resume);
+        assertEquals(RewindGameRules.ResumeDecision.Clock.UNMEASURED, u.clock);
+        assertEquals(-1L, u.clockDiffS);
+    }
+
+    @Test
+    public void anOpenWithNoLeftGameCarriesNoDecision() {
+        Script s = playing(GAME, 200 * S);
+        assertNull(s.one(CommandType.OPEN).resume);
+    }
 }

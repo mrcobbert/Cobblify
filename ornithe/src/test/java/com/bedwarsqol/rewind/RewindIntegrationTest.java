@@ -88,8 +88,9 @@ public class RewindIntegrationTest {
         final RewindWriter writer;
         final ArrayDeque<Runnable> client = new ArrayDeque<Runnable>();
         final Rewind rewind;
-        final RewindCaptureTest.Received rx = new RewindCaptureTest.Received();
-        final EmbeddedChannel ch = RewindCaptureTest.remotePipeline(rx);
+        /** The current connection's {@code packet_handler} and channel ({@link #reconnect} replaces both). */
+        RewindCaptureTest.Received rx = new RewindCaptureTest.Received();
+        EmbeddedChannel ch = RewindCaptureTest.remotePipeline(rx);
         int writersMade;
         int fired;
         /** NET records the file should hold, by the segment the capture handler gave them. */
@@ -125,6 +126,17 @@ public class RewindIntegrationTest {
             session = s;
             runClient();
             return s;
+        }
+
+        /** A new connection on a new channel (the old one must be closed and noticed first), recorded. */
+        CaptureSession reconnect() {
+            rx = new RewindCaptureTest.Received();
+            ch = RewindCaptureTest.remotePipeline(rx);
+            fired = 0;
+            netSegment = 0;
+            dimension = Integer.MIN_VALUE;
+            netSent.clear();
+            return connect(true, true);
         }
 
         void runClient() {
@@ -209,6 +221,23 @@ public class RewindIntegrationTest {
 
         void tick(boolean queue, boolean active) {
             rewind.tick(true, queue, active);
+        }
+
+        /**
+         * {@code packets} ticks of a running Bed Wars game, 50 ms apart: a NET packet, the self track and a client
+         * tick whose sidebar counts down to {@code event} due at {@code dueUs}.
+         */
+        void playing(int packets, int seed, String event, long dueUs) {
+            for (int i = 0; i < packets; i++) {
+                advance(50_000);
+                net(other(0x10 + (seed + i) % 16, 8 + (seed * 7 + i * 13) % 300));
+                self(seed * 100 + i);
+                rewind.tick(true, false, true,
+                        new com.bedwarsqol.bedwars.BedwarsEventClock.Reading(event, (int) ((dueUs - clock.nowUs) / 1_000_000L)));
+                if (i % 20 == 19) {
+                    step();
+                }
+            }
         }
 
         void step() {
@@ -1713,6 +1742,320 @@ public class RewindIntegrationTest {
         decodedLocation(h, "fakeLobby2", "MAIN", null, null);
         assertFalse(h.rewind.rules().entryState().lobby);
         assertEquals(h.fired, h.rx.messages.size());
+    }
+
+    // ------------------------------------------------------------------ rejoin: leaving a Bed Wars game and coming back
+
+    private static final long S = 1_000_000L;
+    /** The game server's name: it must appear in no file and no log line (rejoin A9). */
+    private static final String REJOIN_SERVER = "fakeRejoinSrv7Q";
+    private static final String REJOIN_OTHER = "fakeRejoinSrv8R";
+    private static final String REJOIN_LOBBY = "fakeRejoinLobby5";
+    private static final String REJOIN_MODE = "BEDWARS_EIGHT_TWO";
+    private static final String REJOIN_MAP = "FakeRejoinMap";
+
+    /** DiagLog's file swapped for a line recorder (DiagLog writes, as in production); {@link #close} restores it. */
+    static final class CapturedDiag implements AutoCloseable {
+        private final Field outField;
+        private final Field writtenField;
+        private final Object oldOut;
+        private final long oldWritten;
+        final ThreadRecordingWriter log = new ThreadRecordingWriter();
+
+        CapturedDiag() throws Exception {
+            outField = DiagLog.class.getDeclaredField("out");
+            writtenField = DiagLog.class.getDeclaredField("written");
+            outField.setAccessible(true);
+            writtenField.setAccessible(true);
+            synchronized (DiagLog.class) {
+                oldOut = outField.get(null);
+                oldWritten = writtenField.getLong(null);
+                outField.set(null, log);
+                writtenField.setLong(null, 0L);
+            }
+        }
+
+        List<String> lines() {
+            synchronized (log.lines) {
+                return new ArrayList<String>(log.lines);
+            }
+        }
+
+        /** The decision lines ({@code rewind: return ...}). */
+        List<String> returns() {
+            List<String> out = new ArrayList<String>();
+            for (String l : lines()) {
+                if (l.contains("rewind: return ")) {
+                    out.add(l.substring(l.indexOf("rewind: return ")));
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public void close() throws Exception {
+            synchronized (DiagLog.class) {
+                outField.set(null, oldOut);
+                writtenField.setLong(null, oldWritten);
+            }
+        }
+    }
+
+    /**
+     * On the current connection: {@code server}'s world (the {@code packet} boundary), its location, the waiting room
+     * if {@code queue}, then the running game counting down to Diamond II at {@code dueUs} (0: 360 s after the active
+     * edge, a fresh game). Returns the due time used.
+     */
+    private static long playOn(Harness h, byte[] packet, int snapshotDimension, String server, boolean queue,
+                               long dueUs, int seed) {
+        h.advance(1_000);
+        h.boundary(packet, snapshotDimension);
+        h.location(server, "BEDWARS", null, REJOIN_MODE, REJOIN_MAP);
+        h.game(10, seed);
+        if (queue) {
+            for (int i = 0; i < 20; i++) {
+                h.advance(250_000);
+                h.tick(true, false);
+            }
+        }
+        h.advance(300_000);
+        long due = dueUs != 0 ? dueUs : h.clock.nowUs + 360 * S;
+        h.playing(100, seed + 1, "Diamond II", due);
+        assertTrue("the game is open", h.rewind.rules().gameOpen());
+        return due;
+    }
+
+    /** A game on {@link #REJOIN_SERVER}, left by a disconnect: its file is finished as today (A5). */
+    private static long leftByDisconnect(Harness h) throws IOException {
+        assertNotNull(h.connect(true, true));
+        long due = playOn(h, s01(1101, 0), 0, REJOIN_SERVER, true, 0, 1);
+        h.rewind.onMarkerKey();
+        h.playing(10, 9, "Diamond II", due);
+        h.ch.close();
+        h.tick(false, false);
+        assertFalse(h.rewind.rules().gameOpen());
+        h.step();
+        RecordingMeta m = RewindWriterTest.jsonOf(RewindWriterTest.onlyCbr(h.dir));
+        assertTrue(m.complete);
+        assertEquals("disconnect", m.endedBy);
+        assertEquals(0, m.resumes());
+        return due;
+    }
+
+    /** A new connection 20 s later: the lobby world and location, then {@code server}'s world and its game. */
+    private static void reconnectTo(Harness h, String server, boolean queue, long dueUs) {
+        h.advance(20 * S);
+        assertNotNull(h.reconnect());
+        h.advance(1_000);
+        h.boundary(s01(1102, 0), 0);
+        h.location(REJOIN_LOBBY, "MAIN", REJOIN_LOBBY, null, null);
+        h.game(20, 3);
+        h.advance(5 * S);
+        h.tick(false, false);
+        playOn(h, s07(-1), 0, server, queue, dueUs, 4);
+    }
+
+    /** The connection ends; everything reaches the disk. */
+    private static void endConnection(Harness h) {
+        h.ch.close();
+        h.tick(false, false);
+        assertFalse(h.rewind.rules().gameOpen());
+        h.step();
+        h.advance(RewindWriter.SYNC_INTERVAL_US);
+        h.step();
+    }
+
+    /**
+     * Rejoin A9: no server name of {@code names} in any byte of any file in {@code dir} (mode and map are the
+     * recording's own metadata), and in no logged line neither a server name nor the mode or map text.
+     */
+    private static void assertNamesNowhere(File dir, List<String> lines, String... names) throws IOException {
+        File[] files = dir.listFiles();
+        assertNotNull(files);
+        Set<String> kinds = new TreeSet<String>();
+        for (File f : files) {
+            String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1);
+            for (String n : names) {
+                assertFalse(n + " in " + f.getName(), text.contains(n));
+            }
+            kinds.add(f.getName().substring(f.getName().indexOf('.')));
+        }
+        assertTrue("checked " + kinds, kinds.containsAll(Arrays.asList(".cbr", ".json", ".stats.json")));
+        assertFalse("some lines were logged", lines.isEmpty());
+        List<String> notLogged = new ArrayList<String>(Arrays.asList(names));
+        notLogged.add(REJOIN_MODE);
+        notLogged.add(REJOIN_MAP);
+        for (String l : lines) {
+            for (String n : notLogged) {
+                assertFalse(n + " logged: " + l, l.contains(n));
+            }
+        }
+    }
+
+    /**
+     * The merged recording: complete, resumed once, the first part's key marker kept, both parts' segments (1, then the
+     * return renumbered to 2), times and segment numbers only increase, and the returning part starts at
+     * {@code floorUs}, the first part's end.
+     */
+    private static void assertMerged(File cbr, long floorUs) throws IOException {
+        RecordingMeta m = RewindWriterTest.jsonOf(cbr);
+        assertTrue(m.complete);
+        assertFalse(m.failed);
+        assertEquals(1, m.resumes());
+        assertEquals(2, m.segments);
+        assertTrue("the first part's key marker survives", m.keyMarked);
+        assertEquals(1, m.markers.size());
+        assertEquals("KEY", m.markers.get(0).kind);
+        RewindWriterTest.FileContents fc = RewindWriterTest.read(cbr);
+        assertTrue(fc.complete);
+        assertFalse(fc.tornTail);
+        assertEquals(0, fc.blocksAfterEnd);
+        assertEquals(new TreeSet<Integer>(Arrays.asList(1, 2)), segments(fc));
+        RewindWriterTest.assertTimesAndSegmentsOnlyIncrease(fc);
+        long firstBlock = Long.MAX_VALUE;
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.type <= RewindFormat.BLOCK_HEADER && b.segment == 2) {
+                firstBlock = Math.min(firstBlock, b.firstTimeUs);
+            }
+        }
+        assertEquals("the returning part starts at the first part's end", floorUs, firstBlock);
+        List<RewindWriterTest.NetRec> net2 = RewindWriterTest.netOfSegment(fc.net, 2);
+        assertEquals("its first record is at the first part's end", floorUs, net2.get(0).timeUs);
+        for (RewindWriterTest.TrackRec t : RewindWriterTest.trackOfSegment(fc.track, 2)) {
+            assertTrue("no returning TRACK record before the join: " + t, t.timeUs >= floorUs);
+        }
+        int gameStarts = 0;
+        for (RewindWriterTest.TrackRec t : fc.track) {
+            if (t.tag == RewindFormat.TAG_GAME_START) {
+                gameStarts++;
+            }
+        }
+        assertEquals("a GAME_START for each OPEN, the return's too", 2, gameStarts);
+        RewindCheck.Summary s = RewindCheck.summarize(cbr);
+        assertEquals(s.line(), 0, s.exitCode());
+
+        com.bedwarsqol.rewind.watch.LoadedRecording r = com.bedwarsqol.rewind.watch.LoadedRecording.load(cbr,
+                new File(cbr.getParentFile(), cbr.getName().replace(".cbr", ".json")));
+        try {
+            assertNull(r.problem());
+            assertEquals(1, r.meta().resumes());
+            assertEquals(2, r.segments().size());
+            assertEquals(1, r.segments().get(0).number());
+            assertEquals(2, r.segments().get(1).number());
+            assertTrue(r.segments().get(1).firstNetTimeUs() >= r.segments().get(0).lastNetTimeUs());
+            assertEquals("the first part's start is the game's", m.gameStartUs, r.timeline().gameStartUs());
+        } finally {
+            r.close();
+        }
+    }
+
+    /** Rejoin A1: disconnect mid-game, reconnect, lobby, back to the same game: one recording. */
+    @Test
+    public void disconnectThenReturnToTheSameGameIsOneRecording() throws Exception {
+        try (CapturedDiag diag = new CapturedDiag()) {
+            Harness h = new Harness(new File(tmp.getRoot(), "rewind"));
+            long due = leftByDisconnect(h);
+            File first = RewindWriterTest.onlyCbr(h.dir);
+            long floor = RewindWriterTest.floorOf(first);
+
+            reconnectTo(h, REJOIN_SERVER, false, due);
+            endConnection(h);
+
+            assertEquals("one recording", first, RewindWriterTest.onlyCbr(h.dir));
+            assertMerged(first, floor);
+            h.ch.checkException();
+            assertEquals(h.fired, h.rx.messages.size());
+            assertEquals(Collections.singletonList(
+                    "rewind: return resume=true server=match queue=unseen mode=match map=match clock=match clockDiffS=0"
+                            + " ageS=26"), diag.returns());
+            assertNamesNowhere(h.dir, diag.lines(), REJOIN_SERVER, REJOIN_LOBBY, "mc.hypixel.net");
+        }
+    }
+
+    /** Rejoin A2: {@code /lobby} then {@code /rejoin} on one connection: one recording. */
+    @Test
+    public void lobbyThenRejoinOnOneConnectionIsOneRecording() throws Exception {
+        try (CapturedDiag diag = new CapturedDiag()) {
+            Harness h = new Harness(new File(tmp.getRoot(), "rewind"));
+            assertNotNull(h.connect(true, true));
+            long due = playOn(h, s01(1201, 0), 0, REJOIN_SERVER, true, 0, 1);
+            h.rewind.onMarkerKey();
+            h.playing(10, 9, "Diamond II", due);
+
+            h.advance(S);
+            h.boundary(s07(1), 0);                                               // /lobby
+            h.location(REJOIN_LOBBY, "MAIN", REJOIN_LOBBY, null, null);
+            assertFalse("the lobby closes the game", h.rewind.rules().gameOpen());
+            h.game(20, 5);
+            h.step();
+            File first = RewindWriterTest.onlyCbr(h.dir);
+            RecordingMeta left = RewindWriterTest.jsonOf(first);
+            assertTrue("finished while away (A5)", left.complete);
+            assertEquals("lobby", left.endedBy);
+            long floor = RewindWriterTest.floorOf(first);
+
+            h.advance(10 * S);
+            playOn(h, s07(0), 1, REJOIN_SERVER, false, due, 7);                 // /rejoin: the game is running
+            endConnection(h);
+
+            assertEquals("one recording", first, RewindWriterTest.onlyCbr(h.dir));
+            assertMerged(first, floor);
+            List<String> returns = diag.returns();
+            assertEquals(returns.toString(), 1, returns.size());
+            assertTrue(returns.get(0), returns.get(0).startsWith(
+                    "rewind: return resume=true server=match queue=unseen mode=match map=match clock=match"));
+            assertNamesNowhere(h.dir, diag.lines(), REJOIN_SERVER, REJOIN_LOBBY, "mc.hypixel.net");
+        }
+    }
+
+    /** Two finished recordings, neither resumed. */
+    private static void assertTwoRecordings(Harness h) throws IOException {
+        List<String> ids = h.ids();
+        assertEquals("two recordings: " + ids, 2, ids.size());
+        for (String id : ids) {
+            RecordingMeta m = RewindWriterTest.jsonOf(new File(h.dir, id + ".cbr"));
+            assertTrue(m.complete);
+            assertFalse(m.failed);
+            assertEquals(0, m.resumes());
+            assertEquals(1, m.segments);
+        }
+    }
+
+    /** A new game on the same server after leaving: the waiting room is seen and the clock is fresh. */
+    @Test
+    public void aNewGameOnTheSameServerAfterLeavingIsASecondRecording() throws Exception {
+        try (CapturedDiag diag = new CapturedDiag()) {
+            Harness h = new Harness(new File(tmp.getRoot(), "rewind"));
+            leftByDisconnect(h);
+            reconnectTo(h, REJOIN_SERVER, true, 0);
+            endConnection(h);
+
+            assertTwoRecordings(h);
+            List<String> returns = diag.returns();
+            assertEquals(returns.toString(), 1, returns.size());
+            assertTrue(returns.get(0), returns.get(0).startsWith(
+                    "rewind: return resume=false server=match queue=seen mode=match map=match clock="));
+            assertNamesNowhere(h.dir, diag.lines(), REJOIN_SERVER, REJOIN_LOBBY, "mc.hypixel.net");
+        }
+    }
+
+    /** Another server after leaving, even with the same mode, map and clock: a second recording. */
+    @Test
+    public void aGameOnAnotherServerAfterLeavingIsASecondRecording() throws Exception {
+        try (CapturedDiag diag = new CapturedDiag()) {
+            Harness h = new Harness(new File(tmp.getRoot(), "rewind"));
+            long due = leftByDisconnect(h);
+            reconnectTo(h, REJOIN_OTHER, false, due);
+            endConnection(h);
+
+            assertTwoRecordings(h);
+            List<String> returns = diag.returns();
+            assertEquals(returns.toString(), 1, returns.size());
+            assertTrue(returns.get(0), returns.get(0).startsWith(
+                    "rewind: return resume=false server=differ queue=unseen mode=match map=match clock="));
+            assertNamesNowhere(h.dir, diag.lines(), REJOIN_SERVER, REJOIN_OTHER, REJOIN_LOBBY,
+                    "mc.hypixel.net");
+        }
     }
 
     // ------------------------------------------------------------------ A10: off

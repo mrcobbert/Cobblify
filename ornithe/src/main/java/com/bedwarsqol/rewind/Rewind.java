@@ -1,6 +1,7 @@
 package com.bedwarsqol.rewind;
 
 import com.bedwarsqol.BedwarsQol;
+import com.bedwarsqol.bedwars.BedwarsEventClock;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.event.EventPriority;
 import com.bedwarsqol.feature.HypixelLocationCodec;
@@ -56,6 +57,11 @@ import java.util.function.Supplier;
  * from the start or turned off later) still tells the rules its worlds, locations and sidebar, so they know when the
  * run is a lobby for Watch Last Game (code review 2, I4). Nothing of it is recorded.
  *
+ * <p><b>Leaving and coming back.</b> The rules and the writer outlive connections. A Bed Wars game left without a
+ * result (disconnect, {@code /lobby}) is closed as always; when a later connection or visit returns to it (same
+ * server and the game's own sidebar clock, {@link RewindGameRules}), its OPEN names the left game and the writer
+ * appends the return to that file. Each such OPEN logs one {@code rewind: return} line, booleans and counts only.
+ *
  * <p><b>Client thread.</b>
  * <ul>
  *   <li>{@code WORLD_LOAD} (HIGHEST): the k-th one is the capture handler's k-th boundary. It opens TRACK segment k,
@@ -63,7 +69,8 @@ import java.util.function.Supplier;
  *   <li>A {@code hyevent:location} frame is posted by the capture handler with its segment, through the same task
  *       queue as the packets around it.</li>
  *   <li>{@code CLIENT_TICK}: disconnect and settings checks, new capture failures ({@code failureCount} changes),
- *       new writer failures, pending bytes, the Bed Wars sidebar state, the self track and the Marker Key.</li>
+ *       new writer failures, pending bytes, the Bed Wars sidebar state and its event countdown (read only while the
+ *       connection is recorded or followed), the self track and the Marker Key.</li>
  *   <li>Before and after every rules event the wiring settles what changed elsewhere: the capture handler's segment
  *       and restarts, a capture failure with the segment it latched in, writer failures by game id, TRACK failures
  *       with their segment (code review 2, I2/I3) and segments the writer dropped at the pending cap (code review 3,
@@ -402,11 +409,18 @@ public final class Rewind {
         }
     }
 
+    /** {@link #tick(boolean, boolean, boolean, BedwarsEventClock.Reading)} with no event line on the sidebar. */
+    void tick(boolean recordSetting, boolean bedwarsQueue, boolean bedwarsActive) {
+        tick(recordSetting, bedwarsQueue, bedwarsActive, null);
+    }
+
     /**
      * {@code CLIENT_TICK}. {@code recordSetting} is Rewind and Record Games both on; the Bed Wars flags are the
-     * existing sidebar detection.
+     * existing sidebar detection; {@code clockReading} is the sidebar's event countdown (the game's own clock, by
+     * which the rules recognize a return to a left game), null when there is none.
      */
-    void tick(boolean recordSetting, boolean bedwarsQueue, boolean bedwarsActive) {
+    void tick(boolean recordSetting, boolean bedwarsQueue, boolean bedwarsActive,
+              BedwarsEventClock.Reading clockReading) {
         if (muted()) {
             return; // a closed connection is settled by closeDisconnected() before the gate goes on
         }
@@ -428,7 +442,8 @@ public final class Rewind {
             if (!recording(c)) {
                 releaseCapture(c);
                 if (followed(c)) {
-                    rules.tick(now, bedwarsQueue, bedwarsActive); // not recorded: no command (review 2, I4)
+                    // not recorded: no command (review 2, I4)
+                    rules.tick(now, bedwarsQueue, bedwarsActive, clockReading);
                 }
                 return;
             }
@@ -443,7 +458,7 @@ public final class Rewind {
             settle(c, now);
             bridgeFeed(c);
             execute(c, rules.onPendingBytes(now, writer.pendingBytes()));
-            execute(c, rules.tick(now, bedwarsQueue, bedwarsActive));
+            execute(c, rules.tick(now, bedwarsQueue, bedwarsActive, clockReading));
             settle(c, now);
         } catch (Throwable t) {
             failure("tick", t);
@@ -881,6 +896,10 @@ public final class Rewind {
                 }
                 log("rewind: open segments=" + cmd.firstSegment + ".." + cmd.lastSegment + " source="
                         + (cmd.startSource == null ? 0 : cmd.startSource.code) + " markers=" + cmd.markers.size());
+                if (cmd.resume != null) {
+                    // How this run compared with the game that was left: booleans and counts only, no names.
+                    log("rewind: return " + cmd.resume);
+                }
                 break;
             case INFO:
                 // Mode or map learned after OPEN (code review 2, I4): TRACK INFO records for recovery, then the
@@ -1373,7 +1392,9 @@ public final class Rewind {
             try {
                 boolean on = recordSetting();
                 boolean sidebar = r.readsSidebar();
-                r.tick(on, sidebar && HypixelContext.isInBedwarsQueue(), sidebar && HypixelContext.isInActiveBedwarsGame());
+                r.tick(on, sidebar && HypixelContext.isInBedwarsQueue(),
+                        sidebar && HypixelContext.isInActiveBedwarsGame(),
+                        sidebar ? BedwarsEventClock.parse(HypixelContext.sidebarLines()) : null);
                 r.selfTrack(PLAYER);
                 r.captureTick(TICK);
                 pollMarkerKey(r, Minecraft.getMinecraft());
