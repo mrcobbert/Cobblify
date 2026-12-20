@@ -1419,6 +1419,78 @@ public class RewindWriterTest {
     }
 
     /**
+     * Amendment 1: both producers idle for 7 s before the returning boundary, so the segment's first NET and TRACK
+     * blocks (and the capture-carry HEADER) take a base 7 s before their first record. The first returning record is
+     * still exactly at the first part's end, every returning record keeps its time relative to the others, and the file
+     * validates and loads.
+     */
+    @Test
+    public void idleProducersBeforeTheReturnLeaveNoGapAtTheJoin() throws Exception {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        Rejoin r = new Rejoin(f);
+        r.playAndLeave(150);
+        long floor = floorOf(r.first);
+        r.reconnect(30_000_000L);
+        f.advance(7_000_000L);                                // nothing recorded: the lobby segment is idle
+        f.step();
+        r.enterGame();
+        for (int i = 0; i < 80; i++) {
+            r.play();
+        }
+        r.winAndClose();
+
+        assertEquals("one recording", 1, ids(dir).size());
+        assertEquals(0, f.writer.gameFailures());
+        FileContents fc = read(r.first);
+        assertTrue(fc.complete);
+        assertFalse(fc.tornTail);
+        assertTimesAndSegmentsOnlyIncrease(fc);
+        long shift = r.boundaryUs - floor;
+        List<NetRec> want = new ArrayList<NetRec>();
+        for (NetRec n : f.netSent.subList(r.netReturn, f.netSent.size())) {
+            want.add(new NetRec(2, n.timeUs - shift, n.bytes));
+        }
+        assertNetEquals(want, netOfSegment(fc.net, 2));
+        assertEquals("the first returning record is at the first part's end", floor,
+                netOfSegment(fc.net, 2).get(0).timeUs);
+        List<TrackRec> track = trackOfSegment(fc.track, 2);
+        List<TrackRec> sent = f.trackSent.subList(r.trackReturn, f.trackSent.size());
+        assertEquals(sent.size(), track.size());
+        for (int i = 0; i < sent.size(); i++) {
+            assertEquals("track time #" + i, sent.get(i).timeUs - shift, track.get(i).timeUs);
+            assertEquals(sent.get(i).tag, track.get(i).tag);
+        }
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.segment == 2) {
+                assertTrue("no returning block before the floor", b.firstTimeUs >= floor);
+            }
+        }
+        assertHeader(fc, 2, RewindFormat.SOURCE_CLIENT_SNAPSHOT, snapshot(0));
+        assertEquals("raw bytes are what the blocks hold", rawOf(fc), jsonOf(r.first).rawBytes);
+        assertEquals(r.first.length() - fc.blocks.get(fc.blocks.size() - 1).storedLength
+                - RewindFormat.BLOCK_HEADER_LENGTH, jsonOf(r.first).storedBytes);
+        RewindCheck.Summary s = RewindCheck.summarize(r.first);
+        assertEquals(s.line(), 0, s.exitCode());
+        com.bedwarsqol.rewind.watch.LoadedRecording lr = com.bedwarsqol.rewind.watch.LoadedRecording.load(r.first,
+                new File(dir, r.firstId + ".json"));
+        assertEquals(null, lr.problem());
+        assertEquals(2, lr.segments().size());
+        assertEquals(floor, lr.segments().get(1).firstNetTimeUs());
+        lr.close();
+    }
+
+    static long rawOf(FileContents fc) {
+        long raw = 0;
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.type <= RewindFormat.BLOCK_HEADER) {
+                raw += b.rawLength;
+            }
+        }
+        return raw;
+    }
+
+    /**
      * Round 2 B1: the return's HEADER is delivered before an earlier-timed NET block of its segment, and that NET
      * block's first record has a nonzero dtUs. No returning record lands before the first part's end.
      */
@@ -1465,9 +1537,20 @@ public class RewindWriterTest {
             }
         }
         assertNotNull(firstNet);
-        assertTrue("its first record has a nonzero dtUs",
-                RecordingReader.netRecords(firstNet).get(0).timeUs > firstNet.firstTimeUs);
-        assertEquals("the earliest returning block (NET, delivered after the HEADER) sits at the floor", floor,
+        // Amendment 1: the anchor is the return's earliest event, the client boundary's HEADER (queued first, 30 ms
+        // before the S01); the NET block, based on the lobby's last record, was rebased to its S01 with dtUs 0.
+        int snapshots = 0;
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.segment == 2 && b.type == RewindFormat.BLOCK_HEADER
+                    && RecordingReader.headerPayload(b).source == RewindFormat.SOURCE_CLIENT_SNAPSHOT) {
+                assertEquals("the client boundary sits at the floor", floor, b.firstTimeUs);
+                snapshots++;
+            }
+        }
+        assertEquals(1, snapshots);
+        assertEquals("the S01 keeps its 30 ms after the boundary", floor + 30_000L,
+                RecordingReader.netRecords(firstNet).get(0).timeUs);
+        assertEquals("rebased onto its first record", RecordingReader.netRecords(firstNet).get(0).timeUs,
                 firstNet.firstTimeUs);
         for (NetRec n : netOfSegment(fc.net, 2)) {
             assertTrue(n.timeUs >= floor);

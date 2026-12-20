@@ -252,6 +252,8 @@ public final class RewindWriter {
         List<PendingBlock> blocks = new ArrayList<PendingBlock>();
         long pendingBytes;
         Acc acc = new Acc();
+        /** Earliest client-snapshot HEADER time while pending (the client's boundary); MAX_VALUE: none. */
+        long snapshotUs = Long.MAX_VALUE;
 
         Seg(int gen, int segment) {
             this.gen = gen;
@@ -882,7 +884,9 @@ public final class RewindWriter {
         } finally {
             r.close();
         }
-        // Nothing past the returning segments' pending blocks may land before the file's end.
+        // The return's earliest event (Amendment 1): its earliest NET or TRACK record, or its client boundary's
+        // HEADER. Not a block base: a segment's first block is based on the producer's previous record, which can be
+        // as old as the idle time before the return. A block based earlier is rebased when written (writeBlock).
         long anchor = Long.MAX_VALUE;
         for (int s = c.firstSegment; s >= 0 && s <= c.lastSegment; s++) {
             Seg seg = route(gen, s);
@@ -890,9 +894,7 @@ public final class RewindWriter {
                 throw new GiveUp("segments");
             }
             if (seg.state == PENDING) {
-                for (PendingBlock pb : seg.blocks) {
-                    anchor = Math.min(anchor, pb.firstTimeUs);
-                }
+                anchor = Math.min(anchor, Math.min(seg.acc.firstUs, seg.snapshotUs));
             }
         }
         if (anchor == Long.MAX_VALUE) {
@@ -1255,6 +1257,9 @@ public final class RewindWriter {
         if (acc != null) {
             acc.stats.addHeader(segment, source, packets.size());
         }
+        if (seg.state == PENDING && source == RewindFormat.SOURCE_CLIENT_SNAPSHOT) {
+            seg.snapshotUs = Math.min(seg.snapshotUs, timeUs);
+        }
         byte[] payload = BlockCodec.headerPayload(source, packets);
         deliverBlock(seg, RewindFormat.BLOCK_HEADER, segment, timeUs, payload, 0, payload.length);
     }
@@ -1298,10 +1303,21 @@ public final class RewindWriter {
                 if (segment < g.firstSegment) {
                     throw new IllegalStateException("segment before the return");
                 }
+                if (firstTimeUs - g.shiftUs < g.floorUs) {
+                    // Based before the return's first event (Amendment 1): start the block at its first record.
+                    if (type == RewindFormat.BLOCK_HEADER) {
+                        firstTimeUs = g.floorUs + g.shiftUs; // no records: its time is a base only, never played
+                    } else {
+                        n = rebase(type, segment, bytes, n);
+                        bytes = codec.out();
+                        raw = RewindFormat.getInt(bytes, 20);
+                        firstTimeUs = RewindFormat.getLong(bytes, 12);
+                    }
+                }
                 segment = segment - g.firstSegment + 1 + g.segBase;
                 firstTimeUs -= g.shiftUs;
                 if (firstTimeUs < g.floorUs) {
-                    throw new IllegalStateException("returning block before the file's end");
+                    throw new IllegalStateException("returning record before the file's end");
                 }
                 RewindFormat.putInt(bytes, 8, segment);
                 RewindFormat.putLong(bytes, 12, firstTimeUs);
@@ -1317,6 +1333,30 @@ public final class RewindWriter {
         } catch (Throwable t) {
             failGame(g, t);
         }
+    }
+
+    /**
+     * Re-encodes the NET or TRACK block {@code bytes[0, n)} into {@link BlockCodec#out()} with its first record's time
+     * as {@code firstTimeUs} and that record's {@code dtUs} 0 (RewindFormat "Record times"); every record time stays.
+     * Returns the new length.
+     */
+    private int rebase(int type, int segment, byte[] bytes, int n) {
+        int h = RewindFormat.BLOCK_HEADER_LENGTH;
+        int rawLen = RewindFormat.getInt(bytes, 20);
+        int stored = RewindFormat.getInt(bytes, 24);
+        byte[] payload = bytes[5] == RewindFormat.CODEC_DEFLATE
+                ? codec.inflate(bytes, h, stored, rawLen)
+                : Arrays.copyOfRange(bytes, h, h + stored);
+        if (payload == null || payload.length == 0 || n != h + stored) {
+            throw new IllegalStateException("block to rebase");
+        }
+        RewindFormat.Cursor cur = new RewindFormat.Cursor(payload, 0, payload.length);
+        long first = RewindFormat.getLong(bytes, 12) + cur.uvarInt();
+        int rest = cur.pos();
+        byte[] out = new byte[1 + payload.length - rest];
+        RewindFormat.putVarInt(out, 0, 0);
+        System.arraycopy(payload, rest, out, 1, payload.length - rest);
+        return codec.encode(type, segment, first, out, 0, out.length, true);
     }
 
     /**
