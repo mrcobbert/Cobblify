@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.20.0-dev.138",
+    "channel": "dev",
+    "date": "2026-12-20",
+    "sections": [
+      ["Fixes", [
+        "Rewind: leaving a Bed Wars game and coming back to it now gives one recording, not two. This covers a disconnect followed by /rejoin, and /lobby followed by /rejoin. The time you were away is cut out, so playback runs straight through."
+      ]],
+      ["Good to know", [
+        "If you return after a game crash or quit, or the game cannot be matched to the one you left, you still get two recordings as before. Nothing is lost either way."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.137",
     "channel": "dev",
     "date": "2026-12-18",
