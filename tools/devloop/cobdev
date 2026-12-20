@@ -4353,7 +4353,6 @@ TU_WATCH = "com.bedwarsqol.feature.TeamUpgradesWatch"
 TU_LIFE = TU_WATCH + ".LIFECYCLE"
 TU_SIDEBAR, TU_BELOW = "cobtusb", "cobtubn"
 TU_SIZES = [(854, 480), (1280, 720), (1920, 1080), (2560, 1440)]
-TU_LOCATION_WAIT = 10.0  # TeamUpgradeLifecycle.LOCATION_WAIT_MS
 TU_DEDUPE = 5.0  # TeamUpgradeState.FIRED_DEDUPE_MS
 TU_EMPTY = {"tiers": {}, "traps": []}
 
@@ -4528,7 +4527,7 @@ def smoke_team_upgrades(s, cfg):
         s.field(lay, 0)
         s.check("pregame queue: no game tracked", tu_queue(s) is None)
 
-        # An "active game" (no location in singleplayer: pending with an empty state for 10 s).
+        # An "active game" (no location in singleplayer: it stays pending, showing its own events).
         tu_board(s, True, True)
         s.check("active game: ingestion allowed", tu_call(s, "", "ingestionAllowed") is True)
         s.check("no location yet: pending", tu_call(s, "", "pending") is True)
@@ -4586,8 +4585,24 @@ def smoke_team_upgrades(s, cfg):
         st = tu_state(s) or {}
         s.check("removal line takes the trap out", st.get("traps") == [], st.get("traps"))
         tu_try(s, "/title @p clear")
+        # The free-upgrade wording counts like a purchase.
+        tu_chat(s, "&aSteve unlocked &6Maniac Miner I")
+        time.sleep(0.4)
+        tiers = (tu_state(s) or {}).get("tiers") or {}
+        s.check("unlocked line counted", tiers.get("Maniac Miner") == 1, tiers)
+        # Title first, then the name: with two different traps queued the named one goes, not the head.
+        tu_purchase(s, "Blindness Trap")
+        tu_purchase(s, "Miner Fatigue Trap")
+        time.sleep(TU_DEDUPE + 0.3)  # clear of the last trigger
+        tu_title(s, "title", "TRAP TRIGGERED!")
+        tu_title(s, "subtitle", "Your Miner Fatigue Trap has been set off!", "white")
+        time.sleep(0.4)
+        st = tu_state(s) or {}
+        s.check("title then subtitle fire the named trap, not the head", st.get("traps") == ["Blindness Trap"],
+                st.get("traps"))
+        tu_try(s, "/title @p clear")
 
-        # The shop window: one look replaces the state exactly.
+        # The shop window: one look sets everything it shows (this fixture shows all of it).
         s.probe("open-shop", "full")
         time.sleep(0.8)
         s.shot("tu-shop-window")
@@ -4627,19 +4642,20 @@ def smoke_team_upgrades(s, cfg):
         s.cmd("/scoreboard objectives setdisplay belowName")
         time.sleep(0.4)
         s.check("objective gone: nothing visible", tu_call(s, "", "visible") is None)
+        tu_purchase(s, "Cushioned Boots I")  # arrives while the game is not seen active
         tu_board(s, False, True)
         tiers = (tu_state(s) or {}).get("tiers") or {}
         s.check("objective back, same world: state kept", tiers.get("Future Upgrade") == 1, tiers)
+        s.check("purchase during the gap is kept", tiers.get("Cushioned Boots") == 1, tiers)
 
         # A world load into another game. No location in singleplayer: the old game must never show.
         tu_reopen_world(s)
         tu_board(s, True, True)  # the save keeps the objectives; adding them again is harmless
         st = tu_state(s)
         s.check("after a world load: a new, empty game", st == TU_EMPTY, st)
-        time.sleep(TU_LOCATION_WAIT + 1)
-        s.check("decided after 10 s without a location", tu_call(s, "", "pending") is False)
+        s.check("no location names this game: it stays pending", tu_call(s, "", "pending") is True)
         st = tu_state(s)
-        s.check("still empty: the previous game was dropped", st == TU_EMPTY, st)
+        s.check("still empty: the previous game never shows", st == TU_EMPTY, st)
         s.shot("tu-new-world")
 
         # Game end: VICTORY! clears, and nothing is taken in afterwards.

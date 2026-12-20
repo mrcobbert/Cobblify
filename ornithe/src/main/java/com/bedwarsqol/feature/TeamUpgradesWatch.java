@@ -36,8 +36,8 @@ import java.util.List;
  *   <li>Observations, always: every world load, the queue / active-game flags each tick, every Mod API
  *       {@code hyevent:location} payload (a read-only netty tap of its own, ahead of the vanilla packet
  *       handler), and every title and subtitle ({@code GuiIngameMixin.displayTitle}).</li>
- *   <li>Ingestion, which the lifecycle applies only inside an active game: Hypixel's purchase /
- *       set-off / removal chat lines, the {@code Upgrades & Traps} window while it is open (read every
+ *   <li>Ingestion, which the lifecycle applies to the game it is tracking (and holds for a game that
+ *       has loaded but is not yet seen active): Hypixel's purchase / set-off / removal chat lines, the {@code Upgrades & Traps} window while it is open (read every
  *       few ticks, applied once per window and again only when its contents change), and once a second
  *       the player's armour enchantments and Haste / Regeneration effects (never swords).</li>
  * </ul>
@@ -70,6 +70,9 @@ public final class TeamUpgradesWatch {
         try {
             io.netty.channel.Channel channel = ((NetworkManagerAccessor) event.manager).bedwarsqol$getChannel();
             if (channel == null) return;
+            // A new connection: locations from the last one say nothing about this one. On the client thread,
+            // ahead of this connection's first world load.
+            FeatureTasks.schedule(PlaybackGate.ticket(), () -> LIFECYCLE.connectionReset());
             if (channel.pipeline().get(HANDLER_NAME) != null) return;
             channel.pipeline().addBefore("packet_handler", HANDLER_NAME, new LocationTap());
         } catch (RuntimeException e) {
@@ -106,8 +109,12 @@ public final class TeamUpgradesWatch {
         if (sender != null || !LIFECYCLE.ingestionAllowed()) return; // a player's own words, or no game: never logged
         String text = plain == null ? "" : TeamUpgradeCatalog.strip(plain);
         if (text.contains(": ")) return; // chat-shaped even without a recognised sender
-        if (text.contains(" purchased ") || text.contains("set off") || text.contains("from the queue")) {
-            DiagLog.log("teamupgrades: unmatched \"" + clip(text) + "\"");
+        if (text.contains(" purchased ") || text.contains(" unlocked ") || text.contains("set off")
+                || text.contains("from the queue") || text.contains("Team Upgrades")) {
+            // The formatted form too (§ as &): which colours the server used decides the gold check.
+            String formatted = event.message.getFormattedText();
+            DiagLog.log("teamupgrades: unmatched \"" + clip(text) + "\" formatted \""
+                    + clip(formatted == null ? "" : formatted.replace('§', '&')) + "\"");
         }
     }
 
@@ -212,8 +219,9 @@ public final class TeamUpgradesWatch {
     private static void onLocation(byte[] data) {
         HypixelLocationCodec.Location loc = HypixelLocationCodec.decodeLocation(data);
         if (loc == null) return;
-        LIFECYCLE.location(loc.serverName, loc.mode, loc.map, loc.lobbyName, System.currentTimeMillis());
-        DiagLog.log("teamupgrades: " + loc + " pending=" + LIFECYCLE.pending() + " mode=" + LIFECYCLE.mode());
+        TeamUpgradeLifecycle.Attribution whose =
+                LIFECYCLE.location(loc.serverName, loc.mode, loc.map, loc.lobbyName, System.currentTimeMillis());
+        DiagLog.log("teamupgrades: " + loc + " " + whose + " pending=" + LIFECYCLE.pending() + " mode=" + LIFECYCLE.mode());
     }
 
     private static String clip(String s) {
