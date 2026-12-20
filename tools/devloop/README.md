@@ -349,8 +349,10 @@ mode through the real screens with cobdev's input: the Esc menu's Export, the ra
 clicked, a full export from its key, Esc cancel, the gallery's Export, and Failed with no helper (TASK U1-U6). It never
 presses Open Folder (that would open Finder in the user's session). Its shots go to
 `/Users/Shared/cobblify-dev/shots/export-p7/`. U5 also checks the presented picture itself: mid-export it differs from
-the viewer's outside the panel (the preview) and, between two shots, inside the key (the fill). `RWE`'s forced-WINDOW
-file is compared, frame for frame, with an OWN export at the window's size. Both need the game **windowed and visible**
+the viewer's outside the panel (the preview), and the key's filled width is wider in the later of two shots. `RWE`
+takes two shots of one export across the fixture's turn (the frame log's camera pose changed between them) and checks
+the preview's top differs, so a preview frozen on its first frame fails; its forced-WINDOW file is compared, frame
+for frame, with an OWN export at the window's size. Both need the game **windowed and visible**
 for the whole step: they sample `presenter` before, during and after the export and fail unless every sample is
 `direct`, so they never pass on Slipstream's GL-swap fallback (fullscreen, or a window that is not visible). The probes it uses:
 
