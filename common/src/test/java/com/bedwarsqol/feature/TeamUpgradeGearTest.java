@@ -106,7 +106,7 @@ public class TeamUpgradeGearTest {
     }
 
     @Test
-    public void gearNeverLowersAndStopsAfterASnapshot() {
+    public void gearNeverLowersAndStillRaisesAfterASnapshot() {
         TeamUpgradeState s = new TeamUpgradeState();
         s.purchase("Reinforced Armor III", 0);
         s.gear(TeamUpgradeGear.infer(new int[]{1, 1, 1, 1}, 0, -1, 0, 0, SOLO));
@@ -115,8 +115,10 @@ public class TeamUpgradeGearTest {
         TeamUpgradeState t = new TeamUpgradeState();
         t.snapshot(TeamUpgradeShop.parse("Upgrades & Traps", TeamUpgradeShopTest.fullWindow()), 0);
         t.gear(TeamUpgradeGear.infer(new int[]{4, 4, 4, 4}, 2, 1, 72000, 32767, SOLO));
-        assertEquals(2, t.tier("Reinforced Armor"));
-        assertEquals(0, t.tier("Maniac Miner"));
-        assertEquals(0, t.tier("Cushioned Boots"));
+        assertEquals(4, t.tier("Reinforced Armor"));
+        assertEquals(2, t.tier("Maniac Miner"));
+        assertEquals(2, t.tier("Cushioned Boots"));
+        t.gear(TeamUpgradeGear.infer(new int[]{1, 1, 1, 1}, 0, -1, 0, 0, SOLO));
+        assertEquals(4, t.tier("Reinforced Armor"));
     }
 }

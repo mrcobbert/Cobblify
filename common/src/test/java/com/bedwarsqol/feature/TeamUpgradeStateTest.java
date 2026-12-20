@@ -20,7 +20,7 @@ import static org.junit.Assert.assertTrue;
  * Pins the Team Upgrades state rules (PLAN "TeamUpgradeState"): tiers never go down from a purchase,
  * the trap queue is FIFO with at most three entries and allows duplicates, a fired trap leaves (first
  * of its name, else the head) with a 5 s dedupe, a removal takes the last of its name, and a shop
- * snapshot replaces everything exactly.
+ * snapshot sets what it shows and keeps what it does not.
  */
 public class TeamUpgradeStateTest {
 
@@ -243,7 +243,7 @@ public class TeamUpgradeStateTest {
     }
 
     @Test
-    public void snapshotReplacesTiersAndQueueExactly() {
+    public void aCompleteSnapshotSetsTiersAndQueueExactly() {
         TeamUpgradeState s = new TeamUpgradeState();
         s.purchase("Reinforced Armor IV", 0);
         s.purchase("Maniac Miner II", 0);
@@ -255,7 +255,6 @@ public class TeamUpgradeStateTest {
         assertEquals(1, s.tier("Forge"));
         assertEquals(1, s.tier("Heal Pool"));
         assertEquals(traps("Blindness Trap", "Miner Fatigue Trap"), s.traps());
-        assertTrue(s.snapshotApplied());
         assertEquals(8, s.learnedCost("Reinforced Armor", 3));
         assertEquals(4, s.learnedTierCount("Reinforced Armor"));
         assertEquals(-1, s.learnedCost("Maniac Miner", 3));
@@ -267,7 +266,6 @@ public class TeamUpgradeStateTest {
         s.purchase("Heal Pool", 0);
         s.snapshot(null, 0);
         assertEquals(1, s.tier("Heal Pool"));
-        assertFalse(s.snapshotApplied());
     }
 
     @Test
@@ -282,7 +280,7 @@ public class TeamUpgradeStateTest {
     }
 
     @Test
-    public void gearRaisesOnlyAndStopsAfterASnapshot() {
+    public void gearRaisesOnlyAlsoAfterASnapshot() {
         TeamUpgradeState s = new TeamUpgradeState();
         s.purchase("Reinforced Armor III", 0);
         Map<String, Integer> raises = new LinkedHashMap<String, Integer>();
@@ -296,8 +294,90 @@ public class TeamUpgradeStateTest {
         List<Slot> one = new ArrayList<Slot>();
         one.add(TeamUpgradeShopTest.slot("§eHeal Pool", 1, "§7Cost: §b1 Diamond"));
         t.snapshot(TeamUpgradeShop.parse("Upgrades & Traps", one), 0);
-        t.gear(Collections.singletonMap("Heal Pool", 1));
         assertEquals(0, t.tier("Heal Pool"));
+        t.gear(Collections.singletonMap("Heal Pool", 1)); // a teammate bought it; the chat line was missed
+        assertEquals(1, t.tier("Heal Pool"));
+        t.gear(Collections.singletonMap("Reinforced Armor", 2));
+        assertEquals(2, t.tier("Reinforced Armor"));
+    }
+
+    // --- reliability: a shop look says only what it showed ---
+
+    private static Snapshot shop(Slot... slots) {
+        return TeamUpgradeShop.parse("Upgrades & Traps", Arrays.asList(slots));
+    }
+
+    @Test
+    public void aOneItemWindowKeepsEveryOtherTierCostAndTheQueue() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.snapshot(TeamUpgradeShop.parse("Upgrades & Traps", TeamUpgradeShopTest.fullWindow()), 0);
+        s.purchase("Sharpened Swords", 0);
+        s.purchase("Reveal Trap", 0);
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§aHeal Pool", 1)), 1000);
+        assertEquals(1, s.tier("Sharpened Swords"));
+        assertEquals(2, s.tier("Reinforced Armor"));
+        assertEquals(1, s.tier("Forge"));
+        assertEquals(1, s.tier("Heal Pool"));
+        assertEquals(traps("Blindness Trap", "Miner Fatigue Trap", "Reveal Trap"), s.traps());
+        assertEquals(8, s.learnedCost("Reinforced Armor", 3));
+        assertEquals(4, s.learnedTierCount("Reinforced Armor"));
+    }
+
+    @Test
+    public void aShownZeroLowersButAMissingUpgradeDoesNot() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Heal Pool", 0);
+        s.purchase("Maniac Miner II", 0);
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§eHeal Pool", 1, "§7Cost: §b1 Diamond")), 0);
+        assertEquals(0, s.tier("Heal Pool"));
+        assertEquals(2, s.tier("Maniac Miner"));
+    }
+
+    @Test
+    public void theQueueIsReplacedOnlyByACompleteOne() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Blindness Trap", 0);
+        s.purchase("Reveal Trap", 0);
+        // entry #3 has not arrived yet
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§aHeal Pool", 1),
+                TeamUpgradeShopTest.slot("§aTrap #1: Miner Fatigue Trap", 1),
+                TeamUpgradeShopTest.slot("§cTrap #2: No Trap!", 2)), 0);
+        assertEquals(traps("Blindness Trap", "Reveal Trap"), s.traps());
+        // no queue entries at all
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§aHeal Pool", 1)), 0);
+        assertEquals(traps("Blindness Trap", "Reveal Trap"), s.traps());
+        // all three
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§aTrap #1: Miner Fatigue Trap", 1),
+                TeamUpgradeShopTest.slot("§cTrap #2: No Trap!", 2),
+                TeamUpgradeShopTest.slot("§cTrap #3: No Trap!", 3)), 0);
+        assertEquals(traps("Miner Fatigue Trap"), s.traps());
+    }
+
+    @Test
+    public void aCompleteEmptyQueueClearsOldEntries() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Blindness Trap", 0);
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§cTrap #1: No Trap!", 1),
+                TeamUpgradeShopTest.slot("§cTrap #2: No Trap!", 2),
+                TeamUpgradeShopTest.slot("§cTrap #3: No Trap!", 3)), 0);
+        assertTrue(s.traps().isEmpty());
+    }
+
+    @Test
+    public void costsMergePerTierAndNeverShrink() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§eSharpened Swords", 1,
+                "§7Tier 1: Sharpness I§7, §b4 Diamonds", "§7Tier 2: Sharpness II§7, §b16 Diamonds")), 0);
+        assertEquals(2, s.learnedTierCount("Sharpened Swords"));
+        // a later look that shows only the single cost keeps the second tier
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§eSharpened Swords", 1, "§7Cost: §b8 Diamonds")), 0);
+        assertEquals(2, s.learnedTierCount("Sharpened Swords"));
+        assertEquals(8, s.learnedCost("Sharpened Swords", 1));
+        assertEquals(16, s.learnedCost("Sharpened Swords", 2));
+        // and one that shows no cost at all keeps both
+        s.snapshot(shop(TeamUpgradeShopTest.slot("§aSharpened Swords", 1)), 0);
+        assertEquals(8, s.learnedCost("Sharpened Swords", 1));
+        assertEquals(16, s.learnedCost("Sharpened Swords", 2));
     }
 
     @Test

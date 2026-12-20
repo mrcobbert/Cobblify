@@ -332,7 +332,7 @@ public class TeamUpgradeLifecycleTest {
     }
 
     @Test
-    public void aSnapshotWhilePendingIsReplayedAndThenBlocksGear() {
+    public void aSnapshotWhilePendingIsReplayedAndGearStillRaises() {
         playGameOn("mini1A", 0);
         buy("Reveal Trap", 3500);
         lc.worldLoad(10000);
@@ -347,8 +347,8 @@ public class TeamUpgradeLifecycleTest {
         assertEquals(1, tier("Heal Pool"));
         assertEquals(java.util.Arrays.asList("Blindness Trap", "Miner Fatigue Trap"), lc.visible().traps());
         lc.gear(new int[]{4, 4, 4, 4}, 2, 1, 72000, 32767, 21000);
-        assertEquals(2, tier("Reinforced Armor"));
-        assertEquals(0, tier("Maniac Miner"));
+        assertEquals(4, tier("Reinforced Armor"));
+        assertEquals(2, tier("Maniac Miner"));
     }
 
     @Test
@@ -405,8 +405,9 @@ public class TeamUpgradeLifecycleTest {
     private static TeamUpgradeShop.Snapshot window(String... queue) {
         List<TeamUpgradeShop.Slot> slots = new ArrayList<TeamUpgradeShop.Slot>();
         slots.add(new TeamUpgradeShop.Slot("§aHeal Pool", Arrays.asList("§7Cost: §b1 Diamond", "§aUNLOCKED"), 1));
-        for (int i = 0; i < queue.length; i++) {
-            slots.add(new TeamUpgradeShop.Slot("§aTrap #" + (i + 1) + ": " + queue[i], Collections.<String>emptyList(), 1));
+        for (int i = 0; i < 3; i++) {
+            String name = i < queue.length ? "§aTrap #" + (i + 1) + ": " + queue[i] : "§cTrap #" + (i + 1) + ": No Trap!";
+            slots.add(new TeamUpgradeShop.Slot(name, Collections.<String>emptyList(), i + 1));
         }
         return TeamUpgradeShop.parse("Upgrades & Traps", slots);
     }
@@ -450,9 +451,12 @@ public class TeamUpgradeLifecycleTest {
         playGameOn("mini1A", 0);
         lc.shopWindow(7, window("Blindness Trap"), 5000);
         buy("Reinforced Armor II", 6000);
-        // Hypixel reopens the window after a purchase: a new window, the server's word
+        fired("Your Blindness Trap has been set off!", 6100);
+        assertEquals(Collections.<String>emptyList(), traps());
+        // Hypixel reopens the window after a purchase: a new window, the server's word on what it shows
         lc.shopWindow(8, window("Blindness Trap"), 6200);
-        assertEquals(0, tier("Reinforced Armor"));
+        assertEquals(Arrays.asList("Blindness Trap"), traps());
+        assertEquals(2, tier("Reinforced Armor")); // not shown by this window: kept
         // the same window updated in place
         lc.shopWindow(8, window("Blindness Trap", "Reveal Trap"), 6400);
         assertEquals(Arrays.asList("Blindness Trap", "Reveal Trap"), traps());
@@ -484,5 +488,82 @@ public class TeamUpgradeLifecycleTest {
         active(300);
         lc.shopWindow(7, open, 400);
         assertEquals(Arrays.asList("Blindness Trap"), traps());
+    }
+
+    // ----- reliability: a window that fills in, and looks that show only part -----
+
+    private static TeamUpgradeShop.Snapshot parsed(TeamUpgradeShop.Slot... slots) {
+        return TeamUpgradeShop.parse("Upgrades & Traps", Arrays.asList(slots));
+    }
+
+    private static TeamUpgradeShop.Slot item(String name, String... lore) {
+        return new TeamUpgradeShop.Slot(name, Arrays.asList(lore), 1);
+    }
+
+    @Test
+    public void aOneItemLookKeepsWhatChatAlreadyTold() {
+        playGameOn("mini1A", 0);
+        buy("Sharpened Swords", 3100);
+        buy("Miner Fatigue Trap", 3200);
+        lc.shopWindow(7, parsed(item("§aHeal Pool")), 4000);
+        assertEquals(1, tier("Sharpened Swords"));
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(Arrays.asList("Miner Fatigue Trap"), traps());
+    }
+
+    @Test
+    public void aPartialThenCompleteReadOfOneWindowEndsComplete() {
+        playGameOn("mini1A", 0);
+        buy("Sharpened Swords", 3100);
+        buy("Reveal Trap", 3200);
+        lc.shopWindow(7, parsed(item("§eHeal Pool", "§7Cost: §b1 Diamond")), 4000);
+        assertEquals(0, tier("Heal Pool"));                       // shown: not owned
+        assertEquals(Arrays.asList("Reveal Trap"), traps());      // queue not shown yet
+        buy("Heal Pool", 4100);                                   // bought between the two reads
+        lc.shopWindow(7, TeamUpgradeShop.parse("Upgrades & Traps", TeamUpgradeShopTest.fullWindow()), 4250);
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(0, tier("Sharpened Swords"));                // now shown, not owned
+        assertEquals(2, tier("Reinforced Armor"));
+        assertEquals(1, tier("Forge"));
+        assertEquals(Arrays.asList("Blindness Trap", "Miner Fatigue Trap"), traps());
+        assertEquals(8, lc.visible().learnedCost("Reinforced Armor", 3));
+    }
+
+    @Test
+    public void aChangedEntryInTheSameWindowIsAppliedAlone() {
+        playGameOn("mini1A", 0);
+        lc.shopWindow(7, parsed(item("§eHeal Pool", "§7Cost: §b1 Diamond"),
+                item("§eManiac Miner I", "§7Tier 1: Haste I§7, §b2 Diamonds", "§7Tier 2: Haste II§7, §b4 Diamonds")), 4000);
+        buy("Heal Pool", 4100);
+        // Maniac Miner changes in place; Heal Pool is drawn as before
+        lc.shopWindow(7, parsed(item("§eHeal Pool", "§7Cost: §b1 Diamond"),
+                item("§eManiac Miner II", "§aTier 1: Haste I§7, §b2 Diamonds", "§7Tier 2: Haste II§7, §b4 Diamonds")), 4250);
+        assertEquals(1, tier("Maniac Miner"));
+        assertEquals(1, tier("Heal Pool"));
+    }
+
+    @Test
+    public void aLongerCostTableOnALaterReadIsLearnedAtTheSameTier() {
+        playGameOn("mini1A", 0);
+        lc.shopWindow(7, parsed(item("§eSharpened Swords", "§7Cost: §b4 Diamonds")), 4000);
+        assertEquals(1, lc.visible().learnedTierCount("Sharpened Swords"));
+        lc.shopWindow(7, parsed(item("§eSharpened Swords",
+                "§7Tier 1: Sharpness I§7, §b4 Diamonds", "§7Tier 2: Sharpness II§7, §b16 Diamonds")), 4250);
+        assertEquals(2, lc.visible().learnedTierCount("Sharpened Swords"));
+        assertEquals(16, lc.visible().learnedCost("Sharpened Swords", 2));
+        lc.shopWindow(7, parsed(item("§eSharpened Swords")), 4500); // a look with no cost lore
+        assertEquals(16, lc.visible().learnedCost("Sharpened Swords", 2));
+        buy("Sharpened Swords", 5000);
+        buy("Sharpened Swords", 5100);
+        assertEquals(2, tier("Sharpened Swords"));
+    }
+
+    @Test
+    public void gearStillRaisesAfterAShopLook() {
+        playGameOn("mini1A", 0);
+        lc.shopWindow(7, TeamUpgradeShop.parse("Upgrades & Traps", TeamUpgradeShopTest.fullWindow()), 4000);
+        assertEquals(2, tier("Reinforced Armor"));
+        lc.gear(new int[]{0, 3, 3, 3}, 0, -1, 0, 0, 5000);
+        assertEquals(3, tier("Reinforced Armor"));
     }
 }

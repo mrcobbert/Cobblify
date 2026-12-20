@@ -20,8 +20,9 @@ import java.util.Map;
  *   <li>Trap fired: removes the first queued trap of that name, else the head. Any second fired
  *       signal within 5 s is the same trigger (Hypixel spaces triggers about 30 s apart).</li>
  *   <li>Trap removed: removes the last queued trap of that name.</li>
- *   <li>Shop snapshot: replaces tiers and queue exactly; costs it shows are learned.</li>
- *   <li>Gear: raises only, and never once a snapshot has been applied.</li>
+ *   <li>Shop snapshot: each upgrade it shows is set exactly (down as well as up), the ones it does not
+ *       show are kept; costs it shows are learned; the queue is replaced only by a complete one.</li>
+ *   <li>Gear: raises only.</li>
  * </ul>
  */
 public final class TeamUpgradeState {
@@ -34,7 +35,6 @@ public final class TeamUpgradeState {
     private final Map<String, Integer> tiers = new LinkedHashMap<String, Integer>();
     private final Map<String, int[]> learnedCosts = new HashMap<String, int[]>();
     private final List<String> traps = new ArrayList<String>();
-    private boolean snapshotApplied;
     private boolean anyFired;
     private long lastFiredAt;
     private String firedTrap;
@@ -49,7 +49,6 @@ public final class TeamUpgradeState {
         c.tiers.putAll(tiers);
         for (Map.Entry<String, int[]> e : learnedCosts.entrySet()) c.learnedCosts.put(e.getKey(), e.getValue().clone());
         c.traps.addAll(traps);
-        c.snapshotApplied = snapshotApplied;
         c.anyFired = anyFired;
         c.lastFiredAt = lastFiredAt;
         c.firedTrap = firedTrap;
@@ -119,20 +118,39 @@ public final class TeamUpgradeState {
         if (i >= 0) traps.remove(i);
     }
 
-    /** The shop window's state replaces this one exactly; null changes nothing. */
+    /**
+     * What the shop window showed; null changes nothing. A shown upgrade is set to its shown tier, 0
+     * included; an upgrade the window did not show keeps its tier. Costs are learned per tier (a tier
+     * the window omits keeps its known cost). The queue is replaced only when the snapshot has all of it.
+     */
     public void snapshot(TeamUpgradeShop.Snapshot s, long now) {
         if (s == null) return;
-        tiers.clear();
         tiers.putAll(s.tiers);
-        for (Map.Entry<String, int[]> e : s.costs.entrySet()) learnedCosts.put(e.getKey(), e.getValue().clone());
-        traps.clear();
-        traps.addAll(s.traps);
-        snapshotApplied = true;
+        for (Map.Entry<String, int[]> e : s.costs.entrySet()) learnCosts(e.getKey(), e.getValue());
+        if (s.queueComplete) {
+            traps.clear();
+            traps.addAll(s.traps);
+        }
     }
 
-    /** Minimum tiers read off armour and effects; raises only, ignored once a snapshot was applied. */
+    private void learnCosts(String key, int[] shown) {
+        int[] known = learnedCosts.get(key);
+        if (known == null) {
+            learnedCosts.put(key, shown.clone());
+            return;
+        }
+        int[] out = new int[Math.max(known.length, shown.length)];
+        for (int i = 0; i < out.length; i++) {
+            int was = i < known.length ? known[i] : -1;
+            int is = i < shown.length ? shown[i] : -1;
+            out[i] = is >= 0 ? is : was;
+        }
+        learnedCosts.put(key, out);
+    }
+
+    /** Minimum tiers read off armour and effects; raises only. */
     public void gear(Map<String, Integer> raises) {
-        if (snapshotApplied || raises == null) return;
+        if (raises == null) return;
         for (Map.Entry<String, Integer> e : raises.entrySet()) {
             if (e.getKey() != null && e.getValue() != null) raise(e.getKey(), e.getValue());
         }
@@ -178,11 +196,6 @@ public final class TeamUpgradeState {
     public int learnedTierCount(String key) {
         int[] c = learnedCosts.get(key);
         return c == null ? 0 : c.length;
-    }
-
-    /** True once a shop snapshot has been applied (gear inference stops). */
-    public boolean snapshotApplied() {
-        return snapshotApplied;
     }
 
     /** The trap that fired, while it is still flashing at {@code now}; else null. */

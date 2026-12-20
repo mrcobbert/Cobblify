@@ -11,13 +11,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads the {@code Upgrades & Traps} window (research-hypixel.md §4) into the team's full state: owned
- * tiers, exact costs, and the trap queue. One look rebuilds everything, including purchases made
- * before this client joined.
+ * Reads the {@code Upgrades & Traps} window (research-hypixel.md §4): owned tiers, exact costs, and the
+ * trap queue, including purchases made before this client joined.
+ *
+ * <p>A snapshot says only what the window showed. An upgrade it does not list is unknown, not unowned,
+ * and the queue counts only when all of {@code Trap #1}..{@code #3} are there ({@link Snapshot#queueComplete}):
+ * a window that is still filling, or a mode that hides entries, must not erase what is already known.
  *
  * <p>Parsed by display name and lore, never by slot index (the Invisible Shop challenge shuffles and
- * hides slots, rotations add tiers). A window with no recognisable upgrade item is "no snapshot" and
- * changes nothing.
+ * hides slots, rotations add tiers). A window with no recognisable upgrade item and no complete queue
+ * is "no snapshot" and changes nothing.
  */
 public final class TeamUpgradeShop {
 
@@ -48,26 +51,61 @@ public final class TeamUpgradeShop {
         public final Map<String, Integer> tiers;
         /** Upgrade key to cost per tier (index = tier - 1, -1 when a tier line had no cost). */
         public final Map<String, int[]> costs;
-        /** Queued traps in firing order. */
+        /** Queued traps in firing order, as far as the window showed them. */
         public final List<String> traps;
+        /**
+         * True when the window showed every queue entry ({@code Trap #1}..{@code #3}, each a trap or
+         * {@code No Trap!}, filled ones first): only then is {@link #traps} the whole queue.
+         */
+        public final boolean queueComplete;
 
-        Snapshot(Map<String, Integer> tiers, Map<String, int[]> costs, List<String> traps) {
+        Snapshot(Map<String, Integer> tiers, Map<String, int[]> costs, List<String> traps, boolean queueComplete) {
             this.tiers = Collections.unmodifiableMap(tiers);
             this.costs = Collections.unmodifiableMap(costs);
             this.traps = Collections.unmodifiableList(traps);
+            this.queueComplete = queueComplete;
         }
     }
 
-    /** Equal for two looks that say the same: owned tiers, costs and the trap queue. */
-    public static String signature(Snapshot s) {
-        StringBuilder b = new StringBuilder().append(s.tiers).append('|').append(s.traps);
-        for (Map.Entry<String, int[]> e : s.costs.entrySet()) {
-            b.append('|').append(e.getKey()).append('=').append(Arrays.toString(e.getValue()));
+    /**
+     * What {@code now} says that {@code before} (an earlier look at the same window, or null) did not: the
+     * upgrades whose shown tier differs, the cost tables that differ, and the queue when it is complete
+     * and differs from the complete queue {@code before} had. Null when there is nothing new.
+     */
+    public static Snapshot news(Snapshot before, Snapshot now) {
+        if (now == null) return null;
+        if (before == null) return now;
+        Map<String, Integer> tiers = new LinkedHashMap<String, Integer>();
+        for (Map.Entry<String, Integer> e : now.tiers.entrySet()) {
+            if (!e.getValue().equals(before.tiers.get(e.getKey()))) tiers.put(e.getKey(), e.getValue());
         }
-        return b.toString();
+        Map<String, int[]> costs = new LinkedHashMap<String, int[]>();
+        for (Map.Entry<String, int[]> e : now.costs.entrySet()) {
+            if (!Arrays.equals(e.getValue(), before.costs.get(e.getKey()))) costs.put(e.getKey(), e.getValue());
+        }
+        boolean queue = now.queueComplete && !(before.queueComplete && before.traps.equals(now.traps));
+        if (tiers.isEmpty() && costs.isEmpty() && !queue) return null;
+        return new Snapshot(tiers, costs, queue ? new ArrayList<String>(now.traps) : new ArrayList<String>(), queue);
     }
 
-    /** The snapshot in a window, or null when it is not the upgrades window or holds no known upgrade. */
+    /**
+     * Everything one window has shown so far: {@code now} laid over {@code before} (null for the first
+     * look). An entry a later look omits stays as it was last shown.
+     */
+    public static Snapshot seen(Snapshot before, Snapshot now) {
+        if (before == null || now == null) return now == null ? before : now;
+        Map<String, Integer> tiers = new LinkedHashMap<String, Integer>(before.tiers);
+        tiers.putAll(now.tiers);
+        Map<String, int[]> costs = new LinkedHashMap<String, int[]>(before.costs);
+        costs.putAll(now.costs);
+        Snapshot queue = now.queueComplete ? now : before;
+        return new Snapshot(tiers, costs, new ArrayList<String>(queue.traps), queue.queueComplete);
+    }
+
+    /**
+     * The snapshot in a window, or null when it is not the upgrades window or holds neither a known
+     * upgrade nor a complete trap queue.
+     */
     public static Snapshot parse(String title, List<Slot> slots) {
         if (title == null || slots == null) return null;
         if (!TITLE.equals(TeamUpgradeCatalog.strip(title).trim())) return null;
@@ -75,6 +113,7 @@ public final class TeamUpgradeShop {
         Map<String, Integer> tiers = new LinkedHashMap<String, Integer>();
         Map<String, int[]> costs = new LinkedHashMap<String, int[]>();
         TreeMap<Integer, String> queue = new TreeMap<Integer, String>();
+        boolean[] entrySeen = new boolean[TeamUpgradeCatalog.TRAP_QUEUE_MAX + 1];
         boolean known = false;
 
         for (Slot slot : slots) {
@@ -85,13 +124,15 @@ public final class TeamUpgradeShop {
             Matcher q = TRAP_SLOT.matcher(name);
             if (q.matches()) {
                 String trap = q.group(2).trim();
-                if (!"No Trap!".equals(trap)) {
-                    String canonical = TeamUpgradeCatalog.trapName(trap);
-                    try {
-                        queue.put(Integer.valueOf(q.group(1)), canonical != null ? canonical : trap);
-                    } catch (NumberFormatException ignored) {
-                        // a slot number past int range is no queue slot
+                try {
+                    int n = Integer.parseInt(q.group(1));
+                    if (n >= 1 && n < entrySeen.length) entrySeen[n] = true;
+                    if (!"No Trap!".equals(trap)) {
+                        String canonical = TeamUpgradeCatalog.trapName(trap);
+                        queue.put(n, canonical != null ? canonical : trap);
                     }
+                } catch (NumberFormatException ignored) {
+                    // a slot number past int range is no queue slot
                 }
                 continue;
             }
@@ -119,10 +160,15 @@ public final class TeamUpgradeShop {
             if (c != null) costs.put(key, c);
         }
 
-        if (!known) return null;
+        // Complete: every numbered entry was there and the traps sit in #1..#n with no gap before them.
+        boolean complete = true;
+        for (int n = 1; n < entrySeen.length; n++) complete &= entrySeen[n];
+        int expect = 1;
+        for (Integer n : queue.keySet()) complete &= n == expect++;
+        if (!known && !complete) return null;
         List<String> traps = new ArrayList<String>(queue.values());
         while (traps.size() > TeamUpgradeCatalog.TRAP_QUEUE_MAX) traps.remove(traps.size() - 1);
-        return new Snapshot(tiers, costs, traps);
+        return new Snapshot(tiers, costs, traps, complete);
     }
 
     private static final class Lore {

@@ -77,7 +77,7 @@ public final class TeamUpgradeLifecycle {
 
     private static final int NO_WINDOW = Integer.MIN_VALUE;
     private int shopWindow = NO_WINDOW;
-    private String shopApplied;
+    private TeamUpgradeShop.Snapshot shopSeen;
 
     public TeamUpgradeLifecycle() {}
 
@@ -165,24 +165,26 @@ public final class TeamUpgradeLifecycle {
     }
 
     /**
-     * A look at the open {@code Upgrades & Traps} window, {@code windowId} naming that window. Applied only
-     * when it is news: the first look at a window (Hypixel reopens it after every purchase or removal) or
-     * contents that changed since the last look applied. Reading an unchanged window again would undo the
-     * chat and title events that arrived after it was drawn (review code-1 I1).
+     * A look at the open {@code Upgrades & Traps} window, {@code windowId} naming that window. Only what
+     * is news is applied: everything on the first look at a window (Hypixel reopens it after every
+     * purchase or removal), afterwards just the entries that differ from what this window showed before.
+     * Reading an unchanged entry again would undo the chat and title events that arrived after it was
+     * drawn (review code-1 I1), and a window that fills in over several looks adds the rest without
+     * taking anything back.
      */
     public void shopWindow(int windowId, TeamUpgradeShop.Snapshot s, long now) {
         if (s == null || !ingestionAllowed()) return;
-        String signature = TeamUpgradeShop.signature(s);
-        if (windowId == shopWindow && signature.equals(shopApplied)) return;
+        TeamUpgradeShop.Snapshot before = windowId == shopWindow ? shopSeen : null;
+        TeamUpgradeShop.Snapshot news = TeamUpgradeShop.news(before, s);
         shopWindow = windowId;
-        shopApplied = signature;
-        shop(s, now);
+        shopSeen = TeamUpgradeShop.seen(before, s);
+        shop(news, now);
     }
 
     /** No upgrades window is open: the next one is news even if it shows the same. */
     public void shopClosed() {
         shopWindow = NO_WINDOW;
-        shopApplied = null;
+        shopSeen = null;
     }
 
     /** A gear poll (see {@link TeamUpgradeGear#infer}); priced by the decided game's mode. */
