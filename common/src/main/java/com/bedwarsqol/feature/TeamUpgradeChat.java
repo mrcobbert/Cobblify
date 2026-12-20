@@ -138,33 +138,11 @@ public final class TeamUpgradeChat {
      * True when the visible text of {@code formatted} ends with {@code item} (trailing space allowed) and
      * every non-space character of that item is drawn in gold (§6), however the server split it into
      * runs: {@code §6Heal Pool}, {@code §r§6Heal Pool§r}, {@code §6§lHeal Pool} and
-     * {@code §6Reinforced Armor §r§6II§r} all pass; gold that ends before the item does not. The older
-     * shape, an unbroken item with §6 anywhere in the codes right before it ({@code §6§rIron Forge}),
-     * still passes too. Either way the line carries a §6 a player cannot type.
+     * {@code §6Reinforced Armor §r§6II§r} all pass. Gold that ends before the item, or that a reset or
+     * another colour overrides before it ({@code §6§rHeal Pool}), does not.
      */
     static boolean goldItem(String formatted, String item) {
         if (formatted == null || item == null || item.isEmpty()) return false;
-        return goldThroughout(formatted, item) || goldRunBefore(formatted, item);
-    }
-
-    private static boolean goldRunBefore(String formatted, String item) {
-        int end = formatted.length();
-        while (true) {
-            while (end > 0 && Character.isWhitespace(formatted.charAt(end - 1))) end--;
-            if (end >= 2 && formatted.charAt(end - 2) == SECTION) end -= 2;
-            else break;
-        }
-        if (!formatted.substring(0, end).endsWith(item)) return false;
-        int i = end - item.length();
-        boolean gold = false;
-        while (i >= 2 && formatted.charAt(i - 2) == SECTION) {
-            if (formatted.charAt(i - 1) == '6') gold = true;
-            i -= 2;
-        }
-        return gold;
-    }
-
-    private static boolean goldThroughout(String formatted, String item) {
         StringBuilder visible = new StringBuilder(formatted.length());
         StringBuilder colours = new StringBuilder(formatted.length());
         char colour = 0;

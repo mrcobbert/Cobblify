@@ -31,9 +31,20 @@ public class TeamUpgradeChatTest {
     }
 
     @Test
-    public void otherCodesBetweenGoldAndTheItemAreAllowed() {
+    public void formatCodesBetweenGoldAndTheItemAreAllowed() {
         assertEvent(Kind.PURCHASE, "Iron Forge",
-                TeamUpgradeChat.classify("Steve purchased Iron Forge", "§aSteve purchased §6§rIron Forge", null));
+                TeamUpgradeChat.classify("Steve purchased Iron Forge", "§aSteve purchased §6§l§oIron Forge", null));
+    }
+
+    @Test
+    public void goldOverriddenBeforeTheItemIsNotGold() {
+        // outcome-1 I1: the item is drawn in the default colour (or green), whatever code came first
+        assertNull(TeamUpgradeChat.classify("Steve purchased Heal Pool", "§aSteve purchased §6§rHeal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Steve purchased Heal Pool", "§aSteve purchased §6§aHeal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Steve unlocked Iron Forge", "§aSteve unlocked §6§rIron Forge", null));
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.apply(TeamUpgradeChat.classify("Steve purchased Heal Pool", "§aSteve purchased §6§rHeal Pool", null), 0);
+        assertEquals(0, s.tier("Heal Pool"));
     }
 
     @Test
