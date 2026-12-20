@@ -1,5 +1,6 @@
 package com.bedwarsqol.rewind;
 
+import com.bedwarsqol.bedwars.BedwarsEventClock;
 import com.bedwarsqol.feature.HypixelLocationCodec.Location;
 import com.bedwarsqol.feature.SessionChatLine.Kind;
 import com.bedwarsqol.rewind.RewindGameRules.Classification;
@@ -14,6 +15,7 @@ import org.junit.Test;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -79,6 +81,18 @@ public class RewindGameRulesTest {
         }
         Script location(long t, int seg, Location l) { return take(rules.onLocation(t, seg, l)); }
         Script tick(long t, boolean queue, boolean active) { return take(rules.tick(t, queue, active)); }
+        Script tick(long t, boolean queue, boolean active, BedwarsEventClock.Reading r) {
+            return take(rules.tick(t, queue, active, r));
+        }
+        /** An active-game tick whose sidebar shows {@code line} (the event countdown, or any other line). */
+        Script clock(long t, String line) {
+            return tick(t, false, true, BedwarsEventClock.parse(Collections.singletonList(line)));
+        }
+        /** Active-game ticks every second from {@code from} to {@code to}, counting down to {@code event} due at {@code dueUs}. */
+        Script countdown(long from, long to, String event, long dueUs) {
+            for (long t = from; t <= to; t += S) clock(t, eventLine(event, (dueUs - t) / S));
+            return this;
+        }
         Script idle(long t) { return tick(t, false, false); }
         Script line(long t, Kind k) { return take(rules.onGameLine(t, k)); }
         /** A capture failure latched in the latest boundary's segment. */
@@ -1903,5 +1917,238 @@ public class RewindGameRulesTest {
             assertFalse(c.toString(), c.toString().contains("mini12A"));
         }
         assertNotNull(s.one(CommandType.OPEN).info);
+    }
+
+    // ------------------------------------------------------------------ return to a left game (A4)
+
+    /** The game that is left and returned to: a measured mode (offsets known). */
+    private static final Location GAME = new Location("mini40B", "BEDWARS", null, "BEDWARS_EIGHT_TWO", "Fakeport");
+    private static final Location GAME_OTHER_SERVER =
+            new Location("mini41C", "BEDWARS", null, "BEDWARS_EIGHT_TWO", "Fakeport");
+    private static final Location GAME_OTHER_MODE = new Location("mini40B", "BEDWARS", null, "BEDWARS_FOUR_FOUR", "Fakeport");
+    private static final Location GAME_OTHER_MAP = new Location("mini40B", "BEDWARS", null, "BEDWARS_EIGHT_TWO", "Fakeland");
+    /** Game start 21 s (the active edge), so Diamond II falls due at 381 s and Emerald II at 741 s. */
+    private static final long START = 21 * S;
+    private static final long DIAMOND_II_DUE = START + 360 * S;
+    private static final long EMERALD_II_DUE = START + 720 * S;
+    /** When {@link #leftGame} disconnects. */
+    private static final long LEFT_AT = 201 * S;
+
+    /** The sidebar's event line, {@code <event> in M:SS}. */
+    private static String eventLine(String event, long secondsLeft) {
+        return event + " in " + secondsLeft / 60 + ":" + String.format("%02d", secondsLeft % 60);
+    }
+
+    /** A game on {@code loc} that starts at {@link #START} with the Diamond II countdown, open until {@code untilUs}. */
+    private static Script playing(Location loc, long untilUs) {
+        Script s = new Script().connect(0).boundary(S, 1).location(S + 100_000, 1, loc);
+        s.ticks(2 * S, 20 * S, true, false);
+        s.countdown(START, untilUs, "Diamond II", DIAMOND_II_DUE);
+        assertEquals(START, s.one(CommandType.OPEN).timeUs);
+        return s;
+    }
+
+    /** {@link #playing} until 200 s, then a disconnect: game 1 is left. */
+    private static Script leftGame(Location loc) {
+        Script s = playing(loc, 200 * S).disconnect(LEFT_AT);
+        assertEquals(EndReason.DISCONNECT, s.one(CommandType.CLOSE).endedBy);
+        return s;
+    }
+
+    /**
+     * A new connection at {@code at}: a lobby world (segment 1), then the game server's world (segment 2, at
+     * {@code at + 10 s}) with location {@code loc}. The caller ticks from {@code at + 11 s}.
+     */
+    private static Script rejoin(Script s, long at, Location loc) {
+        s.connect(at).boundary(at + S, 1).location(at + S + 100_000, 1, MAIN);
+        s.ticks(at + 2 * S, at + 9 * S, false, false);
+        return s.boundary(at + 10 * S, 2).location(at + 10 * S + 100_000, 2, loc);
+    }
+
+    private static Command lastOpen(Script s) {
+        List<Command> opens = s.of(CommandType.OPEN);
+        assertEquals("two games opened: " + s.all, 2, opens.size());
+        return opens.get(1);
+    }
+
+    private static void assertNotResumed(Script s) {
+        assertEquals("a new recording: " + s.all, 0L, lastOpen(s).resumeOf);
+    }
+
+    @Test
+    public void aReturnOnANewConnectionToTheSameServerAndClockResumesTheLeftGame() {
+        Script s = rejoin(leftGame(GAME), 230 * S, GAME);
+        long first = s.one(CommandType.OPEN).gameId;
+        s.countdown(241 * S, 241 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals("waits for a second reading", 1, s.count(CommandType.OPEN));
+        s.countdown(242 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        Command open = lastOpen(s);
+        assertEquals(first, open.resumeOf);
+        assertNotEquals("a fresh game id", first, open.gameId);
+        assertEquals("its own start: the return's active edge", 241 * S, open.timeUs);
+        assertRange(open, 2, 2);
+        assertEquals(StartSource.BEDWARS, open.startSource);
+        assertTrue(open.toString(), open.toString().contains("resumeOf=" + first));
+        assertEquals(0L, s.of(CommandType.OPEN).get(0).resumeOf);
+        s.disconnect(300 * S);
+        for (Command c : s.all) {
+            assertFalse(c.toString(), c.toString().contains("mini40B"));
+        }
+    }
+
+    @Test
+    public void lobbyThenTheSameServerOnOneConnectionResumes() {
+        Script s = playing(GAME, 200 * S);
+        s.boundary(201 * S, 2).location(201 * S + 100_000, 2, MAIN);
+        assertEquals(EndReason.LOBBY, s.one(CommandType.CLOSE).endedBy);
+        s.ticks(202 * S, 215 * S, false, false);
+        s.boundary(216 * S, 3).location(216 * S + 100_000, 3, GAME);
+        s.countdown(217 * S, 225 * S, "Diamond II", DIAMOND_II_DUE);
+        Command open = lastOpen(s);
+        assertEquals(s.of(CommandType.OPEN).get(0).gameId, open.resumeOf);
+        assertRange(open, 3, 3);
+        assertEquals(217 * S, open.timeUs);
+    }
+
+    @Test
+    public void aReturnInALaterEventPhaseResumesByTheMeasuredOffsets() {
+        Script s = rejoin(leftGame(GAME), 600 * S, GAME);
+        s.countdown(611 * S, 620 * S, "Emerald II", EMERALD_II_DUE + 2 * S);   // 2 s of drift
+        assertEquals(s.of(CommandType.OPEN).get(0).gameId, lastOpen(s).resumeOf);
+    }
+
+    @Test
+    public void theSwitchTransientBeforeLeavingIsNotTheLeftGamesClock() {
+        // Diamond II counts down to 0:01, the switch's first sample names Emerald II with the old countdown, then the
+        // player leaves. Trusting that sample would compare Emerald II due at 382 s with the real 741 s.
+        Script s = playing(GAME, DIAMOND_II_DUE - S);
+        s.clock(DIAMOND_II_DUE, "Emerald II in 0:01").disconnect(DIAMOND_II_DUE + 500_000);
+        rejoin(s, 600 * S, GAME).countdown(611 * S, 620 * S, "Emerald II", EMERALD_II_DUE);
+        assertEquals(s.of(CommandType.OPEN).get(0).gameId, lastOpen(s).resumeOf);
+    }
+
+    @Test
+    public void aSingleReadingOnReturnIsNotEnough() {
+        Script s = rejoin(leftGame(GAME), 230 * S, GAME);
+        s.clock(241 * S, eventLine("Diamond II", (DIAMOND_II_DUE - 241 * S) / S));
+        s.clock(242 * S, "Emerald II in 0:01");                          // never a stable pair
+        s.tick(243 * S, false, true, null);
+        assertEquals(1, s.count(CommandType.OPEN));
+        s.tick(244 * S, false, true, null);
+        assertNotResumed(s);
+        assertEquals(241 * S, lastOpen(s).timeUs);
+    }
+
+    @Test
+    public void noStableClockReadingWithinThreeSecondsIsANewRecording() {
+        Script s = rejoin(leftGame(GAME), 230 * S, GAME);
+        s.ticks(241 * S, 243 * S, false, true);
+        assertEquals("waits up to 3 s for the clock", 1, s.count(CommandType.OPEN));
+        s.tick(244 * S, false, true);
+        assertNotResumed(s);
+        assertEquals("the start is still the active edge", 241 * S, lastOpen(s).timeUs);
+    }
+
+    @Test
+    public void anotherServerIsANewRecordingOpenedWithoutDelay() {
+        Script s = rejoin(leftGame(GAME), 230 * S, GAME_OTHER_SERVER);
+        s.countdown(241 * S, 241 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals("not a return candidate: opens at the first active tick", 2, s.count(CommandType.OPEN));
+        s.countdown(242 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertNotResumed(s);
+    }
+
+    @Test
+    public void aLaterGameOnTheSameServerModeAndMapIsANewRecording() {
+        // Review B1: game A ended while away; game B on the same server, mode and map started at 990 s, and the
+        // player arrives after its waiting room (no queue seen). Its clock is minutes later than A's.
+        Script s = rejoin(leftGame(GAME), 1000 * S, GAME);
+        s.countdown(1011 * S, 1020 * S, "Diamond II", 990 * S + 360 * S);
+        assertNotResumed(s);
+        Script later = rejoin(leftGame(GAME), 1000 * S, GAME);
+        later.countdown(1011 * S, 1020 * S, "Emerald II", 990 * S + 720 * S);
+        assertNotResumed(later);
+    }
+
+    @Test
+    public void aWaitingRoomSeenBeforeTheGameIsANewRecording() {
+        Script s = rejoin(leftGame(GAME), 230 * S, GAME);
+        s.ticks(241 * S, 250 * S, true, false);
+        s.countdown(251 * S, 251 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals("not a return candidate: opens at the first active tick", 2, s.count(CommandType.OPEN));
+        s.countdown(252 * S, 260 * S, "Diamond II", DIAMOND_II_DUE);
+        assertNotResumed(s);
+    }
+
+    @Test
+    public void anotherModeOrMapIsANewRecording() {
+        for (Location other : new Location[]{GAME_OTHER_MODE, GAME_OTHER_MAP}) {
+            Script s = rejoin(leftGame(GAME), 230 * S, other);
+            s.countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+            assertNotResumed(s);
+        }
+    }
+
+    @Test
+    public void aGameThatHadItsResultIsNeverResumed() {
+        for (Kind k : new Kind[]{Kind.WIN, Kind.LOSS}) {
+            Script s = playing(GAME, 150 * S).line(150 * S, k);
+            s.countdown(151 * S, 160 * S, "Diamond II", DIAMOND_II_DUE).disconnect(161 * S);
+            assertEquals(EndReason.DISCONNECT, s.one(CommandType.CLOSE).endedBy);
+            rejoin(s, 230 * S, GAME).countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+            assertNotResumed(s);
+        }
+    }
+
+    @Test
+    public void aFailedGameIsNeverResumed() {
+        Script s = playing(GAME, 150 * S).clientFail(150 * S, 1);
+        s.countdown(151 * S, 160 * S, "Diamond II", DIAMOND_II_DUE).disconnect(161 * S);
+        assertTrue(s.one(CommandType.CLOSE).failed);
+        rejoin(s, 230 * S, GAME).countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertNotResumed(s);
+    }
+
+    @Test
+    public void onlyWithinSixtyMinutesOfLeaving() {
+        // An event with no measured offset and a far due time, so only the window differs between the two returns.
+        long due = START + 99 * 60 * S;
+        for (boolean late : new boolean[]{false, true}) {
+            Script s = playing(GAME, START);
+            s.countdown(START + S, 200 * S, "Game End", due).disconnect(LEFT_AT);
+            long at = LEFT_AT + (late ? 61 : 59) * 60 * S - 11 * S;
+            rejoin(s, at, GAME).countdown(at + 11 * S, at + 20 * S, "Game End", due);
+            long first = s.of(CommandType.OPEN).get(0).gameId;
+            assertEquals(late ? "61 min: a new recording" : "59 min: resumed", late ? 0L : first, lastOpen(s).resumeOf);
+        }
+    }
+
+    @Test
+    public void anUnmeasuredModeResumesOnlyOnTheSameEvent() {
+        Location solo = BW_A;                                             // BEDWARS_EIGHT_ONE: no measured offsets
+        Script same = rejoin(leftGame(solo), 230 * S, solo);
+        same.countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals(same.of(CommandType.OPEN).get(0).gameId, lastOpen(same).resumeOf);
+        Script other = rejoin(leftGame(solo), 600 * S, solo);
+        other.countdown(611 * S, 620 * S, "Emerald II", EMERALD_II_DUE);
+        assertNotResumed(other);
+    }
+
+    @Test
+    public void aSidebarOnlyGameIsNeverResumed() {
+        Script s = new Script().connect(0).boundary(S, 1);                // no location ever
+        s.ticks(2 * S, 20 * S, true, false);
+        s.countdown(START, 200 * S, "Diamond II", DIAMOND_II_DUE);
+        assertEquals(Classification.SIDEBAR, s.one(CommandType.OPEN).info.classification);
+        s.disconnect(LEFT_AT);
+        rejoin(s, 230 * S, GAME).countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertNotResumed(s);
+    }
+
+    @Test
+    public void recordGamesOffForgetsTheLeftGame() {
+        Script s = leftGame(GAME).record(210 * S, false).record(211 * S, true);
+        rejoin(s, 230 * S, GAME).countdown(241 * S, 250 * S, "Diamond II", DIAMOND_II_DUE);
+        assertNotResumed(s);
     }
 }
