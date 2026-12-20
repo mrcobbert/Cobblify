@@ -72,7 +72,8 @@ public final class TeamUpgradesWatch {
             if (channel == null) return;
             // A new connection: locations from the last one say nothing about this one. On the client thread,
             // ahead of this connection's first world load.
-            FeatureTasks.schedule(PlaybackGate.ticket(), () -> LIFECYCLE.connectionReset());
+            final PlaybackGate.Ticket ticket = PlaybackGate.ticket(); // of the moment the connection began
+            FeatureTasks.schedule(ticket, () -> LIFECYCLE.connectionReset());
             if (channel.pipeline().get(HANDLER_NAME) != null) return;
             channel.pipeline().addBefore("packet_handler", HANDLER_NAME, new LocationTap());
         } catch (RuntimeException e) {
