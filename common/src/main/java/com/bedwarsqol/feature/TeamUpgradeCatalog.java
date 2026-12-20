@@ -26,6 +26,8 @@ public final class TeamUpgradeCatalog {
     public static final String HEAL_POOL = "Heal Pool";
     public static final String CUSHIONED_BOOTS = "Cushioned Boots";
     public static final String DRAGON_BUFF = "Dragon Buff";
+    /** Armed mode only. */
+    public static final String DEADSHOT = "DeadShot";
 
     public static final String BLINDNESS_TRAP = "Blindness Trap";
     public static final String COUNTER_OFFENSIVE_TRAP = "Counter-Offensive Trap";
@@ -45,7 +47,10 @@ public final class TeamUpgradeCatalog {
         public final int baseTiers;
         /** True when each tier has its own name that replaces the upgrade name (the forge). */
         public final boolean namedTiers;
-        /** Retired upgrade: accepted when seen, never listed when not owned. */
+        /**
+         * Retired (Dragon Buff) or mode-only (DeadShot) upgrade: accepted when seen, never listed when not
+         * owned, and left alone by the Max Team Upgrades modifier.
+         */
         public final boolean legacy;
         private final String[] tierNames;
         private final int[] eight;
@@ -127,7 +132,10 @@ public final class TeamUpgradeCatalog {
                     new String[]{"Cushioned Boots I", "Cushioned Boots II"},
                     new int[]{1, 2}, new int[]{2, 4}),
             new Upgrade(DRAGON_BUFF, 1, false, true,
-                    new String[]{"Dragon Buff"}, new int[]{5}, new int[]{5})));
+                    new String[]{"Dragon Buff"}, new int[]{5}, new int[]{5}),
+            new Upgrade(DEADSHOT, 4, false, true,
+                    new String[]{"DeadShot I", "DeadShot II", "DeadShot III", "DeadShot IV"},
+                    new int[]{3, 5, 7, 10}, new int[]{3, 5, 7, 10})));
 
     private static final List<Trap> TRAPS = Collections.unmodifiableList(Arrays.asList(
             new Trap(BLINDNESS_TRAP, "It's a trap!"),
@@ -138,7 +146,7 @@ public final class TeamUpgradeCatalog {
     private static final List<String> STANDARD_MODES = Collections.unmodifiableList(Arrays.asList(
             "BEDWARS_EIGHT_ONE", "BEDWARS_EIGHT_TWO", "BEDWARS_FOUR_THREE", "BEDWARS_FOUR_FOUR", "BEDWARS_TWO_FOUR"));
 
-    /** Upgrades in shop order, the retired Dragon Buff last. */
+    /** Upgrades in shop order, then the retired Dragon Buff and Armed's DeadShot. */
     public static List<Upgrade> upgrades() {
         return UPGRADES;
     }

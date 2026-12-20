@@ -13,8 +13,10 @@ import java.util.Map;
  * state belongs to).
  *
  * <ul>
- *   <li>Purchase: sets that upgrade's tier, a lower tier never replacing a higher one; a trap is
- *       appended (a purchase into a full queue proves a trigger was missed, so the head goes).</li>
+ *   <li>Purchase: sets that upgrade's tier, a lower tier never replacing a higher one; an upgrade
+ *       named without a tier goes up by one, never past its top tier; a trap is appended (a purchase
+ *       into a full queue proves a trigger was missed, so the head goes).</li>
+ *   <li>Max Team Upgrades: every current standard upgrade goes to its top tier.</li>
  *   <li>Trap fired: removes the first queued trap of that name, else the head. Any second fired
  *       signal within 5 s is the same trigger (Hypixel spaces triggers about 30 s apart).</li>
  *   <li>Trap removed: removes the last queued trap of that name.</li>
@@ -63,11 +65,15 @@ public final class TeamUpgradeState {
             case PURCHASE: purchase(e.item, now); break;
             case TRAP_FIRED: trapFired(e.item, now); break;
             case TRAP_REMOVED: trapRemoved(e.item, now); break;
+            case MAX_UPGRADES: maxUpgrades(); break;
             default: break;
         }
     }
 
-    /** A purchase of {@code item}, a catalogue upgrade tier or trap name (legacy names accepted). */
+    /**
+     * A purchase of {@code item}: a trap name (legacy names accepted), an upgrade key (tierless: one tier
+     * up, at most the top tier the catalogue or the shop window knows), or an exact tier name.
+     */
     public void purchase(String item, long now) {
         if (item == null) return;
         String trap = TeamUpgradeCatalog.trapName(item);
@@ -76,8 +82,21 @@ public final class TeamUpgradeState {
             traps.add(trap);
             return;
         }
+        TeamUpgradeCatalog.Upgrade u = TeamUpgradeCatalog.upgrade(item);
+        if (u != null && !u.namedTiers) {
+            int top = Math.max(u.baseTiers, learnedTierCount(u.key));
+            raise(u.key, Math.min(tier(u.key) + 1, top));
+            return;
+        }
         TeamUpgradeCatalog.Tiered t = TeamUpgradeCatalog.upgradeTier(item);
         if (t != null) raise(t.upgrade.key, t.tier);
+    }
+
+    /** The Max Team Upgrades modifier: every current standard upgrade at its top tier (raises only). */
+    public void maxUpgrades() {
+        for (TeamUpgradeCatalog.Upgrade u : TeamUpgradeCatalog.upgrades()) {
+            if (!u.legacy) raise(u.key, u.baseTiers);
+        }
     }
 
     /** A trap went off: {@code trap} names it, or null when only "a trap" is known. */

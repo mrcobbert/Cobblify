@@ -50,6 +50,74 @@ public class TeamUpgradeStateTest {
     }
 
     @Test
+    public void anExplicitTierSeenTwiceStaysThatTier() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Reinforced Armor II", 0);
+        s.purchase("Reinforced Armor II", 0);
+        assertEquals(2, s.tier("Reinforced Armor"));
+        s.purchase("DeadShot II", 0);
+        s.purchase("DeadShot II", 0);
+        assertEquals(2, s.tier("DeadShot"));
+    }
+
+    @Test
+    public void aTierlessPurchaseGoesUpByOneAndStopsAtTheTop() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Reinforced Armor", 0);
+        assertEquals(1, s.tier("Reinforced Armor"));
+        s.purchase("Reinforced Armor III", 0);
+        s.purchase("Reinforced Armor", 0);
+        assertEquals(4, s.tier("Reinforced Armor"));
+        s.purchase("Reinforced Armor", 0);
+        assertEquals(4, s.tier("Reinforced Armor"));
+        s.purchase("DeadShot", 0);
+        s.purchase("DeadShot", 0);
+        assertEquals(2, s.tier("DeadShot"));
+        s.purchase("Heal Pool", 0);
+        s.purchase("Heal Pool", 0);
+        assertEquals(1, s.tier("Heal Pool"));
+    }
+
+    @Test
+    public void sharpenedSwordsTwiceStaysOneUntilTheShopShowsASecondTier() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Sharpened Swords", 0);
+        s.purchase("Sharpened Swords", 0);
+        assertEquals(1, s.tier("Sharpened Swords"));
+        s.purchase("Sharpened Swords II", 0);
+        assertEquals(2, s.tier("Sharpened Swords"));
+
+        TeamUpgradeState t = new TeamUpgradeState();
+        List<Slot> one = new ArrayList<Slot>();
+        one.add(TeamUpgradeShopTest.slot("§aSharpened Swords", 1,
+                "§aTier 1: Sharpness I§7, §b4 Diamonds", "§7Tier 2: Sharpness II§7, §b16 Diamonds"));
+        t.snapshot(TeamUpgradeShop.parse("Upgrades & Traps", one), 0);
+        assertEquals(1, t.tier("Sharpened Swords"));
+        t.purchase("Sharpened Swords", 0);
+        assertEquals(2, t.tier("Sharpened Swords"));
+        t.purchase("Sharpened Swords", 0);
+        assertEquals(2, t.tier("Sharpened Swords"));
+    }
+
+    @Test
+    public void maxUpgradesRaisesEveryStandardUpgradeOnly() {
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.purchase("Blindness Trap", 0);
+        s.apply(TeamUpgradeChat.classify("- Max Team Upgrades", "- Max Team Upgrades", null), 0);
+        assertEquals(1, s.tier("Sharpened Swords"));
+        assertEquals(4, s.tier("Reinforced Armor"));
+        assertEquals(2, s.tier("Maniac Miner"));
+        assertEquals(4, s.tier("Forge"));
+        assertEquals(1, s.tier("Heal Pool"));
+        assertEquals(2, s.tier("Cushioned Boots"));
+        assertEquals(0, s.tier("DeadShot"));
+        assertEquals(0, s.tier("Dragon Buff"));
+        assertEquals(traps("Blindness Trap"), s.traps());
+        s.maxUpgrades();
+        assertEquals(4, s.tier("Reinforced Armor"));
+    }
+
+    @Test
     public void unknownPurchaseChangesNothing() {
         TeamUpgradeState s = new TeamUpgradeState();
         s.purchase("Wool", 0);
