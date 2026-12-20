@@ -370,6 +370,36 @@ public class TeamUpgradeStateTest {
     }
 
     @Test
+    public void aBuyerRemovalBetweenTheTitleAndTheNameIsNotUndone() {
+        // review code-2 I1
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        title(s, 1000);                              // head (Blindness) taken for now
+        s.apply(TeamUpgradeChat.classify("Removed Blindness Trap from the queue!",
+                "§cRemoved §6Blindness Trap §cfrom the queue!", null), 1005);
+        subtitle(s, "Miner Fatigue Trap", 1010);     // the trap that fired
+        assertEquals(traps(), s.traps());
+        assertEquals("Miner Fatigue Trap", s.firedTrap(1010));
+    }
+
+    @Test
+    public void aBuyerRemovalOfAnotherTrapBetweenTheTitleAndTheNameKeepsTheHead() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap", "Reveal Trap");
+        title(s, 1000);
+        s.trapRemoved("Reveal Trap", 1005);
+        subtitle(s, "Miner Fatigue Trap", 1010);
+        assertEquals(traps("Blindness Trap"), s.traps());
+    }
+
+    @Test
+    public void aBuyerRemovalOfTheTitleTakenHeadWithNoNameLeavesItGoneOnce() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        title(s, 1000);
+        s.trapRemoved("Blindness Trap", 1005);
+        assertEquals(traps("Miner Fatigue Trap"), s.traps());
+        assertNull(s.firedTrap(1005));
+    }
+
+    @Test
     public void firedOnAnEmptyQueueIsHarmless() {
         TeamUpgradeState s = new TeamUpgradeState();
         s.trapFired(null, 1000);

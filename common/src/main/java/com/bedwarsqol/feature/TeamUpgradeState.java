@@ -173,7 +173,18 @@ public final class TeamUpgradeState {
     public void trapRemoved(String trap, long now) {
         if (trap == null) return;
         int i = traps.lastIndexOf(trap);
-        if (i >= 0) traps.remove(i);
+        if (i >= 0) {
+            traps.remove(i);
+            return;
+        }
+        // Not queued, but it is the head a title took for now: the buyer's removal is why it is gone,
+        // so the trigger's name, when it comes, must not put it back (and it did not fire).
+        if (triggerName == null && trap.equals(triggerRemoved)) {
+            triggerRemoved = null;
+            triggerRemovedIndex = -1;
+            firedTrap = null;
+            firedIndex = -1;
+        }
     }
 
     /**
