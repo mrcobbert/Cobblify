@@ -130,14 +130,33 @@ public final class HypixelContext {
         if (board == null) return false;
         ScoreObjective sidebar = board.getObjectiveInDisplaySlot(1);
         if (sidebar == null) return false;
+        return SplitEngine.isQueueBoard(stripFormatting(sidebar.getDisplayName()),
+                board.getObjectiveInDisplaySlot(2) != null, lines(board, sidebar));
+    }
+
+    /**
+     * The current sidebar's lines as shown, formatting stripped, in display order; empty with no world, no board or
+     * no sidebar. Rewind reads the running game's event countdown from them.
+     */
+    public static List<String> sidebarLines() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.theWorld == null) return new ArrayList<String>();
+        Scoreboard board = mc.theWorld.getScoreboard();
+        if (board == null) return new ArrayList<String>();
+        ScoreObjective sidebar = board.getObjectiveInDisplaySlot(1);
+        if (sidebar == null) return new ArrayList<String>();
+        return lines(board, sidebar);
+    }
+
+    /** Every line of {@code sidebar} (team prefix + name + suffix), formatting stripped. */
+    private static List<String> lines(Scoreboard board, ScoreObjective sidebar) {
         List<String> lines = new ArrayList<String>();
         for (net.minecraft.scoreboard.Score score : board.getSortedScores(sidebar)) {
             ScorePlayerTeam team = board.getPlayersTeam(score.getPlayerName());
             lines.add(EnumChatFormatting.getTextWithoutFormattingCodes(
                     ScorePlayerTeam.formatPlayerName(team, score.getPlayerName())));
         }
-        return SplitEngine.isQueueBoard(stripFormatting(sidebar.getDisplayName()),
-                board.getObjectiveInDisplaySlot(2) != null, lines);
+        return lines;
     }
 
     /**
@@ -170,16 +189,7 @@ public final class HypixelContext {
 
     /** The text after {@code label} on the first sidebar line containing it, trimmed; {@code null} if none. */
     private static String sidebarValue(String label) {
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc == null || mc.theWorld == null) return null;
-        Scoreboard board = mc.theWorld.getScoreboard();
-        if (board == null) return null;
-        ScoreObjective sidebar = board.getObjectiveInDisplaySlot(1);
-        if (sidebar == null) return null;
-        for (net.minecraft.scoreboard.Score score : board.getSortedScores(sidebar)) {
-            ScorePlayerTeam team = board.getPlayersTeam(score.getPlayerName());
-            String line = EnumChatFormatting.getTextWithoutFormattingCodes(
-                    ScorePlayerTeam.formatPlayerName(team, score.getPlayerName()));
+        for (String line : sidebarLines()) {
             if (line == null) continue;
             int i = line.indexOf(label);
             if (i < 0) continue;

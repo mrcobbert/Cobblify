@@ -1,5 +1,6 @@
 package com.bedwarsqol.rewind;
 
+import com.bedwarsqol.bedwars.BedwarsEventClock;
 import com.bedwarsqol.feature.HypixelLocationCodec.Location;
 import com.bedwarsqol.feature.SessionChatLine;
 import com.bedwarsqol.rewind.MarkerRules.Marker;
@@ -84,6 +85,17 @@ import java.util.Locale;
  * verdict, or a new connection. A run whose first boundary passed while capture was latched holds no
  * packets and is skipped; other failures never skip the next run.
  *
+ * <p><b>Return to a left game.</b> A Bed Wars game left without a result (disconnect, lobby or another server; not
+ * failed, its server known from a location) is remembered in memory for {@link #RESUME_WINDOW_US}, with the game's own
+ * clock: the sidebar's next event and when it falls due ({@link BedwarsEventClock}). A sample counts only when it is
+ * stable (two consecutive ticks of this visit's sidebar name the same event, due within 2 s, with more than 2 s left).
+ * A later Bed Wars visit on the same server, mode and map that never showed the waiting room is a return candidate:
+ * its OPEN waits up to {@link #RESUME_CLOCK_WAIT_US} for a stable sample, and it is a return when that sample's due
+ * time (same event) or game start estimate (both events measured for the mode) is within {@link #CLOCK_TOLERANCE_US}
+ * of the left game's. A return's OPEN carries {@link Command#resumeOf}; it still gets a fresh game id and its own
+ * start. Anything else opens as a new game, as before, and a visit that is not a candidate opens without delay. The
+ * memory goes at any OPEN, Record Games off, or a close that does not qualify.
+ *
  * <p><b>Settings.</b> Record off closes the game, drops pending segments and removes the handler;
  * recording resumes only at a connection started with it on. A server connection that is not recorded still
  * follows its worlds, locations and sidebar for {@link #entryState()} (whether the run is a lobby, code review 2,
@@ -110,6 +122,16 @@ public final class RewindGameRules {
     public static final long GAME_CAP_US = 2 * 3600 * SECOND_US;
     /** Location events kept for the stats file. */
     public static final int LOCATION_LOG_CAP = 16;
+    /** A return candidate's OPEN waits this long for its first stable clock reading. */
+    public static final long RESUME_CLOCK_WAIT_US = 3 * SECOND_US;
+    /** A return's clock (due time, or game start estimate) agrees with the left game's within this. */
+    public static final long CLOCK_TOLERANCE_US = 15 * SECOND_US;
+    /** A left game can be returned to for this long after it closed. */
+    public static final long RESUME_WINDOW_US = 60 * 60 * SECOND_US;
+    /** Two consecutive clock readings are stable when their due times differ by at most this ... */
+    private static final long CLOCK_STABLE_US = 2 * SECOND_US;
+    /** ... and the later one shows more than this many seconds left. */
+    private static final int CLOCK_MIN_LEFT_S = 2;
 
     /** Location verdict codes as logged in the stats file. */
     public static final int VERDICT_LOBBY = 1;
@@ -301,6 +323,46 @@ public final class RewindGameRules {
     }
 
     /**
+     * How a Bed Wars run that opened compared with the game that was left (PLAN "Wiring", last bullet): booleans and
+     * counts only, never a server, mode or map name, so it can go to the DiagLog as is ({@link #toString()}).
+     */
+    public static final class ResumeDecision {
+        /** The clock comparison: equal within the tolerance, not, not comparable (no measured offset), no reading. */
+        public enum Clock { MATCH, DIFFER, UNMEASURED, NONE }
+
+        public final boolean resume;
+        public final boolean sameServer;
+        public final boolean queueSeen;
+        public final boolean sameMode;
+        public final boolean sameMap;
+        public final Clock clock;
+        /** Whole seconds between the compared due times or game starts; -1 when not compared. */
+        public final long clockDiffS;
+        /** Whole seconds since the left game closed. */
+        public final long ageS;
+
+        ResumeDecision(boolean resume, boolean sameServer, boolean queueSeen, boolean sameMode, boolean sameMap,
+                       Clock clock, long clockDiffS, long ageS) {
+            this.resume = resume;
+            this.sameServer = sameServer;
+            this.queueSeen = queueSeen;
+            this.sameMode = sameMode;
+            this.sameMap = sameMap;
+            this.clock = clock;
+            this.clockDiffS = clockDiffS;
+            this.ageS = ageS;
+        }
+
+        @Override
+        public String toString() {
+            return "resume=" + resume + " server=" + (sameServer ? "match" : "differ") + " queue="
+                    + (queueSeen ? "seen" : "unseen") + " mode=" + (sameMode ? "match" : "differ") + " map="
+                    + (sameMap ? "match" : "differ") + " clock=" + clock.name().toLowerCase(Locale.ROOT)
+                    + " clockDiffS=" + clockDiffS + " ageS=" + ageS;
+        }
+    }
+
+    /**
      * One instruction for the wiring. Fields not used by a type keep their defaults (segments -1,
      * nulls, false).
      */
@@ -332,10 +394,22 @@ public final class RewindGameRules {
          * 0 when it applies to no game yet (a pending run's, or held by an undecided candidate; code review 3, I3).
          */
         public final long gameId;
+        /** OPEN: the game id of the left game this one returns to ({@link #gameId} is still new); 0 for none. */
+        public final long resumeOf;
+        /** OPEN of a Bed Wars run while a left game was remembered: how it compared (for the DiagLog); else null. */
+        public final ResumeDecision resume;
 
         private Command(CommandType type, int firstSegment, int lastSegment, long timeUs, StartSource startSource,
                         GameInfo info, List<MarkerEvent> markers, boolean keyMarked, Marker marker,
                         EndReason endedBy, Result result, boolean failed, RunStats stats, long gameId) {
+            this(type, firstSegment, lastSegment, timeUs, startSource, info, markers, keyMarked, marker, endedBy, result,
+                    failed, stats, gameId, 0L, null);
+        }
+
+        private Command(CommandType type, int firstSegment, int lastSegment, long timeUs, StartSource startSource,
+                        GameInfo info, List<MarkerEvent> markers, boolean keyMarked, Marker marker,
+                        EndReason endedBy, Result result, boolean failed, RunStats stats, long gameId,
+                        long resumeOf, ResumeDecision resume) {
             this.type = type;
             this.firstSegment = firstSegment;
             this.lastSegment = lastSegment;
@@ -350,6 +424,8 @@ public final class RewindGameRules {
             this.failed = failed;
             this.stats = stats;
             this.gameId = gameId;
+            this.resumeOf = resumeOf;
+            this.resume = resume;
         }
 
         static Command simple(CommandType type) {
@@ -370,7 +446,7 @@ public final class RewindGameRules {
                 case OPEN:
                     sb.append(" game=").append(gameId).append(" start=").append(timeUs).append(' ').append(startSource)
                             .append(' ').append(info).append(" markers=").append(markers).append(" keyMarked=")
-                            .append(keyMarked);
+                            .append(keyMarked).append(" resumeOf=").append(resumeOf);
                     break;
                 case INFO:
                     sb.append(" game=").append(gameId).append(' ').append(info);
@@ -447,6 +523,15 @@ public final class RewindGameRules {
         /** Hypixel's replay viewer ({@code serverType} REPLAY): its lobby verdict is never overridden (R2, Q5). */
         boolean replay;
         final List<MarkerEvent> pendingMarkers = new ArrayList<MarkerEvent>();
+        /** The sidebar showed the Bed Wars waiting room while it was this visit's. */
+        boolean sawQueue;
+        /** While OPEN: the latest stable clock reading's event (null: none yet), its due time and the game start it implies. */
+        String clockEvent;
+        long clockDueUs;
+        /** {@link #NO_TIME} when the event has no measured offset for this mode. */
+        long clockStartUs = NO_TIME;
+        /** A return candidate's OPEN has waited for its clock since then ({@link #NO_TIME}: not waiting). */
+        long resumeWaitFromUs = NO_TIME;
 
         Visit(int seg, long startUs) {
             this.firstSeg = seg;
@@ -478,7 +563,36 @@ public final class RewindGameRules {
         }
     }
 
+    /**
+     * The Bed Wars game left without a result, kept across connections until a return to it, any OPEN, Record Games
+     * off, a close that does not qualify, or {@link #RESUME_WINDOW_US}. Its server name never leaves this class.
+     */
+    private static final class Left {
+        final long gameId;
+        final String server;
+        final String mode;
+        final String map;
+        final long closedAtUs;
+        final String clockEvent;
+        final long clockDueUs;
+        /** {@link #NO_TIME}: the event had no measured offset. */
+        final long clockStartUs;
+
+        Left(long gameId, String server, String mode, String map, long closedAtUs, String clockEvent, long clockDueUs,
+             long clockStartUs) {
+            this.gameId = gameId;
+            this.server = server;
+            this.mode = mode;
+            this.map = map;
+            this.closedAtUs = closedAtUs;
+            this.clockEvent = clockEvent;
+            this.clockDueUs = clockDueUs;
+            this.clockStartUs = clockStartUs;
+        }
+    }
+
     private static final int NONE = Integer.MAX_VALUE;
+    private static final long NO_TIME = Long.MIN_VALUE;
 
     private final List<Command> out = new ArrayList<Command>();
 
@@ -495,6 +609,14 @@ public final class RewindGameRules {
     private boolean bwActive;
     private boolean prevActive;
     private long activeEdgeUs = Long.MIN_VALUE;
+    /** The previous tick's clock reading of the latest world (null: none), for the stability check. */
+    private String clockPrevEvent;
+    private long clockPrevDueUs;
+    /** The latest tick's stable clock reading of this visit's sidebar (null: none) and its due time. */
+    private String clockEvent;
+    private long clockDueUs;
+    /** The game that was left, while a return to it is possible (null: none). Not cleared by a new connection. */
+    private Left left;
 
     private boolean anyBoundary;
     private int lastBoundarySeg;
@@ -574,6 +696,7 @@ public final class RewindGameRules {
 
     /** Record Games (or the Rewind module) changed. Off applies now; on from the next connection. */
     public List<Command> onRecordSetting(long nowUs, boolean on) {
+        if (!on) left = null;                                    // no return across Record Games off
         if (on || !active) return flush();
         advance(nowUs);
         observeFrom(nowUs);                                      // the entry state outlives recording (review 2, I4)
@@ -611,6 +734,8 @@ public final class RewindGameRules {
         advance(nowUs);
         recordBoundary(segment, nowUs);
         sidebarValid = false;
+        clockPrevEvent = null;
+        clockEvent = null;
         if (singlePlayer) {
             singlePlayerBoundary(nowUs, segment);
             applyPendingFailure(nowUs, segment);
@@ -662,11 +787,18 @@ public final class RewindGameRules {
         return flush();
     }
 
+    /** {@link #tick(long, boolean, boolean, BedwarsEventClock.Reading)} with no event line on the sidebar. */
+    public List<Command> tick(long nowUs, boolean bedwarsQueue, boolean bedwarsActive) {
+        return tick(nowUs, bedwarsQueue, bedwarsActive, null);
+    }
+
     /**
      * Client tick: timers plus the existing Bed Wars sidebar detection ({@code isInBedwarsQueue},
-     * {@code isInActiveBedwarsGame}). Flags count only once a tick follows the latest boundary.
+     * {@code isInActiveBedwarsGame}) and the sidebar's event countdown ({@code reading}, null when none). Flags count
+     * only once a tick follows the latest boundary.
      */
-    public List<Command> tick(long nowUs, boolean bedwarsQueue, boolean bedwarsActive) {
+    public List<Command> tick(long nowUs, boolean bedwarsQueue, boolean bedwarsActive,
+                              BedwarsEventClock.Reading reading) {
         if (!active) {
             observeTick(nowUs, bedwarsQueue, bedwarsActive);
             return flush();
@@ -676,7 +808,9 @@ public final class RewindGameRules {
         bwQueue = bedwarsQueue;
         bwActive = bedwarsActive;
         sidebarValid = true;
+        readClock(nowUs, reading);
         advance(nowUs);
+        keepClock();
         return flush();
     }
 
@@ -968,6 +1102,8 @@ public final class RewindGameRules {
         bwActive = false;
         prevActive = false;
         activeEdgeUs = Long.MIN_VALUE;
+        clockPrevEvent = null;
+        clockEvent = null;
         anyBoundary = false;
         lastBoundarySeg = 0;
         boundaryCount = 0;
@@ -1144,6 +1280,7 @@ public final class RewindGameRules {
 
         // While a candidate is undecided the sidebar shows its world, not this visit's.
         boolean sidebarBedwars = cand == null && sidebarValid && (bwQueue || bwActive);
+        if (cand == null && sidebarValid && bwQueue) visit.sawQueue = true;
         switch (visit.state) {
             case UNCLASSIFIED:
                 if (sidebarBedwars && nowUs - visit.startUs >= LOCATION_WAIT_US) {
@@ -1180,9 +1317,24 @@ public final class RewindGameRules {
         if (visit.state == State.BEDWARS_PENDING && sidebarValid && bwActive && visitIsCurrent) {
             if (cand != null) mergeCandidate(nowUs);
             if (visit.state == State.BEDWARS_PENDING) {          // a failure in the merged candidate fails it
-                // The rising edge; if the game was already active when the visit began, its start.
-                visit.gameStartUs = activeEdgeUs >= visit.startUs ? activeEdgeUs : visit.startUs;
-                open(nowUs, StartSource.BEDWARS);
+                Left remembered = left;                          // for the decision line, even past the window
+                Left l = returnCandidate(nowUs);
+                long resumeOf = 0L;
+                boolean wait = false;
+                if (l != null) {
+                    if (visit.resumeWaitFromUs == NO_TIME) visit.resumeWaitFromUs = nowUs;
+                    if (clockEvent != null) {
+                        if (sameGameClock(l)) resumeOf = l.gameId;
+                    } else {
+                        wait = nowUs - visit.resumeWaitFromUs < RESUME_CLOCK_WAIT_US;
+                    }
+                }
+                if (!wait) {
+                    // The rising edge; if the game was already active when the visit began, its start.
+                    visit.gameStartUs = activeEdgeUs >= visit.startUs ? activeEdgeUs : visit.startUs;
+                    open(nowUs, StartSource.BEDWARS, resumeOf,
+                            remembered == null ? null : decision(nowUs, remembered, resumeOf != 0L));
+                }
             }
         } else if (visit.state == State.SERVER_PENDING) {
             long liveUntil = visitIsCurrent ? nowUs : cand.firstUs; // a pending switch may have ended it
@@ -1500,6 +1652,7 @@ public final class RewindGameRules {
         }
         boolean f = !discard && (failed || visit.failPending);
         EndReason why = f ? EndReason.FAILED : reason;
+        left = leftGame(nowUs, why, f);
         // Code review 3, I1: a close that fell due earlier ends at its due time, unless a segment was JOINed after it.
         long due = closeDueAt(visit);
         long endUs = due <= nowUs && visit.lastJoinUs < due ? due : nowUs;
@@ -1555,10 +1708,16 @@ public final class RewindGameRules {
     }
 
     private void open(long nowUs, StartSource source) {
+        open(nowUs, source, 0L, null);
+    }
+
+    /** {@code resumeOf}: the left game this one returns to, 0 for none; {@code decision}: how it compared, or null. */
+    private void open(long nowUs, StartSource source, long resumeOf, ResumeDecision decision) {
         if (visit.skip) {
             skipRun();
             return;
         }
+        left = null;                                             // any OPEN ends the chance of a return
         if (source == StartSource.SINGLEPLAYER) visit.gameStartUs = nowUs;
         visit.state = State.OPEN;
         visit.source = source;
@@ -1569,7 +1728,99 @@ public final class RewindGameRules {
                 : Collections.unmodifiableList(new ArrayList<MarkerEvent>(visit.pendingMarkers));
         visit.pendingMarkers.clear();
         out.add(new Command(CommandType.OPEN, visit.firstSeg, visit.lastSeg, visit.gameStartUs, source, info(),
-                markers, visit.keyMarked, null, null, null, false, null, visit.gameId));
+                markers, visit.keyMarked, null, null, null, false, null, visit.gameId, resumeOf, decision));
+    }
+
+    // ---- return to a left game
+
+    /**
+     * This tick's reading of the latest world's sidebar. It counts (becomes {@link #clockEvent}) only when stable: the
+     * previous tick read the same event with a due time at most {@link #CLOCK_STABLE_US} away, and more than
+     * {@link #CLOCK_MIN_LEFT_S} seconds are left. Only this visit's sidebar is read (no undecided candidate).
+     */
+    private void readClock(long nowUs, BedwarsEventClock.Reading r) {
+        clockEvent = null;
+        if (r == null || r.event == null || cand != null) {
+            clockPrevEvent = null;
+            return;
+        }
+        long due = nowUs + r.secondsLeft * SECOND_US;
+        if (r.event.equals(clockPrevEvent) && Math.abs(due - clockPrevDueUs) <= CLOCK_STABLE_US
+                && r.secondsLeft > CLOCK_MIN_LEFT_S) {
+            clockEvent = r.event;
+            clockDueUs = due;
+        }
+        clockPrevEvent = r.event;
+        clockPrevDueUs = due;
+    }
+
+    /** An open game keeps its latest stable clock reading, and the start it implies when the offset was measured. */
+    private void keepClock() {
+        if (visit == null || visit.state != State.OPEN || cand != null || !sidebarValid || clockEvent == null) return;
+        visit.clockEvent = clockEvent;
+        visit.clockDueUs = clockDueUs;
+        int offset = BedwarsEventClock.offsetSeconds(visit.mode, clockEvent);
+        visit.clockStartUs = offset >= 0 ? clockDueUs - offset * SECOND_US : NO_TIME;
+    }
+
+    /** What closing the current game leaves to return to: a Bed Wars game left without a result, or nothing. */
+    private Left leftGame(long nowUs, EndReason why, boolean failed) {
+        Visit v = visit;
+        boolean leaving = why == EndReason.DISCONNECT || why == EndReason.LOBBY || why == EndReason.SERVER;
+        if (v.source != StartSource.BEDWARS || v.result != null || failed || !leaving || v.server == null
+                || v.clockEvent == null) {
+            return null;
+        }
+        return new Left(v.gameId, v.server, v.mode, v.map, nowUs, v.clockEvent, v.clockDueUs, v.clockStartUs);
+    }
+
+    /**
+     * The left game when the pending Bed Wars visit may be a return to it: same server, mode and map (all known), no
+     * waiting room seen, within {@link #RESUME_WINDOW_US}. Null otherwise; it then opens as it always did.
+     */
+    private Left returnCandidate(long nowUs) {
+        if (left != null && nowUs - left.closedAtUs > RESUME_WINDOW_US) left = null;
+        Left l = left;
+        if (l == null || visit.server == null || visit.sawQueue) return null;
+        if (!visit.server.equals(l.server)) return null;
+        if (visit.mode == null || !visit.mode.equals(l.mode)) return null;
+        if (visit.map == null || !visit.map.equals(l.map)) return null;
+        return l;
+    }
+
+    /**
+     * The stable reading ({@link #clockEvent}) is the left game's clock: the same event due within
+     * {@link #CLOCK_TOLERANCE_US}, or another event whose measured offset for this mode gives a game start within it of
+     * the left game's (also measured). Anything else is not.
+     */
+    private boolean sameGameClock(Left l) {
+        long diff = clockDiffUs(l);
+        return diff >= 0 && diff <= CLOCK_TOLERANCE_US;
+    }
+
+    /**
+     * How far the stable reading ({@link #clockEvent}, not null) is from the left game's clock: the due times of the
+     * same event, or else the game starts implied by measured offsets; -1 when there is nothing to compare.
+     */
+    private long clockDiffUs(Left l) {
+        if (clockEvent.equals(l.clockEvent)) return Math.abs(clockDueUs - l.clockDueUs);
+        int offset = BedwarsEventClock.offsetSeconds(visit.mode, clockEvent);
+        if (offset < 0 || l.clockStartUs == NO_TIME) return -1L;
+        return Math.abs(clockDueUs - offset * SECOND_US - l.clockStartUs);
+    }
+
+    /** The current visit, opening now, against the remembered left game {@code l}: booleans and counts only. */
+    private ResumeDecision decision(long nowUs, Left l, boolean resume) {
+        ResumeDecision.Clock clock = ResumeDecision.Clock.NONE;
+        long diffUs = -1L;
+        if (clockEvent != null) {
+            diffUs = clockDiffUs(l);
+            clock = diffUs < 0 ? ResumeDecision.Clock.UNMEASURED
+                    : diffUs <= CLOCK_TOLERANCE_US ? ResumeDecision.Clock.MATCH : ResumeDecision.Clock.DIFFER;
+        }
+        return new ResumeDecision(resume, visit.server != null && visit.server.equals(l.server), visit.sawQueue,
+                visit.mode != null && visit.mode.equals(l.mode), visit.map != null && visit.map.equals(l.map), clock,
+                diffUs < 0 ? -1L : diffUs / SECOND_US, (nowUs - l.closedAtUs) / SECOND_US);
     }
 
     private void acceptMarker(long nowUs, Marker m) {

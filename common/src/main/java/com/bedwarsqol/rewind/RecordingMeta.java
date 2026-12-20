@@ -69,8 +69,18 @@ public final class RecordingMeta {
     public long rawBytes;
     public long storedBytes;
     public String cobblifyVersion;
+    /**
+     * How many times the game was left and its recording reopened for the return; null (the key is omitted) until the
+     * first return, so a recording that never resumed is written exactly as before. Read it with {@link #resumes()}.
+     */
+    public Integer resumes;
 
     public RecordingMeta() {
+    }
+
+    /** {@link #resumes}, 0 when absent. */
+    public int resumes() {
+        return resumes == null ? 0 : resumes;
     }
 
     public String toJson() {
