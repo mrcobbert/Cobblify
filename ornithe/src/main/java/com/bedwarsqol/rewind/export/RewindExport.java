@@ -13,6 +13,7 @@ import com.bedwarsqol.rewind.watch.Timeline;
 import com.bedwarsqol.rewind.watch.ViewState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.entity.Entity;
 
 import java.io.File;
@@ -33,14 +34,20 @@ import java.util.TimeZone;
  * {@link ExportJob}; the session paces every step to real time ({@link PlaybackSession#beginExport}).
  *
  * <p>Once per pass of the game loop the mixins call {@link #beforeRender}, {@link #afterMidFrameBind},
- * {@link #afterRender} and {@link #beforeDisplayUpdate}. While the export draws (its seek, pre-roll, frames and tail)
- * the export screen ({@link RewindExportScreen}) is the current screen, so only Esc does anything (it cancels).
+ * {@link #afterRender} and {@link #beforeDisplayUpdate}. What the last two do, and in what order, is
+ * {@link ExportPresent}'s rule: the window picture (the preview and the filling key) goes into what the game presents,
+ * the main framebuffer when framebuffers are on, after the pass's read-back, so it is seen whether the window's back
+ * buffer is swapped (vanilla) or never shown (Slipstream on macOS), and is never in the file. While the export draws
+ * (its seek, pre-roll, frames and tail) the export screen ({@link RewindExportScreen}) is the current screen, so only
+ * Esc does anything (it cancels).
  * <ul>
  *   <li>OWN route: every pass is drawn into our framebuffer at the export size, never into the window
  *       ({@link ExportFrames}); the read-back follows {@code updateCameraAndRender}. The window shows the frame as a
  *       preview with the filling key ({@link ExportOverlay}), drawn after the read-back.</li>
- *   <li>WINDOW route (PLAN D4, the fallback when the start-up check fails): nothing is overridden; the window's back
- *       buffer is read at {@code updateDisplay} HEAD, at the window's size rounded down to even numbers.</li>
+ *   <li>WINDOW route (PLAN D4, the fallback when the start-up check fails): nothing is overridden; the frame the game
+ *       drew is read back at the window's size rounded down to even numbers, from the main framebuffer right after
+ *       {@code updateCameraAndRender} (framebuffers on) or from the window's back buffer at {@code updateDisplay}
+ *       HEAD (framebuffers off), and the key is drawn after that.</li>
  * </ul>
  * The first frame read back is the start-up check ({@link RenderRoute#decide}); a failure ends the export and selects
  * WINDOW for the rest of the game session. Motion Blur, vsync and the frame limit are put back through one
@@ -478,6 +485,7 @@ public final class RewindExport {
                 end(x);
                 return;
             }
+            x.surface = ExportPresent.surface(OpenGlHelper.isFramebufferEnabled()); // one answer for the whole pass
             PlaybackSession s = RewindPlayback.session();
             if (!s.exporting()) {
                 return; // the helper is not ready yet: an ordinary frame
@@ -491,6 +499,8 @@ public final class RewindExport {
             x.passNanos = System.nanoTime();
             if (x.route == RenderRoute.Route.OWN) {
                 x.frames.begin(x.clearWindow);
+            } else if (ExportPresent.clearsBeforeFrame(x.route, x.surface)) {
+                ExportFrames.clearPicture(mc, x.surface); // the last pass's key is never under this frame
             }
         } catch (Throwable t) {
             x.job.renderError("begin", t);
@@ -525,14 +535,57 @@ public final class RewindExport {
         return x != null && x.drawing ? System.nanoTime() + 1_000_000_000L : finishTimeNano;
     }
 
-    /** {@code runGameLoop}, right after {@code updateCameraAndRender} returned: the OWN route's read-back. */
+    /**
+     * {@code runGameLoop}, right after {@code updateCameraAndRender} returned: the OWN route's read-back and, when the
+     * game presents the main framebuffer, the WINDOW route's read-back and the window picture ({@link ExportPresent}).
+     */
     public static void afterRender() {
         if (check != null) {
             endCheck();
             return;
         }
         Run x = run;
-        if (x == null || !x.frames.inFrame()) {
+        if (x != null) {
+            work(x, ExportPresent.Hook.AFTER_RENDER);
+        }
+    }
+
+    /**
+     * {@code Minecraft.updateDisplay} HEAD: nothing when the game presents the main framebuffer; with framebuffers
+     * off, the WINDOW route's read-back of the window, then the window picture ({@link ExportPresent}).
+     */
+    public static void beforeDisplayUpdate() {
+        Run x = run;
+        if (x != null) {
+            work(x, ExportPresent.Hook.DISPLAY);
+        }
+    }
+
+    /** One hook's steps, in {@link ExportPresent}'s order: every read-back before the picture. */
+    private static void work(Run x, ExportPresent.Hook hook) {
+        Minecraft mc = Minecraft.getMinecraft();
+        for (ExportPresent.Step step : ExportPresent.steps(hook, x.route, x.surface)) {
+            switch (step) {
+                case READ_OWN:
+                    readOwn(x);
+                    break;
+                case READ_MAIN:
+                case READ_WINDOW:
+                    readShown(x, mc, step);
+                    break;
+                default:
+                    picture(x, mc);
+                    break;
+            }
+        }
+        if (hook == ExportPresent.last(x.surface)) {
+            x.drawing = false;
+        }
+    }
+
+    /** The OWN route's read-back of its framebuffer; the frame's sizes, screen and binding are put back. */
+    private static void readOwn(Run x) {
+        if (!x.frames.inFrame()) {
             return;
         }
         try {
@@ -551,33 +604,41 @@ public final class RewindExport {
         }
     }
 
-    /** {@code Minecraft.updateDisplay} HEAD: WINDOW's read-back, then the preview and the key (never in the file). */
-    public static void beforeDisplayUpdate() {
-        Run x = run;
-        if (x == null) {
+    /** The WINDOW route's read-back of the frame the game drew, from the surface it is presented from. */
+    private static void readShown(Run x, Minecraft mc, ExportPresent.Step step) {
+        if (!x.drawing) {
             return;
         }
-        Minecraft mc = Minecraft.getMinecraft();
         try {
-            if (x.route == RenderRoute.Route.WINDOW && x.drawing) {
-                ByteBuffer px = ExportFrames.readWindow(mc, x.width(), x.height());
-                x.boundAtReadBack = true;
-                x.glError = ExportFrames.lastWindowError;
-                drawn(x, px);
-            }
+            ByteBuffer px = step == ExportPresent.Step.READ_MAIN ? ExportFrames.readMain(mc, x.width(), x.height())
+                    : ExportFrames.readWindow(mc, x.width(), x.height());
+            x.boundAtReadBack = true;
+            x.glError = ExportFrames.lastWindowError;
+            drawn(x, px);
         } catch (Throwable t) {
             x.job.renderError("window", t);
         }
-        x.drawing = false;
+    }
+
+    /** The window picture, into the surface the game presents (never in the file: every read-back came before). */
+    private static void picture(Run x, Minecraft mc) {
         try {
             if (x.clearWindow) {
-                ExportFrames.clearWindow(mc);
+                ExportFrames.clearPicture(mc, x.surface);
             } else {
-                ExportOverlay.draw(mc, x.route == RenderRoute.Route.OWN ? x.target : null, x.panel, x.job.progress(),
-                        x.job.state() == ExportJob.State.FAILED);
+                ExportOverlay.draw(mc, x.surface, x.route == RenderRoute.Route.OWN ? x.target : null, x.panel,
+                        x.job.progress(), x.job.state() == ExportJob.State.FAILED);
             }
         } catch (Throwable ignored) {
             // the window's look only
+        } finally {
+            if (x.surface == ExportPresent.Surface.MAIN) {
+                try {
+                    ExportFrames.bindMain(mc); // vanilla draws on into the main framebuffer until its own unbind
+                } catch (Throwable ignored) {
+                    // the window's look only
+                }
+            }
         }
     }
 
@@ -1160,6 +1221,8 @@ public final class RewindExport {
         ExportJob job;
         volatile String cancelAsked;
         volatile boolean drawing;
+        /** What the game presents this pass (set at the pass's start). */
+        ExportPresent.Surface surface = ExportPresent.surface(OpenGlHelper.isFramebufferEnabled());
         Set<ExportLayers.Layer> layers = EnumSet.noneOf(ExportLayers.Layer.class);
         long passNanos;
         long frameIndex = -1;
