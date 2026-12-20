@@ -368,10 +368,24 @@ public final class RecordingStore {
 
     /**
      * The format version in {@code id.cbr}'s file header, or -1 if the file is missing, a link, open here, or its
-     * header is short or damaged. Reads 28 bytes through a plain stream; never called for a file open here (closing a
-     * second channel would drop this process's lock on it).
+     * header is short or damaged. Reads 28 bytes through a plain stream; never for a file open here (closing a
+     * second channel would drop this process's lock on it), and registered as a read ({@link #beginRead}) meanwhile.
      */
     public int cbrVersion(String id) {
+        // Marked before the open-here check, like the library's quick check: this read uses its own descriptor, and
+        // the writer does not reopen (a return to) a file while one is open here (code review 1, I1).
+        beginRead(id);
+        try {
+            return readCbrVersion(id);
+        } finally {
+            endRead(id);
+        }
+    }
+
+    /** Test-only: runs inside {@link #cbrVersion} while the header stream is open. */
+    volatile Runnable headerReadHook;
+
+    private int readCbrVersion(String id) {
         File f = cbrFile(id);
         if (!PruneRules.isValidId(id) || openHere.contains(id) || !isRegular(f)) {
             return -1;
@@ -379,6 +393,10 @@ public final class RecordingStore {
         byte[] h = new byte[RewindFormat.FILE_HEADER_LENGTH];
         int n = 0;
         try (InputStream in = Files.newInputStream(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            Runnable hook = headerReadHook;
+            if (hook != null) {
+                hook.run();
+            }
             while (n < h.length) {
                 int r = in.read(h, n, h.length - n);
                 if (r < 0) {

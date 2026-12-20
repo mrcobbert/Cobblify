@@ -563,7 +563,13 @@ public final class RewindPlayback implements ClientOps {
                         load.fail(PlaybackSession.Failure.LOAD_TIMEOUT, null);
                         return;
                     }
-                    LoadedRecording r = LoadedRecording.load(store.cbrFile(id), store.jsonFile(id));
+                    LoadedRecording r;
+                    store.beginRead(id); // its own descriptor: the writer must not reopen this file meanwhile
+                    try {
+                        r = LoadedRecording.load(store.cbrFile(id), store.jsonFile(id));
+                    } finally {
+                        store.endRead(id);
+                    }
                     if (r.problem() != null) {
                         r.close();
                         load.fail(PlaybackSession.Failure.UNPLAYABLE, r.problem().name());

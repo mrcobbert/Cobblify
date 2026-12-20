@@ -1932,6 +1932,39 @@ public class RewindWriterTest {
         assertFalse(f.store.isReadHere(r.firstId));
     }
 
+    /** Code review 1, I1: the gallery listing's header read (cbrVersion) is a read too. */
+    @Test
+    public void aReturnDuringAHeaderReadOfTheEarlierFileGivesANewRecording() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        final Rejoin r = new Rejoin(f);
+        r.playAndLeave(200);
+        final byte[] before = Files.readAllBytes(r.first.toPath());
+        final int[] reads = {0};
+        f.store.headerReadHook = new Runnable() {
+            @Override
+            public void run() {
+                if (reads[0]++ > 0) {
+                    return;
+                }
+                assertTrue(r.f.store.isReadHere(r.firstId));
+                r.reconnect(30_000_000L);   // the writer reaches the return while the header stream is open
+                r.enterGame();
+                r.f.step();
+            }
+        };
+        assertEquals(RewindFormat.FORMAT_VERSION, f.store.cbrVersion(r.firstId));
+        f.store.headerReadHook = null;
+        assertTrue(reads[0] >= 1);
+        for (int i = 0; i < 40; i++) {
+            r.play();
+        }
+        r.winAndClose();
+        assertArrayEquals(before, Files.readAllBytes(r.first.toPath()));
+        assertEquals("the return is a recording of its own", 2, ids(dir).size());
+        assertFalse(f.store.isReadHere(r.firstId));
+    }
+
     // ------------------------------------------------------------------ helpers used by other tests
 
     static Set<String> set(String... s) {
