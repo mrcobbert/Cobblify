@@ -552,20 +552,23 @@ public final class RewindPlayback implements ClientOps {
             @Override
             public void run() {
                 try {
-                    boolean closed = PlaybackSession.awaitClosed(() -> load.cancelled() || isClosed(store, id),
-                            () -> System.nanoTime() / 1_000_000L, Thread::sleep, PlaybackSession.CLOSE_WAIT_MS,
-                            PlaybackSession.CLOSE_POLL_MS);
-                    if (load.cancelled()) {
-                        load.fail(PlaybackSession.Failure.LOAD_ERROR, "cancelled");
-                        return;
-                    }
-                    if (!closed) {
-                        load.fail(PlaybackSession.Failure.LOAD_TIMEOUT, null);
-                        return;
-                    }
+                    // Registered as a read before the closed check that authorizes the load (code review 2, I1): the
+                    // writer does not reopen (a return to) this file from here on, and one it already reopened is not
+                    // closed, so the wait below covers it.
                     LoadedRecording r;
-                    store.beginRead(id); // its own descriptor: the writer must not reopen this file meanwhile
+                    store.beginRead(id);
                     try {
+                        boolean closed = PlaybackSession.awaitClosed(() -> load.cancelled() || isClosed(store, id),
+                                () -> System.nanoTime() / 1_000_000L, Thread::sleep, PlaybackSession.CLOSE_WAIT_MS,
+                                PlaybackSession.CLOSE_POLL_MS);
+                        if (load.cancelled()) {
+                            load.fail(PlaybackSession.Failure.LOAD_ERROR, "cancelled");
+                            return;
+                        }
+                        if (!closed) {
+                            load.fail(PlaybackSession.Failure.LOAD_TIMEOUT, null);
+                            return;
+                        }
                         r = LoadedRecording.load(store.cbrFile(id), store.jsonFile(id));
                     } finally {
                         store.endRead(id);
