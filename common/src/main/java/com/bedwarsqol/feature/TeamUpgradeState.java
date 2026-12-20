@@ -156,7 +156,9 @@ public final class TeamUpgradeState {
         if (trap.equals(triggerRemoved)) return;
         if (traps.indexOf(trap) < 0 && TeamUpgradeCatalog.trapName(trap) == null) return; // unknown: the head stands
         if (triggerRemoved != null) {
-            if (traps.size() < TeamUpgradeCatalog.TRAP_QUEUE_MAX) {
+            // Back where it was. The named trap leaves right after, so a queue a purchase filled in the
+            // meantime is no reason to lose the head; only with nothing to remove must there be room.
+            if (traps.contains(trap) || traps.size() < TeamUpgradeCatalog.TRAP_QUEUE_MAX) {
                 traps.add(Math.min(triggerRemovedIndex, traps.size()), triggerRemoved);
             }
             triggerRemoved = null;

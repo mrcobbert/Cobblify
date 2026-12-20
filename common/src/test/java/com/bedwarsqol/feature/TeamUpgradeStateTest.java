@@ -350,6 +350,26 @@ public class TeamUpgradeStateTest {
     }
 
     @Test
+    public void aPurchaseThatFillsTheQueueBetweenTheTitleAndTheNameLosesNoExtraTrap() {
+        // review code-1 I1
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap", "Reveal Trap");
+        title(s, 1000);                              // head (Blindness) taken for now
+        s.purchase("Counter-Offensive Trap", 1005);  // fills the queue again
+        subtitle(s, "Miner Fatigue Trap", 1010);
+        assertEquals(traps("Blindness Trap", "Reveal Trap", "Counter-Offensive Trap"), s.traps());
+        assertEquals("Miner Fatigue Trap", s.firedTrap(1010));
+    }
+
+    @Test
+    public void aFullQueueAndANameThatIsNotQueuedNeverExceedsThreeTraps() {
+        TeamUpgradeState s = queued("Blindness Trap", "Reveal Trap", "Reveal Trap");
+        title(s, 1000);
+        s.purchase("Counter-Offensive Trap", 1005);
+        subtitle(s, "Miner Fatigue Trap", 1010);     // not queued: nothing to swap, no room to put the head back
+        assertEquals(traps("Reveal Trap", "Reveal Trap", "Counter-Offensive Trap"), s.traps());
+    }
+
+    @Test
     public void firedOnAnEmptyQueueIsHarmless() {
         TeamUpgradeState s = new TeamUpgradeState();
         s.trapFired(null, 1000);
