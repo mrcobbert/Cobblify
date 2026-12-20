@@ -226,21 +226,27 @@ public final class RecordingLibrary {
     public Check check(String id) {
         Check now = checkState(id);
         if (now != Check.UNCHECKED) return now;
-        if (closed(id) == null) return Check.UNCHECKED;
-        long[] s = stat(id);
-        if (s == null) return Check.UNCHECKED;
-        LoadedRecording.Problem p;
+        // Marked before the open-here check: the writer does not reopen a file being read here (a return to it).
+        store.beginRead(id);
         try {
-            p = checker.check(store.cbrFile(id), store.jsonFile(id));
-        } catch (Throwable e) {
-            // review code-2 O11: whatever one file's check throws (an Error included), that file is unreadable and
-            // the library goes on; the loader's size caps keep a corrupt file from exhausting memory first
-            p = LoadedRecording.Problem.UNREADABLE;
+            if (closed(id) == null) return Check.UNCHECKED;
+            long[] s = stat(id);
+            if (s == null) return Check.UNCHECKED;
+            LoadedRecording.Problem p;
+            try {
+                p = checker.check(store.cbrFile(id), store.jsonFile(id));
+            } catch (Throwable e) {
+                // review code-2 O11: whatever one file's check throws (an Error included), that file is unreadable and
+                // the library goes on; the loader's size caps keep a corrupt file from exhausting memory first
+                p = LoadedRecording.Problem.UNREADABLE;
+            }
+            synchronized (cache) {
+                cache.put(id, new Cached(s[0], s[1], p));
+            }
+            return p == null ? Check.PASSED : Check.FAILED;
+        } finally {
+            store.endRead(id);
         }
-        synchronized (cache) {
-            cache.put(id, new Cached(s[0], s[1], p));
-        }
-        return p == null ? Check.PASSED : Check.FAILED;
     }
 
     /**

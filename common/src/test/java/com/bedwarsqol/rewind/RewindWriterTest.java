@@ -1,5 +1,6 @@
 package com.bedwarsqol.rewind;
 
+import com.bedwarsqol.bedwars.BedwarsEventClock;
 import com.bedwarsqol.feature.HypixelLocationCodec.Location;
 import com.bedwarsqol.feature.SessionChatLine;
 import com.bedwarsqol.rewind.RewindGameRules.Command;
@@ -1153,6 +1154,699 @@ public class RewindWriterTest {
         assertTrue(fc.complete);
         assertNetEquals(f.netSent, fc.net);
         assertTrackEquals(f.trackSent, fc.track);
+    }
+
+    // ------------------------------------------------------------------ a return to the left game (rejoin, Phase 2)
+
+    /** The game that is left and returned to (a mode whose event offsets were measured). */
+    static final Location GAME = new Location("fakeServer7R", "BEDWARS", null, "BEDWARS_EIGHT_TWO", "FakePort");
+    static final Location LOBBY = new Location("fakeLobby7", "MAIN", "fakeLobby7", null, null);
+
+    /**
+     * Drives one game through the rules with the sidebar's clock (Diamond II counting down to {@link #due}): part 1 on
+     * a first connection (segment 1), a disconnect, then a new connection with a lobby (segment 1) and the game server
+     * again (segment 2), whose OPEN asks to resume part 1. Every OPEN gets its GAME_START record as the wiring writes
+     * it; every play tick writes a NET packet, a TICK and a TICK_HEAD.
+     */
+    static final class Rejoin {
+        final Fixture f;
+        final ExtCodec ext = new ExtCodec();
+        final List<Command> opens = new ArrayList<Command>();
+        long due;
+        File first;
+        String firstId;
+        /** netSent/trackSent sizes when part 1 ended and when the return's segment 2 began. */
+        int netPartOne;
+        int netReturn;
+        int trackReturn;
+        long closeUs;
+        long boundaryUs;
+        int seq;
+
+        Rejoin(Fixture f) {
+            this.f = f;
+        }
+
+        Command firstOpen() {
+            return opens.get(0);
+        }
+
+        Command returnOpen() {
+            return opens.size() > 1 ? opens.get(1) : null;
+        }
+
+        BedwarsEventClock.Reading reading() {
+            return new BedwarsEventClock.Reading("Diamond II", (int) ((due - f.clock.nowUs) / 1_000_000L));
+        }
+
+        void take(List<Command> cs) {
+            f.submit(cs);
+            for (Command c : cs) {
+                if (c.type == CommandType.OPEN) {
+                    opens.add(c);
+                    byte[] b = new byte[10];
+                    int n = RewindFormat.putVarLong(b, 0, f.clock.nowUs - c.timeUs);
+                    f.trackRecord(RewindFormat.TAG_GAME_START, b, n);
+                }
+            }
+        }
+
+        void tickHead() {
+            f.trackRecord(RewindFormat.TAG_TICK_HEAD, ext.buffer(), ext.tickHead(1));
+        }
+
+        /** One 50 ms tick of a running game. */
+        void play() {
+            f.advance(50_000);
+            int i = seq++;
+            f.net(packet(0x20 + i % 7, 20 + i % 30, i));
+            f.tick(i);
+            tickHead();
+            take(f.rules.tick(f.clock.nowUs, false, true, reading()));
+            if (i % 5 == 4) {
+                f.step();
+            }
+        }
+
+        /** Part 1: waiting room, the game starts, {@code ticks} ticks of play (KEY and BED_BROKEN in it), disconnect. */
+        void playAndLeave(int ticks) {
+            f.connect(false, 1024, 64);
+            f.advance(1_000_000L);
+            f.netBoundary(1, null, s01(71, 0));
+            f.clientBoundary(1, snapshot(0));
+            f.submit(f.rules.onLocation(f.clock.nowUs, 1, GAME));
+            for (int i = 0; i < 10; i++) {
+                f.advance(500_000L);
+                f.net(packet(0x02, 30, 1000 + i));
+                f.tick(1000 + i);
+                take(f.rules.tick(f.clock.nowUs, true, false));
+            }
+            due = f.clock.nowUs + 360_000_000L;
+            for (int i = 0; i < ticks; i++) {
+                play();
+                if (i == ticks / 3) {
+                    f.submit(f.rules.onMarkerKey(f.clock.nowUs));
+                    f.marker(RewindFormat.MARKER_KEY);
+                }
+                if (i == ticks / 2) {
+                    f.marker(RewindFormat.MARKER_BED_BROKEN);
+                }
+            }
+            assertEquals("part 1 opened", 1, opens.size());
+            f.advance(50_000);
+            List<Command> end = f.rules.onDisconnect(f.clock.nowUs, false);
+            f.gameEnd(RewindFormat.GAME_END_UNKNOWN);
+            f.submit(end);
+            f.step();
+            closeUs = f.clock.nowUs;
+            netPartOne = f.netSent.size();
+            first = onlyCbr(f.dir);
+            firstId = first.getName().replace(".cbr", "");
+        }
+
+        /** A new connection {@code awayUs} later: a lobby world for 5 s, its last NET and TICK at the next boundary. */
+        void reconnect(long awayUs) {
+            f.advance(awayUs);
+            f.connect(false, 1024, 64);
+            f.advance(1_000_000L);
+            f.netBoundary(1, null, s01(72, 0));
+            f.clientBoundary(1, snapshot(0));
+            f.submit(f.rules.onLocation(f.clock.nowUs, 1, LOBBY));
+            for (int i = 0; i < 10; i++) {
+                f.advance(500_000L);
+                f.net(packet(0x02, 30, 2000 + i));
+                f.tick(2000 + i);
+                f.submit(f.rules.tick(f.clock.nowUs, false, false));
+            }
+            f.step();
+        }
+
+        /** The game server's world (segment 2) at once after the lobby's last records; play until the return OPENs. */
+        void enterGame() {
+            boundaryUs = f.clock.nowUs;
+            netReturn = f.netSent.size();
+            trackReturn = f.trackSent.size();
+            f.netBoundary(2, null, s01(73, 0));
+            f.clientBoundary(2, snapshot(0));
+            f.submit(f.rules.onLocation(f.clock.nowUs, 2, GAME));
+            for (int i = 0; returnOpen() == null; i++) {
+                assertTrue("the return opens", i < 400);
+                play();
+            }
+            assertEquals("the rules ask to resume part 1", firstOpen().gameId, returnOpen().resumeOf);
+        }
+
+        /** A win in the returning part, then the close after the result delay. */
+        void winAndClose() {
+            f.submit(f.rules.onGameLine(f.clock.nowUs, SessionChatLine.Kind.WIN));
+            f.gameEnd(RewindFormat.GAME_END_WIN);
+            f.step();
+            f.advance(RewindGameRules.RESULT_CLOSE_US);
+            List<Command> close = f.rules.tick(f.clock.nowUs, false, false);
+            assertEquals(CommandType.CLOSE, close.get(0).type);
+            f.submit(close);
+            f.step();
+        }
+
+        /** The whole return: reconnect, enter, {@code ticks} ticks of play (FINAL_KILL in it), win, close. */
+        void returnAndFinish(int ticks) {
+            reconnect(30_000_000L);
+            enterGame();
+            for (int i = 0; i < ticks; i++) {
+                play();
+                if (i == ticks / 2) {
+                    f.marker(RewindFormat.MARKER_FINAL_KILL);
+                }
+            }
+            winAndClose();
+        }
+    }
+
+    /** The first part's floor: the later of its {@code .json} endUs and its last record time. */
+    static long floorOf(File cbr) throws IOException {
+        FileContents fc = read(cbr);
+        long last = jsonOf(cbr).endUs;
+        for (NetRec n : fc.net) {
+            last = Math.max(last, n.timeUs);
+        }
+        for (TrackRec t : fc.track) {
+            last = Math.max(last, t.timeUs);
+        }
+        return last;
+    }
+
+    static void assertTimesAndSegmentsOnlyIncrease(FileContents fc) {
+        long lastNet = Long.MIN_VALUE;
+        for (NetRec n : fc.net) {
+            assertTrue("NET times increase: " + n, n.timeUs >= lastNet);
+            lastNet = n.timeUs;
+        }
+        long lastTrack = Long.MIN_VALUE;
+        for (TrackRec t : fc.track) {
+            assertTrue("TRACK times increase: " + t, t.timeUs >= lastTrack);
+            lastTrack = t.timeUs;
+        }
+        int lastSeg = Integer.MIN_VALUE;
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.type <= RewindFormat.BLOCK_HEADER) {
+                assertTrue("segments increase", b.segment >= lastSeg);
+                lastSeg = b.segment;
+            }
+        }
+    }
+
+    /** A3: one file; times and segments only increase; the return continues at the first part's end, record for record. */
+    @Test
+    public void aReturnToTheLeftGameContinuesItsFileWithNoGap() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        Rejoin r = new Rejoin(f);
+        r.playAndLeave(200);
+        byte[] partOne = Files.readAllBytes(r.first.toPath());
+        List<RecordingReader.Block> oneBlocks = read(r.first).blocks;
+        int cut = (int) oneBlocks.get(oneBlocks.size() - 2).fileOffset;   // part 1's INDEX
+        long floor = floorOf(r.first);
+        r.returnAndFinish(100);
+
+        assertEquals("one recording: " + names(dir), Collections.singletonList(r.firstId), ids(dir));
+        FileContents fc = read(r.first);
+        assertTrue(fc.complete);
+        assertFalse(fc.tornTail);
+        assertEquals(1, fc.indexBlocks);
+        assertEquals(1, fc.endBlocks);
+        assertEquals(RewindFormat.BLOCK_END, fc.blocks.get(fc.blocks.size() - 1).type);
+        assertEquals(new TreeSet<Integer>(Arrays.asList(1, 2)), segmentsOf(fc));
+        assertTimesAndSegmentsOnlyIncrease(fc);
+
+        // Part 1's data blocks are the bytes they were; only its INDEX + END tail was replaced.
+        byte[] now = Files.readAllBytes(r.first.toPath());
+        assertArrayEquals("part 1 kept byte for byte", Arrays.copyOf(partOne, cut), Arrays.copyOf(now, cut));
+
+        // Part 1 record for record at its own times; the return shifted onto the floor, renumbered to segment 2.
+        long shift = r.boundaryUs - floor;
+        List<NetRec> netOne = netOfSegment(fc.net, 1);
+        assertNetEquals(f.netSent.subList(0, r.netPartOne), netOne);
+        List<NetRec> want = new ArrayList<NetRec>();
+        for (NetRec n : f.netSent.subList(r.netReturn, f.netSent.size())) {
+            want.add(new NetRec(2, n.timeUs - shift, n.bytes));
+        }
+        assertNetEquals(want, netOfSegment(fc.net, 2));
+        assertEquals("the first returning record is at the first part's end", floor,
+                netOfSegment(fc.net, 2).get(0).timeUs);
+        assertEquals(RewindFormat.PACKET_JOIN_GAME, netOfSegment(fc.net, 2).get(0).bytes[0]);
+        long minReturn = Long.MAX_VALUE;
+        for (TrackRec t : trackOfSegment(fc.track, 2)) {
+            minReturn = Math.min(minReturn, t.timeUs);
+        }
+        assertTrue("no returning TRACK record before the floor", minReturn >= floor);
+        assertHeader(fc, 2, RewindFormat.SOURCE_CLIENT_SNAPSHOT, snapshot(0));
+
+        // INDEX equals the data blocks, renumbered and shifted as written.
+        int k = 0;
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.type <= RewindFormat.BLOCK_HEADER) {
+                RecordingReader.IndexEntry e = fc.index.get(k++);
+                assertEquals(b.type, e.type);
+                assertEquals(b.segment, e.segment);
+                assertEquals(b.firstTimeUs, e.timeUs);
+                assertEquals(b.fileOffset, e.fileOffset);
+            }
+        }
+        assertEquals(k, fc.index.size());
+        RewindCheck.Summary s = RewindCheck.summarize(r.first);
+        assertEquals(s.line(), 0, s.exitCode());
+        assertEquals(0, f.writer.gameFailures());
+    }
+
+    /**
+     * Round 2 B1: the return's HEADER is delivered before an earlier-timed NET block of its segment, and that NET
+     * block's first record has a nonzero dtUs. No returning record lands before the first part's end.
+     */
+    @Test
+    public void theShiftAnchorsOnTheEarliestReturningBlockWhateverItsDeliveryOrder() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        Rejoin r = new Rejoin(f);
+        r.playAndLeave(100);
+        long floor = floorOf(r.first);
+        r.reconnect(30_000_000L);
+        // Lobby: its last NET record now, its last TICK 10 ms later.
+        f.advance(10_000);
+        f.tick(5000);
+        // The client boundary first (its HEADER is queued at once), the S01 on Netty 50 ms later.
+        f.advance(20_000);
+        f.clientBoundary(2, snapshot(0));
+        f.advance(30_000);
+        r.netReturn = f.netSent.size();
+        assertTrue(f.net.startSegment(2, null, 0, 0));   // the NET chunk starts at the lobby's last NET record
+        f.net(s01(73, 0));
+        f.submit(f.rules.onLocation(f.clock.nowUs, 2, GAME));
+        for (int i = 0; r.returnOpen() == null; i++) {
+            assertTrue(i < 400);
+            r.play();
+        }
+        for (int i = 0; i < 60; i++) {
+            r.play();
+        }
+        r.winAndClose();
+
+        assertEquals("one recording", 1, ids(dir).size());
+        assertEquals(0, f.writer.gameFailures());
+        FileContents fc = read(r.first);
+        assertTrue(fc.complete);
+        assertTimesAndSegmentsOnlyIncrease(fc);
+        RecordingReader.Block firstNet = null;
+        for (RecordingReader.Block b : fc.blocks) {
+            if (b.segment == 2) {
+                assertTrue("no returning block before the floor", b.firstTimeUs >= floor);
+                if (firstNet == null && b.type == RewindFormat.BLOCK_NET) {
+                    firstNet = b;
+                }
+            }
+        }
+        assertNotNull(firstNet);
+        assertTrue("its first record has a nonzero dtUs",
+                RecordingReader.netRecords(firstNet).get(0).timeUs > firstNet.firstTimeUs);
+        assertEquals("the earliest returning block (NET, delivered after the HEADER) sits at the floor", floor,
+                firstNet.firstTimeUs);
+        for (NetRec n : netOfSegment(fc.net, 2)) {
+            assertTrue(n.timeUs >= floor);
+        }
+        for (TrackRec t : trackOfSegment(fc.track, 2)) {
+            assertTrue(t.timeUs >= floor);
+        }
+        assertEquals(f.netSent.size() - r.netReturn, netOfSegment(fc.net, 2).size());
+    }
+
+    /** A5: between leaving and returning, the first part is a finished recording exactly as today. */
+    @Test
+    public void betweenLeavingAndReturningTheFirstPartIsAFinishedRecording() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        Rejoin r = new Rejoin(f);
+        r.playAndLeave(100);
+        r.reconnect(30_000_000L);                         // the lobby of the new connection: nothing reopened yet
+        FileContents fc = read(r.first);
+        assertTrue(fc.complete);
+        assertFalse(fc.tornTail);
+        assertEquals(1, fc.endBlocks);
+        assertEquals(RewindFormat.BLOCK_END, fc.blocks.get(fc.blocks.size() - 1).type);
+        RecordingMeta json = jsonOf(r.first);
+        assertTrue(json.complete);
+        assertFalse(json.failed);
+        assertEquals("disconnect", json.endedBy);
+        assertEquals(0, json.resumes());
+        assertFalse("no resumes key before a return", new String(Files.readAllBytes(
+                new File(dir, r.firstId + ".json").toPath()), StandardCharsets.UTF_8).contains("resumes"));
+        assertFalse(f.store.isOpenHere(r.firstId));
+        RewindCheck.Summary s = RewindCheck.summarize(r.first);
+        assertEquals(s.line(), 0, s.exitCode());
+        r.enterGame();
+        f.step();
+        assertFalse("reopened once the return opens", jsonOf(r.first).complete);
+        assertEquals(1, jsonOf(r.first).resumes());
+    }
+
+    /**
+     * A8: a star set between the close and the return survives, as do the key mark and part 1's markers; the
+     * return's markers sit at their shifted times; lengthUs is the played time; resumes is 1; part 1's GAME_END
+     * stays in the file and the result is the return's win.
+     */
+    @Test
+    public void starKeyMarkAndMarkersSurviveAndTheLengthIsThePlayedTime() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        Rejoin r = new Rejoin(f);
+        r.playAndLeave(200);
+        RecordingMeta one = jsonOf(r.first);
+        long floor = floorOf(r.first);
+        assertEquals(2, one.markers.size());
+        assertTrue(new com.bedwarsqol.rewind.watch.RecordingLibrary(f.store).setStarred(r.firstId, true));
+        r.reconnect(30_000_000L);
+        r.enterGame();
+        long shift = r.boundaryUs - floor;
+        for (int i = 0; i < 100; i++) {
+            r.play();
+            if (i == 50) {
+                f.marker(RewindFormat.MARKER_FINAL_KILL);
+            }
+        }
+        long killUs = 0;
+        for (TrackRec t : f.trackSent) {
+            if (t.tag == RewindFormat.TAG_MARKER && t.body[0] == RewindFormat.MARKER_FINAL_KILL) {
+                killUs = t.timeUs;
+            }
+        }
+        r.winAndClose();
+        long endConn = f.clock.nowUs;
+
+        assertEquals(1, ids(dir).size());
+        FileContents fc = read(r.first);
+        for (RecordingMeta m : Arrays.asList(jsonOf(r.first), fc.endMeta)) {
+            assertTrue(m.complete);
+            assertFalse(m.failed);
+            assertTrue("star set while away", m.starred);
+            assertTrue("key mark of part 1", m.keyMarked);
+            assertEquals(1, m.resumes());
+            assertEquals(r.firstId, m.id);
+            assertEquals(one.startedAtMs, m.startedAtMs);
+            assertEquals("part 1's start", one.gameStartUs, m.gameStartUs);
+            assertEquals(r.firstOpen().timeUs, m.gameStartUs);
+            assertEquals(endConn - shift, m.endUs);
+            assertEquals("played time, away time not counted", m.endUs - m.gameStartUs, m.lengthUs);
+            assertTrue(m.lengthUs < endConn - r.firstOpen().timeUs - 30_000_000L);
+            assertEquals(2, m.segments);
+            assertEquals(RecordingMeta.RESULT_WIN, m.result);
+            assertEquals(3, m.markers.size());
+            assertEquals(one.markers.get(0).kind, m.markers.get(0).kind);
+            assertEquals(one.markers.get(0).tUs, m.markers.get(0).tUs);
+            assertEquals(one.markers.get(1).kind, m.markers.get(1).kind);
+            assertEquals(one.markers.get(1).tUs, m.markers.get(1).tUs);
+            assertEquals("FINAL_KILL", m.markers.get(2).kind);
+            assertEquals("the return's marker at its shifted time", killUs - shift, m.markers.get(2).tUs);
+        }
+        int gameEnds = 0;
+        boolean killRecord = false;
+        for (TrackRec t : fc.track) {
+            if (t.tag == RewindFormat.TAG_GAME_END) {
+                gameEnds++;
+            }
+            killRecord |= t.tag == RewindFormat.TAG_MARKER && t.body[0] == RewindFormat.MARKER_FINAL_KILL
+                    && t.timeUs == killUs - shift && t.segment == 2;
+        }
+        assertEquals("part 1's GAME_END stays, the return's follows", 2, gameEnds);
+        assertTrue(killRecord);
+    }
+
+    /** A8, round 2 I1: a star attempt during the resume's locked section waits for it and is refused, never lost. */
+    @Test
+    public void aStarDuringTheResumeWaitsForItsLockAndIsRefused() throws Exception {
+        File dir = new File(tmp.getRoot(), "rewind");
+        final Runnable[] arm = {null};
+        RecordingStore.Locker seam = new RecordingStore.Locker() {
+            @Override
+            public RecordingStore.Handle open(File cbr, boolean create) throws IOException {
+                Runnable a = arm[0];
+                if (!create && a != null) {
+                    arm[0] = null;
+                    a.run();
+                }
+                return RecordingStore.FILE_LOCKS.open(cbr, create);
+            }
+        };
+        final Fixture f = new Fixture(dir, seam, 1_000_000L);
+        final Rejoin r = new Rejoin(f);
+        r.playAndLeave(100);
+        final com.bedwarsqol.rewind.watch.RecordingLibrary lib = new com.bedwarsqol.rewind.watch.RecordingLibrary(f.store);
+        final boolean[] starred = {true};
+        final Thread[] star = {null};
+        final boolean[] blocked = {false};
+        arm[0] = new Runnable() {
+            @Override
+            public void run() {
+                // The writer holds the mutation lock here: a star from the gallery must wait for it.
+                star[0] = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        starred[0] = lib.setStarred(r.firstId, true);
+                    }
+                });
+                star[0].start();
+                long until = System.nanoTime() + 10_000_000_000L;
+                while (star[0].getState() != Thread.State.BLOCKED && System.nanoTime() < until) {
+                    Thread.yield();
+                }
+                blocked[0] = star[0].getState() == Thread.State.BLOCKED;
+            }
+        };
+        r.reconnect(30_000_000L);
+        r.enterGame();
+        f.step();
+        assertNotNull("the resume took the left file's lock", star[0]);
+        assertTrue("the star waited for the resume's lock", blocked[0]);
+        star[0].join(10_000);
+        assertFalse("refused while the game is written, and told so", starred[0]);
+        for (int i = 0; i < 20; i++) {
+            r.play();
+        }
+        r.winAndClose();
+        assertEquals(1, ids(dir).size());
+        assertFalse(jsonOf(r.first).starred);
+        assertEquals(1, jsonOf(r.first).resumes());
+    }
+
+    // ------------------------------------------------------------------ A6: the earlier file cannot be reopened
+
+    interface Tamper {
+        void apply(Rejoin r) throws IOException;
+    }
+
+    static byte[] bytesOrNull(File f) throws IOException {
+        return f.isFile() ? Files.readAllBytes(f.toPath()) : null;
+    }
+
+    /**
+     * Part 1, then {@code t} on its files, then the return: the return is a new recording of its own and part 1's
+     * files are byte for byte what they were after {@code t}.
+     */
+    private void assertReturnFallsBack(String what, RecordingStore.Locker locker, Tamper t) throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind-" + what);
+        Fixture f = new Fixture(dir, locker, 1_000_000L);
+        Rejoin r = new Rejoin(f);
+        r.playAndLeave(200);
+        t.apply(r);
+        File json = new File(dir, r.firstId + ".json");
+        byte[] cbrBefore = bytesOrNull(r.first);
+        byte[] jsonBefore = bytesOrNull(json);
+        r.returnAndFinish(60);
+        assertArrayEquals(what + ": part 1's .cbr unchanged", cbrBefore, bytesOrNull(r.first));
+        assertArrayEquals(what + ": part 1's .json unchanged", jsonBefore, bytesOrNull(json));
+        List<String> all = ids(dir);
+        all.remove(r.firstId);
+        assertEquals(what + ": the return is a recording of its own " + names(dir), 1, all.size());
+        File second = new File(dir, all.get(0) + ".cbr");
+        FileContents fc = read(second);
+        assertTrue(fc.complete);
+        assertEquals(Collections.singleton(2), segmentsOf(fc));
+        assertNetEquals(f.netSent.subList(r.netReturn, f.netSent.size()), fc.net);
+        RecordingMeta m = jsonOf(second);
+        assertEquals(0, m.resumes());
+        assertEquals("its own start", r.returnOpen().timeUs, m.gameStartUs);
+        assertFalse(m.failed);
+    }
+
+    @Test
+    public void aDeletedEarlierFileGivesANewRecording() throws IOException {
+        assertReturnFallsBack("deleted", null, new Tamper() {
+            @Override
+            public void apply(Rejoin r) {
+                for (String n : PruneRules.fileNames(r.firstId)) {
+                    assertTrue(new File(r.f.dir, n).delete());
+                }
+            }
+        });
+    }
+
+    @Test
+    public void anEarlierFileLockedByAnotherHolderGivesANewRecordingAndStaysUntouched() throws IOException {
+        final String[] locked = {null};
+        RecordingStore.Locker elsewhere = new RecordingStore.Locker() {
+            @Override
+            public RecordingStore.Handle open(File cbr, boolean create) throws IOException {
+                if (!create && locked[0] != null && cbr.getName().equals(locked[0] + ".cbr")) {
+                    return null;
+                }
+                return RecordingStore.FILE_LOCKS.open(cbr, create);
+            }
+        };
+        assertReturnFallsBack("locked", elsewhere, new Tamper() {
+            @Override
+            public void apply(Rejoin r) {
+                locked[0] = r.firstId;
+            }
+        });
+    }
+
+    @Test
+    public void anEarlierFileInAnotherFormatVersionGivesANewRecording() throws IOException {
+        for (final int version : new int[]{1, RewindFormat.FORMAT_VERSION + 1}) {
+            assertReturnFallsBack("version" + version, null, new Tamper() {
+                @Override
+                public void apply(Rejoin r) throws IOException {
+                    byte[] b = Files.readAllBytes(r.first.toPath());
+                    RewindFormat.putShort(b, 8, version);
+                    java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+                    crc.update(b, 0, 24);
+                    RewindFormat.putInt(b, 24, (int) crc.getValue());
+                    Files.write(r.first.toPath(), b);
+                }
+            });
+        }
+    }
+
+    @Test
+    public void anEarlierFileMarkedFailedGivesANewRecording() throws IOException {
+        assertReturnFallsBack("failed", null, new Tamper() {
+            @Override
+            public void apply(Rejoin r) throws IOException {
+                RecordingMeta m = jsonOf(r.first);
+                m.failed = true;
+                Files.write(new File(r.f.dir, r.firstId + ".json").toPath(), m.toUtf8());
+            }
+        });
+    }
+
+    @Test
+    public void aFlippedByteInAMiddleNetBlockGivesANewRecording() throws IOException {
+        assertReturnFallsBack("flipped", null, new Tamper() {
+            @Override
+            public void apply(Rejoin r) throws IOException {
+                List<RecordingReader.Block> net = new ArrayList<RecordingReader.Block>();
+                for (RecordingReader.Block b : read(r.first).blocks) {
+                    if (b.type == RewindFormat.BLOCK_NET) {
+                        net.add(b);
+                    }
+                }
+                assertTrue("several NET blocks: " + net.size(), net.size() >= 3);
+                RecordingReader.Block mid = net.get(net.size() / 2);
+                byte[] bytes = Files.readAllBytes(r.first.toPath());
+                int at = (int) mid.fileOffset + RewindFormat.BLOCK_HEADER_LENGTH + mid.storedLength / 2;
+                bytes[at] ^= 0x10;
+                Files.write(r.first.toPath(), bytes);
+                assertTrue("the .json still says complete", jsonOf(r.first).complete);
+            }
+        });
+    }
+
+    @Test
+    public void anEarlierFileWithoutItsEndGivesANewRecording() throws IOException {
+        assertReturnFallsBack("noEnd", null, new Tamper() {
+            @Override
+            public void apply(Rejoin r) throws IOException {
+                List<RecordingReader.Block> blocks = read(r.first).blocks;
+                RecordingReader.Block end = blocks.get(blocks.size() - 1);
+                assertEquals(RewindFormat.BLOCK_END, end.type);
+                byte[] bytes = Files.readAllBytes(r.first.toPath());
+                Files.write(r.first.toPath(), Arrays.copyOf(bytes, (int) end.fileOffset));
+            }
+        });
+    }
+
+    @Test
+    public void anEarlierFileWithBytesAfterItsEndGivesANewRecording() throws IOException {
+        assertReturnFallsBack("afterEnd", null, new Tamper() {
+            @Override
+            public void apply(Rejoin r) throws IOException {
+                byte[] bytes = Files.readAllBytes(r.first.toPath());
+                byte[] more = Arrays.copyOf(bytes, bytes.length + 4);
+                more[bytes.length] = 0x52;
+                Files.write(r.first.toPath(), more);
+            }
+        });
+    }
+
+    @Test
+    public void anEarlierFileWhoseIndexDoesNotMatchItsBlocksGivesANewRecording() throws IOException {
+        assertReturnFallsBack("index", null, new Tamper() {
+            @Override
+            public void apply(Rejoin r) throws IOException {
+                FileContents fc = read(r.first);
+                RecordingReader.Block index = fc.blocks.get(fc.blocks.size() - 2);
+                RecordingReader.Block end = fc.blocks.get(fc.blocks.size() - 1);
+                assertEquals(RewindFormat.BLOCK_INDEX, index.type);
+                List<RecordingReader.IndexEntry> entries = new ArrayList<RecordingReader.IndexEntry>(fc.index);
+                RecordingReader.IndexEntry e = entries.get(entries.size() / 2);
+                entries.set(entries.size() / 2, new RecordingReader.IndexEntry(e.type, e.segment, e.timeUs + 1,
+                        e.fileOffset));
+                byte[] bytes = Files.readAllBytes(r.first.toPath());
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                out.write(bytes, 0, (int) index.fileOffset);
+                BlockCodec codec = new BlockCodec();
+                byte[] payload = BlockCodec.indexPayload(entries);
+                int n = codec.encode(RewindFormat.BLOCK_INDEX, 0, index.firstTimeUs, payload, 0, payload.length, true);
+                out.write(codec.out(), 0, n);
+                n = codec.encode(RewindFormat.BLOCK_END, 0, end.firstTimeUs, end.payload, 0, end.payload.length, false);
+                out.write(codec.out(), 0, n);
+                codec.close();
+                Files.write(r.first.toPath(), out.toByteArray());
+                FileContents now = read(r.first);
+                assertTrue("still a well-formed complete file", now.complete && !now.tornTail);
+            }
+        });
+    }
+
+    /**
+     * Phase 2 reader check: the library's quick check reads a closed recording through its own descriptor (also while
+     * a connection is recorded, from the pause menu). A return that opens while that read is under way falls back.
+     */
+    @Test
+    public void aReturnDuringTheLibrarysReadOfTheEarlierFileGivesANewRecording() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Fixture f = new Fixture(dir, null, 1_000_000L);
+        final Rejoin r = new Rejoin(f);
+        r.playAndLeave(200);
+        final byte[] before = Files.readAllBytes(r.first.toPath());
+        final int[] reads = {0};
+        com.bedwarsqol.rewind.watch.RecordingLibrary lib = new com.bedwarsqol.rewind.watch.RecordingLibrary(f.store,
+                new com.bedwarsqol.rewind.watch.RecordingLibrary.Checker() {
+                    @Override
+                    public com.bedwarsqol.rewind.watch.LoadedRecording.Problem check(File cbr, File json) {
+                        reads[0]++;
+                        r.reconnect(30_000_000L);   // the writer reaches the return while this read runs
+                        r.enterGame();
+                        r.f.step();
+                        return null;
+                    }
+                });
+        assertEquals(com.bedwarsqol.rewind.watch.RecordingLibrary.Check.PASSED, lib.check(r.firstId));
+        assertEquals(1, reads[0]);
+        for (int i = 0; i < 40; i++) {
+            r.play();
+        }
+        r.winAndClose();
+        assertArrayEquals(before, Files.readAllBytes(r.first.toPath()));
+        assertEquals("the return is a recording of its own", 2, ids(dir).size());
+        assertFalse(f.store.isReadHere(r.firstId));
     }
 
     // ------------------------------------------------------------------ helpers used by other tests

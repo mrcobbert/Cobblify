@@ -20,9 +20,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
@@ -170,6 +172,8 @@ public final class RecordingStore {
     private final File dir;
     private final Locker locker;
     private final Set<String> openHere = Collections.synchronizedSet(new HashSet<String>());
+    /** Ids a reader of this process is reading, with how many readers ({@link #beginRead}). */
+    private final Map<String, Integer> readingHere = new HashMap<String, Integer>();
 
     public RecordingStore(File dir) {
         this(dir, FILE_LOCKS);
@@ -199,6 +203,39 @@ public final class RecordingStore {
     /** True while this process's writer holds {@code id} open. */
     public boolean isOpenHere(String id) {
         return openHere.contains(id);
+    }
+
+    /**
+     * A reader of this process (the library's quick check) is about to read {@code id.cbr} through its own descriptor;
+     * pair with {@link #endRead}. Mark before checking {@link #isOpenHere}: the writer marks a file open before it
+     * asks {@link #isReadHere}, so of a reader and a writer racing for one closed file at least one sees the other.
+     */
+    public void beginRead(String id) {
+        synchronized (readingHere) {
+            Integer n = readingHere.get(id);
+            readingHere.put(id, n == null ? 1 : n + 1);
+        }
+    }
+
+    public void endRead(String id) {
+        synchronized (readingHere) {
+            Integer n = readingHere.get(id);
+            if (n == null || n <= 1) {
+                readingHere.remove(id);
+            } else {
+                readingHere.put(id, n - 1);
+            }
+        }
+    }
+
+    /**
+     * True while a reader of this process may have {@code id.cbr} open ({@link #beginRead}). The writer does not reopen
+     * such a file: closing the reader's descriptor would drop the writer's lock on POSIX systems.
+     */
+    public boolean isReadHere(String id) {
+        synchronized (readingHere) {
+            return readingHere.containsKey(id);
+        }
     }
 
     private static boolean isRegular(File f) {

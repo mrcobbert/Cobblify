@@ -9,6 +9,7 @@ import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -346,6 +347,112 @@ public class LoadedRecordingTest {
         // TICK_HEAD records make the v2 tick table.
         assertEquals(TickTable.Kind.V2, r.timeline().ticks().kind());
         assertEquals(5, r.timeline().ticks().entries());
+        r.close();
+    }
+
+    /** One 50 ms tick of a running game in {@code w}: NET, TICK_HEAD, the rules' tick with the clock (Diamond II). */
+    private static List<com.bedwarsqol.rewind.RewindGameRules.Command> playTick(RecordingFixture.WriterRun w,
+                                                                                 ExtCodec c, long due, int i) {
+        w.advance(50_000);
+        w.net(RecordingFixture.packet(0x20 + i % 7, 20 + i % 30, i));
+        w.track(RewindFormat.TAG_TICK_HEAD, Arrays.copyOf(c.buffer(), c.tickHead(1)));
+        List<com.bedwarsqol.rewind.RewindGameRules.Command> cs = w.rules.tick(w.nowUs, false, true,
+                new com.bedwarsqol.bedwars.BedwarsEventClock.Reading("Diamond II", (int) ((due - w.nowUs) / 1_000_000L)));
+        w.writer.submitAll(cs);
+        for (com.bedwarsqol.rewind.RewindGameRules.Command cmd : cs) {
+            if (cmd.type == com.bedwarsqol.rewind.RewindGameRules.CommandType.OPEN) {
+                byte[] b = new byte[10];
+                w.track(RewindFormat.TAG_GAME_START,
+                        Arrays.copyOf(b, RewindFormat.putVarLong(b, 0, w.nowUs - cmd.timeUs)));
+            }
+        }
+        if (i % 5 == 4) {
+            w.step();
+        }
+        return cs;
+    }
+
+    private static boolean opened(List<com.bedwarsqol.rewind.RewindGameRules.Command> cs) {
+        for (com.bedwarsqol.rewind.RewindGameRules.Command c : cs) {
+            if (c.type == com.bedwarsqol.rewind.RewindGameRules.CommandType.OPEN) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A3 (Rewind rejoin): a game left by a disconnect and returned to 40 s later is one recording; it loads with both
+     * segments playable, the first GAME_START is the game's start, and the v2 tick table has no interval longer than
+     * 1 s anywhere, the join included.
+     */
+    @Test
+    public void aMergedRecordingLoadsWithBothPartsAndNoTickGapAtTheJoin() throws Exception {
+        File dir = new File(dir(), "rewind");
+        RecordingFixture.WriterRun w = new RecordingFixture.WriterRun(dir, 10_000_000L);
+        ExtCodec c = new ExtCodec();
+        w.connect(1024);
+        w.advance(1_000);
+        w.boundary(1, RecordingFixture.joinGame(0), 0);
+        for (int i = 0; i < 5; i++) {
+            w.advance(500_000);
+            w.net(RecordingFixture.packet(0x02, 30, 500 + i));
+            w.writer.submitAll(w.rules.tick(w.nowUs, true, false));   // the waiting room
+        }
+        long due = w.nowUs + 360_000_000L;
+        long gameStart = -1;
+        int seq = 0;
+        for (int i = 0; i < 200; i++) {
+            if (opened(playTick(w, c, due, seq++)) && gameStart < 0) {
+                gameStart = w.nowUs;
+            }
+        }
+        assertTrue("part 1 opened", gameStart > 0);
+        w.advance(50_000);
+        w.writer.submitAll(w.rules.onDisconnect(w.nowUs, false));
+        w.step();
+        File[] cbrs = dir.listFiles((d, n) -> n.endsWith(".cbr"));
+        assertEquals(1, cbrs.length);
+        File cbr = cbrs[0];
+
+        // A new connection straight onto the game's server: the boundary at the producers' origin.
+        w.advance(40_000_000L);
+        w.connect(1024);
+        w.boundary(1, RecordingFixture.joinGame(0), 0);
+        boolean returned = false;
+        for (int i = 0; i < 300; i++) {
+            returned |= opened(playTick(w, c, due, seq++));
+        }
+        assertTrue("the return opened", returned);
+        File merged = w.close();
+        assertEquals("one recording", cbr, merged);
+
+        LoadedRecording r = LoadedRecording.load(merged, new File(dir, merged.getName().replace(".cbr", ".json")));
+        assertNull(r.problem());
+        assertFalse(r.tornTail());
+        assertEquals(0, r.skippedSegments());
+        assertEquals(2, r.segments().size());
+        assertEquals(1, r.segments().get(0).number());
+        assertEquals(2, r.segments().get(1).number());
+        for (LoadedRecording.Segment s : r.segments()) {
+            assertEquals(RewindFormat.PACKET_JOIN_GAME, s.firstPacketId());
+        }
+        assertTrue(r.segments().get(1).firstNetTimeUs() >= r.segments().get(0).lastNetTimeUs());
+        assertEquals(1, r.meta().resumes());
+        TickTable t = r.timeline().ticks();
+        assertEquals(TickTable.Kind.V2, t.kind());
+        assertTrue("heads of both parts: " + t.entries(), t.entries() >= 450);
+        long k0 = t.tickOf(r.segments().get(0).firstNetTimeUs());
+        long k1 = t.tickOf(r.segments().get(1).lastNetTimeUs());
+        boolean crossed = false;
+        for (long k = k0; k < k1; k++) {
+            long gap = t.timeOf(k + 1) - t.timeOf(k);
+            assertTrue("tick " + k + " lasts " + gap + " us", gap <= 1_000_000L);
+            crossed |= t.timeOf(k) < r.segments().get(1).firstNetTimeUs()
+                    && t.timeOf(k + 1) >= r.segments().get(1).firstNetTimeUs();
+        }
+        assertTrue("the join was crossed", crossed);
+        assertEquals(r.meta().gameStartUs, r.timeline().gameStartUs());
         r.close();
     }
 

@@ -47,6 +47,11 @@ import java.util.concurrent.locks.LockSupport;
  * file. Data for a closed game's segments that arrives later is dropped and counted
  * ({@link #lateBytes}); nothing is ever appended after END.
  *
+ * <p><b>Return to a left game.</b> An OPEN whose {@code resumeOf} names the game finished last reopens that file
+ * instead of creating one ({@link #resume}): after a whole-file check it cuts the INDEX + END tail and continues the
+ * file, the return's segments renumbered after the file's and its times shifted to start at the file's end. Any
+ * failed check leaves the file as it was and opens a new one. A game that never resumed is written exactly as before.
+ *
  * <p><b>Connections.</b> {@link #attach} starts a new routing generation: segment numbers of rules
  * commands and headers refer to the producers attached last. Call it on the client thread right after
  * submitting the commands of {@code RewindGameRules.onConnect}, so those commands (the previous
@@ -207,6 +212,34 @@ public final class RewindWriter {
             firstUs = Math.min(firstUs, o.firstUs);
             lastUs = Math.max(lastUs, o.lastUs);
         }
+
+        /**
+         * Moves every record time held here {@code d} earlier: a returning part's connection clock onto its file's
+         * (Solution 2). The stats keep the connection's times (diagnostics only).
+         */
+        void shiftBack(long d) {
+            List<RecordingMeta.Marker> moved = new ArrayList<RecordingMeta.Marker>(markers.size());
+            for (RecordingMeta.Marker m : markers) {
+                moved.add(new RecordingMeta.Marker(m.tUs - d, m.kind));
+            }
+            markers.clear();
+            markers.addAll(moved);
+            if (infoModeUs != Long.MIN_VALUE) infoModeUs -= d;
+            if (infoMapUs != Long.MIN_VALUE) infoMapUs -= d;
+            if (infoLabelUs != Long.MIN_VALUE) infoLabelUs -= d;
+            if (gameStartUs != Long.MIN_VALUE) gameStartUs -= d;
+            if (firstUs != Long.MAX_VALUE) firstUs -= d;
+            if (lastUs != Long.MIN_VALUE) lastUs -= d;
+        }
+    }
+
+    /** What one pass over a file's data blocks learns (recovery and resume): records, index, segments, raw bytes. */
+    private static final class Scan {
+        final Acc acc = new Acc();
+        final List<RecordingReader.IndexEntry> index = new ArrayList<RecordingReader.IndexEntry>();
+        final Set<Integer> segments = new HashSet<Integer>();
+        long raw;
+        boolean hasNet;
     }
 
     private static final class Seg {
@@ -238,9 +271,23 @@ public final class RewindWriter {
         long baseEpochMs;
         long raw;
         final List<RecordingReader.IndexEntry> index = new ArrayList<RecordingReader.IndexEntry>();
-        final RecordingMeta meta = new RecordingMeta();
+        /** A resumed game continues its file's own metadata. */
+        RecordingMeta meta = new RecordingMeta();
+        /** Records routed to this game, on the connection's clock. */
         final Acc acc = new Acc();
         final List<Seg> segs = new ArrayList<Seg>();
+        /**
+         * A resumed game (Solution 2): what its file held before the return (on the file's clock; null when not
+         * resumed), how many segments that was, the highest of their numbers, the return's first segment, and the
+         * shift that puts the return's times at or after {@link #floorUs}, the file's end. Not resumed: all zero, and
+         * every block is written exactly as before.
+         */
+        Acc fileAcc;
+        int fileSegments;
+        int segBase;
+        int firstSegment;
+        long shiftUs;
+        long floorUs;
     }
 
     /** One attached producer and how far the writer has consumed it. */
@@ -298,6 +345,9 @@ public final class RewindWriter {
     private long pendingTotal;
     private long peakPending;
     private Acc visitTarget;
+    /** The most recently finished game, for a return to it: the rules' game id and its file (null: none). */
+    private long lastClosedGameId;
+    private String lastClosedId;
 
     // published counters (single writer)
     private volatile long pendingBytes;
@@ -647,7 +697,7 @@ public final class RewindWriter {
                     return;
                 }
                 syncAll(true);
-                if (c.endedBy == RewindGameRules.EndReason.REPLAY) {
+                if (c.endedBy == RewindGameRules.EndReason.REPLAY && game.fileAcc == null) { // never a resumed file
                     discard(game); // a replay-viewer visit the sidebar had opened (code review 1, I4)
                     break;
                 }
@@ -690,6 +740,18 @@ public final class RewindWriter {
         if (game != null) {
             finish(game, "replaced", RewindGameRules.Result.UNKNOWN, false, c.timeUs, false, null);
         }
+        long leftGame = lastClosedGameId;
+        String leftId = lastClosedId;
+        lastClosedGameId = 0L;
+        lastClosedId = null;
+        if (c.resumeOf != 0L && c.resumeOf == leftGame && leftId != null) {
+            Game r = resume(c, leftId);
+            if (r != null) {
+                game = r;
+                join(r, c.firstSegment, c.lastSegment);
+                return;
+            }
+        }
         Game g = new Game();
         g.gameId = c.gameId;
         game = g;
@@ -722,6 +784,178 @@ public final class RewindWriter {
             failGame(g, t);
         }
         join(g, c.firstSegment, c.lastSegment);
+    }
+
+    /** Why a return was not appended (diagnostic line, ids and counts only). */
+    private static final class GiveUp extends Exception {
+        GiveUp(String why) {
+            super(why, null, false, false);
+        }
+    }
+
+    /**
+     * Reopens {@code id}, the file of the game the OPEN returns to (Solution 2), or returns null and leaves the file
+     * byte for byte as it was, so the caller opens a new file. Under {@link RecordingStore#mutationLock()}: the file's
+     * lock, then its metadata read fresh (complete, not failed), then the whole file validated before any write (file
+     * header in this build's format; every block whole and its CRC good; data blocks, one INDEX equal to them, one END
+     * of this complete file, nothing after it). Only then: the {@code .json} says incomplete (a crash from here on is
+     * recovery's), the INDEX + END tail is cut, and the returning segments are renumbered after the file's highest
+     * and shifted so that their earliest pending block, after a sync, sits at the file's end.
+     */
+    private Game resume(Command c, String id) {
+        syncAll(false); // everything the producers committed is routed: the returning segments' pending lists are whole
+        String why;
+        try {
+            synchronized (RecordingStore.mutationLock()) {
+                RecordingStore.Handle h = store.openExisting(id);
+                if (h == null) {
+                    throw new GiveUp("locked");
+                }
+                boolean keep = false;
+                try {
+                    Game g = reopen(c, id, h);
+                    keep = true;
+                    return g;
+                } finally {
+                    if (!keep) {
+                        store.release(id, h);
+                    }
+                }
+            }
+        } catch (GiveUp e) {
+            why = e.getMessage();
+        } catch (Throwable t) {
+            why = t.getClass().getSimpleName();
+        }
+        try {
+            DiagLog.log("rewind-writer: resume fell back to a new recording why=" + why);
+        } catch (Throwable ignored) {
+            // a log line never fails a game
+        }
+        return null;
+    }
+
+    /** {@link #resume}'s checks and its first writes, under the mutation lock and {@code id}'s file lock {@code h}. */
+    private Game reopen(Command c, String id, RecordingStore.Handle h) throws IOException, GiveUp {
+        if (store.isReadHere(id)) {
+            throw new GiveUp("reading"); // the library's own descriptor: closing it would drop this lock
+        }
+        RecordingMeta m = store.readMeta(id);
+        if (m == null || !m.complete || m.failed) {
+            throw new GiveUp("meta");
+        }
+        long size = h.size();
+        Scan scan = new Scan();
+        RecordingReader.FileHeader fh;
+        long cut = -1;
+        List<RecordingReader.IndexEntry> indexed = null;
+        RecordingMeta end = null;
+        int ends = 0;
+        RecordingReader r = new RecordingReader(new BufferedInputStream(new HandleInput(h), 1 << 16), size);
+        try {
+            fh = r.header();
+            if (fh == null || r.unsupportedVersion() || fh.formatVersion != RewindFormat.FORMAT_VERSION) {
+                throw new GiveUp("format");
+            }
+            RecordingReader.Block b;
+            while ((b = r.next()) != null) {
+                if (b.type == RewindFormat.BLOCK_END) {
+                    ends++;
+                    end = RecordingMeta.fromJson(RecordingReader.endJson(b));
+                } else if (b.type == RewindFormat.BLOCK_INDEX) {
+                    if (indexed != null) {
+                        throw new GiveUp("damaged");
+                    }
+                    cut = b.fileOffset;
+                    indexed = RecordingReader.index(b);
+                } else {
+                    if (indexed != null) {
+                        throw new GiveUp("damaged"); // data after the INDEX
+                    }
+                    account(scan, b);
+                }
+            }
+            if (r.tornTail() || r.validLength() != size || ends != 1 || indexed == null || end == null
+                    || !end.complete || end.failed || !id.equals(end.id) || !sameIndex(indexed, scan.index)) {
+                throw new GiveUp("damaged");
+            }
+        } finally {
+            r.close();
+        }
+        // Nothing past the returning segments' pending blocks may land before the file's end.
+        long anchor = Long.MAX_VALUE;
+        for (int s = c.firstSegment; s >= 0 && s <= c.lastSegment; s++) {
+            Seg seg = route(gen, s);
+            if (seg == null || seg.overflow) {
+                throw new GiveUp("segments");
+            }
+            if (seg.state == PENDING) {
+                for (PendingBlock pb : seg.blocks) {
+                    anchor = Math.min(anchor, pb.firstTimeUs);
+                }
+            }
+        }
+        if (anchor == Long.MAX_VALUE) {
+            anchor = c.timeUs; // nothing pending: anything later was committed after the OPEN's start
+        }
+        long floor = m.endUs;
+        if (scan.acc.lastUs != Long.MIN_VALUE) {
+            floor = Math.max(floor, scan.acc.lastUs);
+        }
+        int segBase = 0;
+        for (int s : scan.segments) {
+            segBase = Math.max(segBase, s);
+        }
+
+        // The first write: the .json says incomplete, so a crash from here on is finalized by recovery.
+        m.id = id;
+        m.complete = false;
+        m.keyMarked |= c.keyMarked;
+        m.resumes = m.resumes() + 1;
+        RewindGameRules.GameInfo info = c.info;
+        if (info != null) {
+            if (m.mode == null) m.mode = info.mode;
+            if (m.map == null) m.map = info.map;
+            if (m.serverType == null) m.serverType = info.serverType;
+        }
+        store.writeMeta(id, m); // atomic: on failure the .json is as it was and nothing else was written
+
+        Game g = new Game();
+        g.gameId = c.gameId;
+        g.id = id;
+        g.handle = h;
+        g.meta = m;
+        g.baseEpochMs = fh.baseEpochMs;
+        g.pos = cut;
+        g.valid = cut;
+        g.raw = scan.raw;
+        g.index.addAll(scan.index);
+        g.fileAcc = scan.acc;
+        g.fileSegments = scan.segments.size();
+        g.segBase = segBase;
+        g.firstSegment = c.firstSegment;
+        g.floorUs = floor;
+        g.shiftUs = anchor - floor;
+        try {
+            h.truncate(cut);
+        } catch (Throwable t) {
+            failGame(g, t); // the .json says incomplete: recovery finalizes what the file holds
+        }
+        return g;
+    }
+
+    private static boolean sameIndex(List<RecordingReader.IndexEntry> a, List<RecordingReader.IndexEntry> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            RecordingReader.IndexEntry x = a.get(i);
+            RecordingReader.IndexEntry y = b.get(i);
+            if (x.type != y.type || x.segment != y.segment || x.timeUs != y.timeUs || x.fileOffset != y.fileOffset) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void join(Game g, int first, int last) {
@@ -1059,6 +1293,21 @@ public final class RewindWriter {
             return;
         }
         try {
+            if (g.fileAcc != null) {
+                // A resumed game: renumber after the file's segments and shift onto its clock, in the block's header.
+                if (segment < g.firstSegment) {
+                    throw new IllegalStateException("segment before the return");
+                }
+                segment = segment - g.firstSegment + 1 + g.segBase;
+                firstTimeUs -= g.shiftUs;
+                if (firstTimeUs < g.floorUs) {
+                    throw new IllegalStateException("returning block before the file's end");
+                }
+                RewindFormat.putInt(bytes, 8, segment);
+                RewindFormat.putLong(bytes, 12, firstTimeUs);
+                int h = RewindFormat.BLOCK_HEADER_LENGTH;
+                RewindFormat.putInt(bytes, 28, (int) codec.blockCrc(bytes, bytes, h, n - h));
+            }
             long at = g.pos;
             g.handle.write(at, bytes, 0, n);
             g.pos = at + n;
@@ -1231,6 +1480,13 @@ public final class RewindWriter {
         }
         RecordingMeta m = g.meta;
         Acc a = g.acc;
+        if (g.fileAcc != null) {
+            // A resumed game: the return's records and end onto the file's clock, after what the file held.
+            endUs -= g.shiftUs;
+            a.shiftBack(g.shiftUs);
+            g.fileAcc.merge(a);
+            a = g.fileAcc;
+        }
         m.endedBy = endedBy;
         m.failed |= failed || g.failed;
         m.endUs = endUs;
@@ -1240,7 +1496,7 @@ public final class RewindWriter {
         List<RecordingMeta.Marker> markers = new ArrayList<RecordingMeta.Marker>(a.markers);
         Collections.sort(markers, BY_TIME);
         m.markers = markers;
-        m.segments = g.segs.size();
+        m.segments = g.fileSegments + g.segs.size();
         if (m.mode == null) m.mode = a.infoMode;
         if (m.map == null) m.map = a.infoMap;
         if (m.modeLabel == null) m.modeLabel = a.infoLabel;
@@ -1269,6 +1525,10 @@ public final class RewindWriter {
             }
             store.release(g.id, g.handle);
             g.handle = null;
+        }
+        if (g.id != null && m.complete && !m.failed) {
+            lastClosedGameId = g.gameId;
+            lastClosedId = g.id;
         }
         if (g.id != null) {
             try {
@@ -1427,13 +1687,12 @@ public final class RewindWriter {
                 if (r.unsupportedVersion() || r.header() == null) {
                     return; // another format, or a header we cannot read: leave it alone, uncounted (I5)
                 }
-                Acc acc = new Acc();
-                List<RecordingReader.IndexEntry> index = new ArrayList<RecordingReader.IndexEntry>();
-                Set<Integer> segments = new HashSet<Integer>();
-                long raw = 0;
+                Scan scan = new Scan();
+                Acc acc = scan.acc;
+                List<RecordingReader.IndexEntry> index = scan.index;
+                Set<Integer> segments = scan.segments;
                 long cut = r.validLength();
                 boolean sawIndex = false;
-                boolean hasNet = false;
                 RecordingMeta endMeta = null;
                 boolean hasEnd = false;
                 RecordingReader.Block b;
@@ -1451,20 +1710,11 @@ public final class RewindWriter {
                         cut = b.fileOffset;
                         continue;
                     }
-                    index.add(new RecordingReader.IndexEntry(b.type, b.segment, b.firstTimeUs, b.fileOffset));
-                    segments.add(b.segment);
-                    raw += b.rawLength;
-                    if (b.type == RewindFormat.BLOCK_NET) {
-                        hasNet |= b.payload.length > 0;
-                        walk(true, b.payload, 0, b.payload.length, b.firstTimeUs, acc);
-                    } else if (b.type == RewindFormat.BLOCK_TRACK) {
-                        walk(false, b.payload, 0, b.payload.length, b.firstTimeUs, acc);
-                    } else if (b.type == RewindFormat.BLOCK_HEADER) {
-                        RecordingReader.HeaderPayload hp = RecordingReader.headerPayload(b);
-                        acc.stats.addHeader(b.segment, hp.source, hp.packets.size());
-                    }
+                    account(scan, b);
                     cut = r.validLength();
                 }
+                long raw = scan.raw;
+                boolean hasNet = scan.hasNet;
                 RecordingReader.FileHeader fh = r.header();
                 if (hasEnd) {
                     // Closed in the .cbr; only the .json was lost. Rebuild it from END.
@@ -1508,6 +1758,22 @@ public final class RewindWriter {
             if (delete && store.delete(id)) {
                 recoveryDeleted = recoveryDeleted + 1;
             }
+        }
+    }
+
+    /** One data block (NET, TRACK or HEADER) into {@code s}: its index entry, segment, raw bytes and records. */
+    private void account(Scan s, RecordingReader.Block b) {
+        s.index.add(new RecordingReader.IndexEntry(b.type, b.segment, b.firstTimeUs, b.fileOffset));
+        s.segments.add(b.segment);
+        s.raw += b.rawLength;
+        if (b.type == RewindFormat.BLOCK_NET) {
+            s.hasNet |= b.payload.length > 0;
+            walk(true, b.payload, 0, b.payload.length, b.firstTimeUs, s.acc);
+        } else if (b.type == RewindFormat.BLOCK_TRACK) {
+            walk(false, b.payload, 0, b.payload.length, b.firstTimeUs, s.acc);
+        } else if (b.type == RewindFormat.BLOCK_HEADER) {
+            RecordingReader.HeaderPayload hp = RecordingReader.headerPayload(b);
+            s.acc.stats.addHeader(b.segment, hp.source, hp.packets.size());
         }
     }
 
