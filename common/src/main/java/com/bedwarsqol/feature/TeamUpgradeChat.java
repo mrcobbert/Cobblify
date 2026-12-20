@@ -52,7 +52,9 @@ public final class TeamUpgradeChat {
     private static final Pattern PURCHASE = Pattern.compile("^([A-Za-z0-9_]{1,16}) (?:purchased|unlocked) (.+)$");
     private static final Pattern SET_OFF = Pattern.compile("^(.+?) was set off!$");
     private static final Pattern REVEAL =
-            Pattern.compile("^([A-Za-z]+ Bed: )?(?:Reveal|Alarm) trap set off by \\S+ from .+ team!$");
+            Pattern.compile("^([A-Za-z]+ Bed: )?(?:Reveal|Alarm) [Tt]rap set off by \\S+ from .+ team!$");
+    private static final Pattern REVEAL_SUBTITLE =
+            Pattern.compile("^(?:[A-Za-z]+ Bed: )?(?:Reveal|Alarm) [Tt]rap set off by .+ team!$");
     private static final Pattern REMOVED = Pattern.compile("^Removed (.+) from the queue!$");
     private static final Pattern SUBTITLE = Pattern.compile("^Your (?:[A-Za-z]+ Bed )?(.+) has been set off!$");
 
@@ -97,14 +99,19 @@ public final class TeamUpgradeChat {
     }
 
     /**
-     * The event in a title or subtitle, or null: {@code TRAP TRIGGERED!} and {@code ALARM!!!} fire the
-     * queue head; {@code Your <Trap> has been set off!} fires that trap (an unknown name is kept as
-     * written; Castle's {@code <Bed> Bed } is dropped). Players cannot send titles.
+     * The event in a title or subtitle, or null: {@code TRAP TRIGGERED!} fires a trap without naming it
+     * (the state takes the head unless a named signal of the same trigger says otherwise);
+     * {@code ALARM!!!} and {@code Reveal trap set off by <Team> team!} are the Reveal Trap's own;
+     * {@code Your <Trap> has been set off!} fires that trap (an unknown name is kept as written;
+     * Castle's {@code <Bed> Bed } is dropped). Players cannot send titles.
      */
     public static Event classifyTitle(String text) {
         if (text == null) return null;
         String t = TeamUpgradeCatalog.strip(text).trim();
-        if (t.equals("TRAP TRIGGERED!") || t.equals("ALARM!!!")) return new Event(Kind.TRAP_FIRED, null);
+        if (t.equals("TRAP TRIGGERED!")) return new Event(Kind.TRAP_FIRED, null);
+        if (t.equals("ALARM!!!") || REVEAL_SUBTITLE.matcher(t).matches()) {
+            return new Event(Kind.TRAP_FIRED, TeamUpgradeCatalog.REVEAL_TRAP);
+        }
         Matcher m = SUBTITLE.matcher(t);
         if (m.matches()) {
             String name = m.group(1).trim();

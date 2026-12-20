@@ -273,9 +273,21 @@ public class TeamUpgradeChatTest {
     // --- titles ---
 
     @Test
-    public void trapTitlesFireTheHead() {
+    public void theTrapTitleNamesNoTrap() {
         assertEvent(Kind.TRAP_FIRED, null, TeamUpgradeChat.classifyTitle("§cTRAP TRIGGERED!"));
-        assertEvent(Kind.TRAP_FIRED, null, TeamUpgradeChat.classifyTitle("§c§lALARM!!!"));
+    }
+
+    @Test
+    public void theAlarmTitleAndSubtitleAreTheRevealTrap() {
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap", TeamUpgradeChat.classifyTitle("§c§lALARM!!!"));
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap",
+                TeamUpgradeChat.classifyTitle("§fReveal trap set off by §cRed §fteam!"));
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap",
+                TeamUpgradeChat.classifyTitle("Alarm Trap set off by Blue team!"));
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap",
+                TeamUpgradeChat.classify("Reveal Trap set off by Notch from Red team!",
+                        "§c§lReveal Trap set off by §7§lNotch §c§lfrom Red team!", null));
+        assertNull(TeamUpgradeChat.classifyTitle("Reveal trap set off"));
     }
 
     @Test

@@ -17,8 +17,11 @@ import java.util.Map;
  *       named without a tier goes up by one, never past its top tier; a trap is appended (a purchase
  *       into a full queue proves a trigger was missed, so the head goes).</li>
  *   <li>Max Team Upgrades: every current standard upgrade goes to its top tier.</li>
- *   <li>Trap fired: removes the first queued trap of that name, else the head. Any second fired
- *       signal within 5 s is the same trigger (Hypixel spaces triggers about 30 s apart).</li>
+ *   <li>Trap fired: one trigger is every fired signal within 5 s of its first (Hypixel spaces triggers
+ *       about 30 s apart) and removes one entry. A signal that names the trap removes the first queued
+ *       trap of that name; a title that names none removes the head, and a name that follows it puts
+ *       the head back when the head was not that trap. A catalogue trap that is not queued removes
+ *       nothing (its purchase was missed); a name the catalogue does not know falls back to the head.</li>
  *   <li>Trap removed: removes the last queued trap of that name.</li>
  *   <li>Shop snapshot: each upgrade it shows is set exactly (down as well as up), the ones it does not
  *       show are kept; costs it shows are learned; the queue is replaced only by a complete one.</li>
@@ -35,8 +38,12 @@ public final class TeamUpgradeState {
     private final Map<String, Integer> tiers = new LinkedHashMap<String, Integer>();
     private final Map<String, int[]> learnedCosts = new HashMap<String, int[]>();
     private final List<String> traps = new ArrayList<String>();
-    private boolean anyFired;
-    private long lastFiredAt;
+    private boolean triggered;
+    private long triggerAt;
+    private String triggerName;
+    private boolean triggerClosed;
+    private String triggerRemoved;
+    private int triggerRemovedIndex = -1;
     private String firedTrap;
     private int firedIndex = -1;
     private long firedAt;
@@ -49,8 +56,12 @@ public final class TeamUpgradeState {
         c.tiers.putAll(tiers);
         for (Map.Entry<String, int[]> e : learnedCosts.entrySet()) c.learnedCosts.put(e.getKey(), e.getValue().clone());
         c.traps.addAll(traps);
-        c.anyFired = anyFired;
-        c.lastFiredAt = lastFiredAt;
+        c.triggered = triggered;
+        c.triggerAt = triggerAt;
+        c.triggerName = triggerName;
+        c.triggerClosed = triggerClosed;
+        c.triggerRemoved = triggerRemoved;
+        c.triggerRemovedIndex = triggerRemovedIndex;
         c.firedTrap = firedTrap;
         c.firedIndex = firedIndex;
         c.firedAt = firedAt;
@@ -98,17 +109,62 @@ public final class TeamUpgradeState {
         }
     }
 
-    /** A trap went off: {@code trap} names it, or null when only "a trap" is known. */
+    /** A trap went off: {@code trap} names it, or null when only "a trap" is known (the title). */
     public void trapFired(String trap, long now) {
-        if (anyFired && now >= lastFiredAt && now - lastFiredAt < FIRED_DEDUPE_MS) return;
-        anyFired = true;
-        lastFiredAt = now;
-        if (traps.isEmpty()) return;
-        int i = trap == null ? -1 : traps.indexOf(trap);
-        if (i < 0) i = 0;
-        firedTrap = traps.remove(i);
+        if (trap != null) {
+            String canonical = TeamUpgradeCatalog.trapName(trap);
+            if (canonical != null) trap = canonical;
+        }
+        boolean same = triggered && now >= triggerAt && now - triggerAt < FIRED_DEDUPE_MS;
+        if (same) {
+            if (triggerClosed || trap == null) return; // already counted
+            if (triggerName == null) {
+                nameTrigger(trap, now);
+                return;
+            }
+            if (triggerName.equals(trap)) return; // chat and subtitle both name it
+            // a different trap: another trigger
+        }
+        triggered = true;
+        triggerAt = now;
+        triggerName = trap;
+        triggerClosed = false;
+        triggerRemoved = null;
+        triggerRemovedIndex = -1;
+        fire(trap == null ? (traps.isEmpty() ? -1 : 0) : indexToFire(trap), now);
+    }
+
+    /** Queue index a named trigger removes: the first of that name; the head for an unknown name; else -1. */
+    private int indexToFire(String trap) {
+        int i = traps.indexOf(trap);
+        if (i >= 0 || traps.isEmpty()) return i;
+        return TeamUpgradeCatalog.trapName(trap) == null ? 0 : -1;
+    }
+
+    private void fire(int i, long now) {
+        if (i < 0) return;
+        triggerRemoved = traps.remove(i);
+        triggerRemovedIndex = i;
+        firedTrap = triggerRemoved;
         firedIndex = i;
         firedAt = now;
+    }
+
+    /** The trigger a title started is now named: keep the head it removed only if that was the trap. */
+    private void nameTrigger(String trap, long now) {
+        triggerName = trap;
+        if (trap.equals(triggerRemoved)) return;
+        if (traps.indexOf(trap) < 0 && TeamUpgradeCatalog.trapName(trap) == null) return; // unknown: the head stands
+        if (triggerRemoved != null) {
+            if (traps.size() < TeamUpgradeCatalog.TRAP_QUEUE_MAX) {
+                traps.add(Math.min(triggerRemovedIndex, traps.size()), triggerRemoved);
+            }
+            triggerRemoved = null;
+            triggerRemovedIndex = -1;
+            firedTrap = null;
+            firedIndex = -1;
+        }
+        fire(traps.indexOf(trap), now);
     }
 
     /** A trap was taken out of the queue by its buyer. */
@@ -130,6 +186,10 @@ public final class TeamUpgradeState {
         if (s.queueComplete) {
             traps.clear();
             traps.addAll(s.traps);
+            // The window is the server's word on the queue: the trigger in progress is settled by it.
+            triggerClosed = true;
+            triggerRemoved = null;
+            triggerRemovedIndex = -1;
         }
     }
 

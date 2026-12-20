@@ -180,8 +180,173 @@ public class TeamUpgradeStateTest {
         s.purchase("Reveal Trap", 0);
         s.trapFired(null, 1000);
         assertEquals(traps("Reveal Trap"), s.traps());
-        s.trapFired("Miner Fatigue Trap", 60000);
+        s.trapFired("Illusion Trap", 60000); // a name the catalogue does not know: the head
         assertEquals(traps(), s.traps());
+    }
+
+    // --- reliability: one trigger, one entry, whichever signal comes first ---
+
+    private static TeamUpgradeState queued(String... names) {
+        TeamUpgradeState s = new TeamUpgradeState();
+        for (String n : names) s.purchase(n, 0);
+        return s;
+    }
+
+    private static void title(TeamUpgradeState s, long now) {
+        s.apply(TeamUpgradeChat.classifyTitle("§cTRAP TRIGGERED!"), now);
+    }
+
+    private static void subtitle(TeamUpgradeState s, String trap, long now) {
+        s.apply(TeamUpgradeChat.classifyTitle("Your " + trap + " has been set off!"), now);
+    }
+
+    private static void chat(TeamUpgradeState s, String trap, long now) {
+        s.apply(TeamUpgradeChat.classify(trap + " was set off!", "§c§l" + trap + " was set off!", null), now);
+    }
+
+    @Test
+    public void titleThenNamedRemovesTheNamedTrapNotTheHead() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        title(s, 1000);
+        subtitle(s, "Miner Fatigue Trap", 1000);
+        chat(s, "Miner Fatigue Trap", 1000);
+        assertEquals(traps("Blindness Trap"), s.traps());
+        assertEquals("Miner Fatigue Trap", s.firedTrap(1000));
+        assertEquals(1, s.firedIndex());
+    }
+
+    @Test
+    public void namedThenTitleRemovesTheNamedTrapOnce() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        chat(s, "Miner Fatigue Trap", 1000);
+        subtitle(s, "Miner Fatigue Trap", 1000);
+        title(s, 1000);
+        assertEquals(traps("Blindness Trap"), s.traps());
+        assertEquals("Miner Fatigue Trap", s.firedTrap(1000));
+    }
+
+    @Test
+    public void everyOrderOfTheThreeSignalsRemovesExactlyTheNamedTrap() {
+        String[][] queues = {{"Blindness Trap", "Miner Fatigue Trap"}, {"Miner Fatigue Trap", "Blindness Trap"},
+                {"Reveal Trap", "Miner Fatigue Trap", "Blindness Trap"}};
+        int[][] orders = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+        for (String[] q : queues) {
+            for (int[] order : orders) {
+                TeamUpgradeState s = queued(q);
+                long now = 1000;
+                for (int signal : order) {
+                    if (signal == 0) title(s, now);
+                    else if (signal == 1) subtitle(s, "Miner Fatigue Trap", now);
+                    else chat(s, "Miner Fatigue Trap", now);
+                    now += 40;
+                }
+                List<String> want = new ArrayList<String>(Arrays.asList(q));
+                want.remove("Miner Fatigue Trap");
+                assertEquals(Arrays.toString(q) + " " + Arrays.toString(order), want, s.traps());
+            }
+        }
+    }
+
+    @Test
+    public void aTitleAloneRemovesTheHead() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        title(s, 1000);
+        assertEquals(traps("Miner Fatigue Trap"), s.traps());
+        assertEquals("Blindness Trap", s.firedTrap(1000));
+        title(s, 40000); // the next trigger, also title only
+        assertEquals(traps(), s.traps());
+    }
+
+    @Test
+    public void theNextTriggerAfterFiveSecondsRemovesTheNextTrap() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap", "Counter-Offensive Trap");
+        title(s, 1000);
+        chat(s, "Blindness Trap", 1010);
+        chat(s, "Blindness Trap", 5999);      // still the first trigger
+        assertEquals(traps("Miner Fatigue Trap", "Counter-Offensive Trap"), s.traps());
+        chat(s, "Miner Fatigue Trap", 6000);  // five seconds on: a new one
+        title(s, 6010);
+        assertEquals(traps("Counter-Offensive Trap"), s.traps());
+    }
+
+    @Test
+    public void aNamedCatalogueTrapThatIsNotQueuedRemovesNothing() {
+        TeamUpgradeState s = queued("Blindness Trap");
+        chat(s, "Miner Fatigue Trap", 1000);  // its purchase was missed; Blindness is still queued
+        title(s, 1010);
+        assertEquals(traps("Blindness Trap"), s.traps());
+        assertNull(s.firedTrap(1010));
+
+        TeamUpgradeState t = queued("Blindness Trap", "Reveal Trap");
+        title(t, 1000);                        // takes the head for now
+        assertEquals(traps("Reveal Trap"), t.traps());
+        subtitle(t, "Miner Fatigue Trap", 1010); // ... which was not the trap: put back
+        assertEquals(traps("Blindness Trap", "Reveal Trap"), t.traps());
+        assertNull(t.firedTrap(1010));
+    }
+
+    @Test
+    public void anUnknownNameAfterATitleLeavesTheHeadRemoved() {
+        TeamUpgradeState s = queued("Blindness Trap", "Reveal Trap");
+        title(s, 1000);
+        subtitle(s, "Illusion Trap", 1010);
+        assertEquals(traps("Reveal Trap"), s.traps());
+        assertEquals("Blindness Trap", s.firedTrap(1010));
+    }
+
+    @Test
+    public void anUnknownQueuedTrapIsRemovedByItsOwnName() {
+        TeamUpgradeState s = queued("Blindness Trap");
+        s.snapshot(TeamUpgradeShop.parse("Upgrades & Traps", Arrays.asList(
+                TeamUpgradeShopTest.slot("§aTrap #1: Blindness Trap", 1),
+                TeamUpgradeShopTest.slot("§aTrap #2: Illusion Trap", 2),
+                TeamUpgradeShopTest.slot("§cTrap #3: No Trap!", 3))), 0);
+        title(s, 10000);
+        subtitle(s, "Illusion Trap", 10010);
+        assertEquals(traps("Blindness Trap"), s.traps());
+    }
+
+    @Test
+    public void twoDifferentNamesAreTwoTriggers() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        chat(s, "Blindness Trap", 1000);
+        chat(s, "Miner Fatigue Trap", 2000);
+        assertEquals(traps(), s.traps());
+    }
+
+    @Test
+    public void theRevealTrapsOwnSignalsFireItOnce() {
+        TeamUpgradeState s = queued("Reveal Trap", "Blindness Trap");
+        s.apply(TeamUpgradeChat.classifyTitle("§c§lALARM!!!"), 1000);
+        s.apply(TeamUpgradeChat.classifyTitle("Reveal trap set off by Red team!"), 1000);
+        s.apply(TeamUpgradeChat.classify("Reveal trap set off by Notch from Red team!",
+                "§c§lReveal trap set off by §7§lNotch §c§lfrom Red team!", null), 1000);
+        assertEquals(traps("Blindness Trap"), s.traps());
+    }
+
+    @Test
+    public void aCompleteShopQueueSettlesTheTriggerInProgress() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap", "Miner Fatigue Trap");
+        title(s, 1000);                        // head (Blindness) taken
+        // the window, drawn after the trap went off, already shows the queue without the fired trap
+        s.snapshot(TeamUpgradeShop.parse("Upgrades & Traps", Arrays.asList(
+                TeamUpgradeShopTest.slot("§aTrap #1: Blindness Trap", 1),
+                TeamUpgradeShopTest.slot("§aTrap #2: Miner Fatigue Trap", 2),
+                TeamUpgradeShopTest.slot("§cTrap #3: No Trap!", 3))), 1100);
+        subtitle(s, "Miner Fatigue Trap", 1200); // the same trigger's late name: nothing more, nothing put back
+        chat(s, "Miner Fatigue Trap", 1250);
+        assertEquals(traps("Blindness Trap", "Miner Fatigue Trap"), s.traps());
+        chat(s, "Blindness Trap", 40000);      // a later trigger works as usual
+        assertEquals(traps("Miner Fatigue Trap"), s.traps());
+    }
+
+    @Test
+    public void aPurchaseBetweenTheTitleAndTheNameStillLeavesTheRightQueue() {
+        TeamUpgradeState s = queued("Blindness Trap", "Miner Fatigue Trap");
+        title(s, 1000);
+        s.purchase("Reveal Trap", 1005);
+        subtitle(s, "Miner Fatigue Trap", 1010);
+        assertEquals(traps("Blindness Trap", "Reveal Trap"), s.traps());
     }
 
     @Test
