@@ -348,13 +348,24 @@ rewind-export-ui` runs `RWU` alone, `--only rewind-export-k11` the K11 terrain c
 mode through the real screens with cobdev's input: the Esc menu's Export, the range handles (a drag), the panel's rows
 clicked, a full export from its key, Esc cancel, the gallery's Export, and Failed with no helper (TASK U1-U6). It never
 presses Open Folder (that would open Finder in the user's session). Its shots go to
-`/Users/Shared/cobblify-dev/shots/export-p7/`. The probes it uses:
+`/Users/Shared/cobblify-dev/shots/export-p7/`. U5 also checks the presented picture itself: mid-export it differs from
+the viewer's outside the panel (the preview), and the key's filled width is wider in the later of two shots. `RWE`
+takes two shots of one export across the fixture's turn (the frame log's camera pose changed between them) and checks
+the preview's top differs, so a preview frozen on its first frame fails; its forced-WINDOW file is compared, frame
+for frame, with an OWN export at the window's size. Both need the game **windowed and visible**
+for the whole step: they sample `presenter` before, during and after the export and fail unless every sample is
+`direct`, so they never pass on Slipstream's GL-swap fallback (fullscreen, or a window that is not visible). The probes it uses:
 
 ```
 cobdev probe rewind-export-ui                    # the open Rewind screen's rects (GUI px) and export mode's state:
                                                  #   range, panel key state and fill, chosen values, playhead (read only)
-cobdev probe rewind-export-shot RUN NAME window  # what the window last showed (its back buffer between frames) as
-                                                 #   exports/spike/RUN/NAME.png; without window, the main framebuffer
+cobdev probe rewind-export-shot RUN NAME window  # the picture last handed to presentation as exports/spike/RUN/NAME.png:
+                                                 #   the main framebuffer (where an export draws its preview and key;
+                                                 #   vanilla's swap and Slipstream both show it), or the window's back
+                                                 #   buffer when framebuffers are off; without window, the main framebuffer
+cobdev probe rewind-export-gl                    # GL state an export must put back, and `presenter`: direct (Slipstream
+                                                 #   presents the main framebuffer; windowed and visible only), swap,
+                                                 #   none, unknown
 cobdev probe rewind-export-helper hide|restore   # point cobblify.encodeHelper at a missing file / put it back
 ```
 

@@ -6855,6 +6855,35 @@ def ffprobe_json(path):
         return None
 
 
+def rwe_frame(path, index, w, h):
+    """Frame `index` of an MP4 as w*h*3 RGB bytes (ffmpeg), or None."""
+    exe = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+    try:
+        p = subprocess.run([exe, "-v", "error", "-i", path, "-vf", "select=eq(n\\,%d)" % index, "-frames:v", "1",
+                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout if p.returncode == 0 and len(p.stdout) == w * h * 3 else None
+
+
+def rwe_frame_diff(a, b):
+    """(mean absolute difference 0-255 of two equal-size RGB frames, b is one colour), sampled every 7th byte."""
+    if not a or not b or len(a) != len(b):
+        return None, None
+    sa, sb = a[::7], b[::7]
+    return sum(abs(x - y) for x, y in zip(sa, sb)) / float(len(sa)), min(sb) == max(sb)
+
+
+def rwe_presenter(s):
+    """Who shows the picture now (rewind-export-gl): direct = Slipstream presents the main framebuffer itself."""
+    return (s.peek("rewind-export-gl") or {}).get("presenter")
+
+
+def rwe_all_direct(samples):
+    """The export checks that must run on Slipstream's direct presentation: every sample, or they fail."""
+    return bool(samples) and all(x == "direct" for x in samples)
+
+
 def rwe_streams(info):
     v = next((x for x in (info or {}).get("streams", []) if x.get("codec_type") == "video"), {})
     a = next((x for x in (info or {}).get("streams", []) if x.get("codec_type") == "audio"), {})
@@ -7050,6 +7079,49 @@ def smoke_rewind_export_pipeline(s, cfg, mode):
                     re.match(r"^(.+ - )?\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}( \(\d+\))?\.mp4$", files_a[0])
                     is not None, files_a[0])
         st_b, lines_b, files_b = rwe_export(s, base)
+        # the presented preview advances with the frames: two shots of one export, the second once the frame log's
+        # camera pose has changed (this stretch holds the fixture's turn), differ in the top of the preview
+        adv = {"pres": []}
+
+        def advancing():
+            def last():
+                fr = rwe_state(s, "frames").get("frames") or []
+                return fr[-1] if fr else {}
+            until = time.time() + 120
+            while time.time() < until and not last():
+                time.sleep(0.05)
+            adv["pres"].append(rwe_presenter(s))
+            s.probe("rewind-export-shot", "rwe", "preview-a", "window")
+            l0 = last()
+            while time.time() < until:
+                l1 = last()
+                if l1.get("i") != l0.get("i") and l1.get("pose") != l0.get("pose"):
+                    adv["moved"] = [l0.get("i"), l1.get("i")]
+                    break
+                if not (rwe_state(s).get("export") or {}).get("active"):
+                    break
+                time.sleep(0.03)
+            s.probe("rewind-export-shot", "rwe", "preview-b", "window")
+            adv["active"] = (rwe_state(s).get("export") or {}).get("active")
+            adv["pres"].append(rwe_presenter(s))
+
+        g_adv = s.probe("rewind-export-gl")
+        adv["pres"].append(g_adv.get("presenter"))
+        st_c, _, _ = rwe_export(s, base, on_running=advancing)
+        adv["pres"].append(rwe_presenter(s))
+        dw, dh = g_adv.get("displayWidth") or 0, g_adv.get("displayHeight") or 0
+        fit = min(dw / 1920.0, dh / 1080.0)
+        top = [(dw - 1920 * fit) / 2, (dh - 1080 * fit) / 2, 1920 * fit, 1080 * fit * 0.3]  # the preview's top 30%
+        spike_dir = os.path.join(EXPORTS, "spike", "rwe")
+        moved_px = rwu_changed(os.path.join(spike_dir, "preview-a.png"), os.path.join(spike_dir, "preview-b.png"),
+                               top, 1, inside=True)
+        s.check("U5 the presented preview advances: two shots of one export, the camera pose changed between them, "
+                "differ in the preview's top 30%", st_c.get("outcome") == "done" and bool(adv.get("moved"))
+                and adv.get("active") is True and moved_px is not None and moved_px >= 500,
+                {"frames": adv.get("moved"), "changedPx": moved_px, "stillRunningAtSecondShot": adv.get("active"),
+                 "outcome": st_c.get("outcome")})
+        s.check("U5 the advancing preview ran on Slipstream's direct presentation (game windowed and visible)",
+                rwe_all_direct(adv["pres"]), {"presenter": adv["pres"]})
         diff = rwx_k7(lines_a, lines_b)
         s.check("P2 two exports give equal frame logs (P, ticks, partial, pose, HUD digest, view, screen)",
                 st_b.get("outcome") == "done" and not diff, {"differ": diff[:10], "frames": len(lines_a)})
@@ -7084,13 +7156,28 @@ def smoke_rewind_export_pipeline(s, cfg, mode):
 
         # 5: the route forced to WINDOW: the window's own size, rounded down to even
         g = s.probe("rewind-export-gl")
-        st5, _, f5 = rwe_export(s, dict(base, route="window"))
+        pres5 = [g.get("presenter")]
+        st5, _, f5 = rwe_export(s, dict(base, route="window"), on_running=lambda: pres5.append(rwe_presenter(s)))
+        pres5.append(rwe_presenter(s))
         v5, _ = rwe_streams(ffprobe_json(os.path.join(RWE_DIR, f5[0])) if f5 else None)
         ww, wh = (g.get("displayWidth") or 0) & ~1, (g.get("displayHeight") or 0) & ~1
         s.check("P9 forced WINDOW: the file is the window's even size %dx%d" % (ww, wh),
                 st5.get("outcome") == "done" and v5.get("width") == ww and v5.get("height") == wh
                 and st5.get("route") == "WINDOW", {"outcome": st5.get("outcome"), "size": "%sx%s" % (
                     v5.get("width"), v5.get("height")), "route": st5.get("route")})
+        # the WINDOW file holds the recording's frames and nothing of the window picture (the panel and its key are
+        # drawn into the same buffer the route reads): its middle frame equals an OWN export's at the window's size
+        st5o, _, f5o = rwe_export(s, dict(base, width=ww, height=wh))
+        mid5 = int(st5.get("frames") or 0) // 2
+        fr_w = rwe_frame(os.path.join(RWE_DIR, f5[0]), mid5, ww, wh) if f5 else None
+        fr_o = rwe_frame(os.path.join(RWE_DIR, f5o[0]), mid5, ww, wh) if f5o else None
+        mean5, flat5 = rwe_frame_diff(fr_o, fr_w)
+        s.check("P9 forced WINDOW: frame %d equals the OWN export's at %dx%d (mean <= 2/255), not one colour, no panel"
+                % (mid5, ww, wh), st5o.get("outcome") == "done" and mean5 is not None and mean5 <= 2.0
+                and flat5 is False, {"mean": mean5, "oneColour": flat5, "own": st5o.get("outcome"),
+                                     "decoded": [fr_o is not None, fr_w is not None]})
+        s.check("P9 ran on Slipstream's direct presentation (game windowed and visible) before, during and after",
+                rwe_all_direct(pres5), {"presenter": pres5})
 
         # 6: cancelled at about half: no file
         long_spec = dict(base, endUs=start + 8000000)
@@ -7190,8 +7277,8 @@ def rwu_click(s, r, settle=0.4):
 
 
 def rwu_shot(s, name, window=False):
-    """A shot of the last frame (or, with window, of what the window shows: an export draws its preview and key into
-    the window only) copied to RWU_SHOTS."""
+    """A shot of the last frame (or, with window, of the picture handed to presentation, where an export draws its
+    preview and key) copied to RWU_SHOTS."""
     os.makedirs(RWU_SHOTS, exist_ok=True)
     dst = os.path.join(RWU_SHOTS, "%s-%s.png" % (s.report["mode"], name))
     if window:
@@ -7203,6 +7290,61 @@ def rwu_shot(s, name, window=False):
     shutil.copyfile(path, dst)
     s.step.setdefault("results", {}).setdefault("shots", []).append(dst)
     return dst
+
+
+def rwu_changed(path_a, path_b, rect, scale, inside):
+    """How many pixels (every 2nd in x and y) differ by more than 24 between two shots of one size, inside the GUI
+    rect [x, y, w, h] (scaled to pixels) or outside it; None when a shot is missing or the sizes differ."""
+    try:
+        a, b = load_png(path_a), load_png(path_b)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not rect or a[0] != b[0] or a[1] != b[1] or scale <= 0:
+        return None
+    x0, y0 = int(rect[0] * scale), int(rect[1] * scale)
+    x1, y1 = int((rect[0] + rect[2]) * scale), int((rect[1] + rect[3]) * scale)
+    n = 0
+    for y in range(0, a[1], 2):
+        for x in range(0, a[0], 2):
+            if (x0 <= x < x1 and y0 <= y < y1) != inside:
+                continue
+            p, q = px(a, x, y), px(b, x, y)
+            if max(abs(p[0] - q[0]), abs(p[1] - q[1]), abs(p[2] - q[2])) > 24:
+                n += 1
+    return n
+
+
+def rwu_fill_width(path_a, path_b, rect, scale):
+    """The key's filled width in pixels in two shots: (columns of a, columns of b) of the GUI rect [x, y, w, h] whose
+    mean luma is above the midpoint of the darkest and lightest column of both shots (the fill is the light part);
+    None when a shot is missing, the sizes differ or the key is one shade in both."""
+    try:
+        a, b = load_png(path_a), load_png(path_b)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not rect or a[0] != b[0] or a[1] != b[1] or scale <= 0:
+        return None
+    x0, y0 = max(0, int(rect[0] * scale)), max(0, int(rect[1] * scale))
+    x1, y1 = min(a[0], int((rect[0] + rect[2]) * scale)), min(a[1], int((rect[1] + rect[3]) * scale))
+    if x1 <= x0 or y1 <= y0:
+        return None
+
+    def columns(img):
+        out = []
+        for x in range(x0, x1):
+            t = 0
+            for y in range(y0, y1):
+                p = px(img, x, y)
+                t += 299 * p[0] + 587 * p[1] + 114 * p[2]
+            out.append(t / (1000.0 * (y1 - y0)))
+        return out
+
+    ca, cb = columns(a), columns(b)
+    lo, hi = min(ca + cb), max(ca + cb)
+    if hi - lo < 24:
+        return None
+    mid = (lo + hi) / 2.0
+    return sum(1 for v in ca if v > mid), sum(1 for v in cb if v > mid)
 
 
 def rwu_export(s, ui, on_running=None, timeout=300):
@@ -7390,7 +7532,38 @@ def smoke_rewind_export_ui(s, cfg, mode):
 
         # U5: the key fills while the window shows the frames; then Open Folder (not pressed)
         ui = rwu_ui(s)
-        st_x, new, prog, mid = rwu_export(s, ui, on_running=lambda: rwu_shot(s, "progress", window=True))
+        gl0 = s.probe("rewind-export-gl")
+        pres = [gl0.get("presenter")]
+        shots = {"pre": rwu_shot(s, "pre-export", window=True)}
+
+        def running():
+            pres.append(rwe_presenter(s))
+            shots["a"] = rwu_shot(s, "progress", window=True)
+            p0 = float((rwe_state(s).get("export") or {}).get("progress") or 0)
+            until = time.time() + 10
+            while time.time() < until:
+                e = rwe_state(s).get("export") or {}
+                if not e.get("active") or float(e.get("progress") or 0) >= p0 + 0.1:
+                    break
+                time.sleep(0.05)
+            shots["b"] = rwu_shot(s, "progress-2", window=True)
+            shots["active"] = (rwe_state(s).get("export") or {}).get("active")
+            pres.append(rwe_presenter(s))
+
+        st_x, new, prog, mid = rwu_export(s, ui, on_running=running)
+        pres.append(rwe_presenter(s))
+        # what is handed to presentation (any presenter shows it): mid-export it is the preview, not the viewer's last
+        # frame, and the key's fill moves between two shots of one export
+        px_scale = (gl0.get("displayWidth") or 0) / float((ui.get("gui") or [0])[0] or 1)
+        outside = rwu_changed(shots.get("pre"), shots.get("a"), ui.get("panel"), px_scale, inside=False)
+        fill = rwu_fill_width(shots.get("a"), shots.get("b"), ui.get("key"), px_scale)
+        s.check("U5 mid-export the presented picture shows the preview (it differs from the viewer's outside the panel)",
+                outside is not None and outside >= 200, {"changedOutsidePanel": outside})
+        s.check("U5 the key's filled width is wider in the later of two shots of one export, in the presented picture",
+                fill is not None and fill[1] >= fill[0] + 2 and shots.get("active") is True,
+                {"filledPx": fill, "stillRunningAtSecondShot": shots.get("active")})
+        s.check("U5 ran on Slipstream's direct presentation (game windowed and visible) before, during and after",
+                rwe_all_direct(pres), {"presenter": pres})
         ui = rwu_until(s, lambda u: u.get("screen") == "RewindViewerScreen" and u.get("keyState") == "OPEN_FOLDER",
                        timeout=30)
         s.check("U5 while it runs the export screen is current and the key fills",

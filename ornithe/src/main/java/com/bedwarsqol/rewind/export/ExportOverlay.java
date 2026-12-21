@@ -12,7 +12,6 @@ import com.bedwarsqol.rewind.watch.ViewerLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -22,8 +21,10 @@ import org.lwjgl.opengl.GL11;
  * What the window shows while an export renders (Rewind Export PLAN Solution 2, decision 4; TASK U5): the frame just
  * rendered as a preview (OWN route: our framebuffer's texture, letterboxed to the window) and the export panel where
  * the viewer has it, its rows dimmed and its Export key filling with the share of frames done, red when the export
- * failed ({@link RewindPainter#exportPanel}). Drawn at {@code Minecraft.updateDisplay} HEAD, after the read-back, so
- * neither is ever in the file. Game thread.
+ * failed ({@link RewindPainter#exportPanel}). Drawn into what the game presents ({@link ExportPresent}): the main
+ * framebuffer right after the frame's read-back, which vanilla then draws into the window and a presenter that never
+ * shows the window's back buffer (Slipstream on macOS) takes directly; with framebuffers off, the window at
+ * {@code Minecraft.updateDisplay} HEAD. Always after the read-back, so neither is ever in the file. Game thread.
  */
 final class ExportOverlay {
 
@@ -35,15 +36,17 @@ final class ExportOverlay {
     private static SheetColors.Shades accentShades = SheetColors.Shades.of(0xC0DCFF);
 
     /**
+     * @param surface  what the game presents: drawn into, and left bound
      * @param target   the OWN route's framebuffer (null: WINDOW, whose window already shows the frame)
      * @param panel    the export panel whose key fills (null: no key)
      * @param progress frames sent / frames
      * @param failed   the export failed
      */
-    static void draw(Minecraft mc, ExportTarget target, ExportPanelModel panel, double progress, boolean failed) {
+    static void draw(Minecraft mc, ExportPresent.Surface surface, ExportTarget target, ExportPanelModel panel,
+                     double progress, boolean failed) {
         int w = mc.displayWidth;
         int h = mc.displayHeight;
-        OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, 0);
+        ExportFrames.bindSurface(mc, surface);
         GlStateManager.viewport(0, 0, w, h);
         GlStateManager.matrixMode(GL11.GL_PROJECTION);
         GlStateManager.pushMatrix();
