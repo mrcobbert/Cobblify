@@ -909,6 +909,7 @@ public final class RewindWriter {
             segBase = Math.max(segBase, s);
         }
 
+        RecordingMeta before = store.readMeta(id); // m is changed below; this one goes back if the cut fails
         // The first write: the .json says incomplete, so a crash from here on is finalized by recovery.
         m.id = id;
         m.complete = false;
@@ -941,6 +942,11 @@ public final class RewindWriter {
         try {
             h.truncate(cut);
         } catch (Throwable t) {
+            if (before != null && h.size() == size) {
+                // Nothing was cut: the .json goes back to what it was and the return gets a file of its own.
+                store.writeMeta(id, before);
+                throw new GiveUp("truncate");
+            }
             failGame(g, t); // the .json says incomplete: recovery finalizes what the file holds
         }
         return g;
@@ -1761,6 +1767,11 @@ public final class RewindWriter {
                     RecordingMeta m = endMeta != null ? endMeta : build(id, old, acc, fh, segments, raw);
                     m.id = id;
                     m.complete = true;
+                    if (old != null) {
+                        // Set after the close, so only the .json has them; without them the recording could be pruned.
+                        m.starred |= old.starred;
+                        m.keyMarked |= old.keyMarked;
+                    }
                     store.writeMeta(id, m);
                     recovered = recovered + 1;
                     return;

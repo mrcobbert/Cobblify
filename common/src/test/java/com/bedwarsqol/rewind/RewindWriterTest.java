@@ -1790,6 +1790,57 @@ public class RewindWriterTest {
         });
     }
 
+    /** The cut fails (the disk refuses it): part 1 is listed as it was, star included, and the return is not lost. */
+    @Test
+    public void anEarlierFileThatCannotBeCutGivesANewRecording() throws IOException {
+        RecordingStore.Locker uncuttable = new RecordingStore.Locker() {
+            @Override
+            public RecordingStore.Handle open(File cbr, final boolean create) throws IOException {
+                final RecordingStore.Handle real = RecordingStore.FILE_LOCKS.open(cbr, create);
+                if (real == null || create) {
+                    return real;
+                }
+                return new RecordingStore.Handle() {
+                    @Override
+                    public long size() throws IOException {
+                        return real.size();
+                    }
+
+                    @Override
+                    public int read(long position, byte[] dst, int off, int len) throws IOException {
+                        return real.read(position, dst, off, len);
+                    }
+
+                    @Override
+                    public void write(long position, byte[] src, int off, int len) throws IOException {
+                        real.write(position, src, off, len);
+                    }
+
+                    @Override
+                    public void truncate(long size) throws IOException {
+                        throw new IOException("truncate refused (test)");
+                    }
+
+                    @Override
+                    public void force() throws IOException {
+                        real.force();
+                    }
+
+                    @Override
+                    public void close() throws IOException {
+                        real.close();
+                    }
+                };
+            }
+        };
+        assertReturnFallsBack("uncuttable", uncuttable, new Tamper() {
+            @Override
+            public void apply(Rejoin r) {
+                assertTrue(new com.bedwarsqol.rewind.watch.RecordingLibrary(r.f.store).setStarred(r.firstId, true));
+            }
+        });
+    }
+
     @Test
     public void anEarlierFileInAnotherFormatVersionGivesANewRecording() throws IOException {
         for (final int version : new int[]{1, RewindFormat.FORMAT_VERSION + 1}) {
