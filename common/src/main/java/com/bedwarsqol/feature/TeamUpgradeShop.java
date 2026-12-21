@@ -152,6 +152,8 @@ public final class TeamUpgradeShop {
             int owned;
             if (!lore.tierCosts.isEmpty()) {
                 owned = lore.greenTiers;
+            } else if (upgrade != null && upgrade.baseTiers > 1) {
+                continue; // a tiered upgrade without readable tier lines says nothing about its tier
             } else {
                 owned = TeamUpgradeCatalog.leadingColour(slot.name) == 'a' || lore.unlocked ? 1 : 0;
             }

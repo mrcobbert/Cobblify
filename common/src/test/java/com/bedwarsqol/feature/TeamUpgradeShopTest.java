@@ -75,6 +75,15 @@ public class TeamUpgradeShopTest {
     }
 
     @Test
+    public void aTieredUpgradeWithoutTierLinesSaysNothingAboutItsTier() {
+        Snapshot snap = TeamUpgradeShop.parse(TITLE, Arrays.asList(
+                slot("§aReinforced Armor IV", 1, "§7Your team permanently gains"),
+                slot("§aHeal Pool", 1, "§7Cost: §b1 Diamond", "§aUNLOCKED")));
+        assertFalse(snap.tiers.containsKey("Reinforced Armor"));
+        assertEquals(Integer.valueOf(1), snap.tiers.get("Heal Pool"));
+    }
+
+    @Test
     public void fullWindowGivesTiersCostsAndQueue() {
         Snapshot snap = TeamUpgradeShop.parse("§8" + TITLE, fullWindow());
         assertNotNull(snap);
