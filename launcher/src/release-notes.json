@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.20.0-dev.140",
+    "channel": "dev",
+    "date": "2026-12-21",
+    "sections": [
+      ["Fixes", [
+        "Team Upgrades: purchases, traps and set-off traps no longer go missing or come back. A second purchase right after the first, or a trap going off while the shop is open, could be undone until your next shop visit. The list also no longer carries over from an earlier game or drops events when the scoreboard blinks.",
+        "Rewind: leaving a Bed Wars game and coming back to it now really gives one recording. The version in dev.139 could not read Hypixel's game timer, so you still got two.",
+        "Rewind Export: on Mac the preview now plays while it exports, and the Export key fills, instead of staying stuck on one frame."
+      ]],
+      ["Good to know", [
+        "If you return after a game crash or quit, or the game cannot be matched to the one you left, you still get two recordings. Nothing is lost either way."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.139",
     "channel": "dev",
     "date": "2026-12-20",
