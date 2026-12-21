@@ -31,9 +31,20 @@ public class TeamUpgradeChatTest {
     }
 
     @Test
-    public void otherCodesBetweenGoldAndTheItemAreAllowed() {
+    public void formatCodesBetweenGoldAndTheItemAreAllowed() {
         assertEvent(Kind.PURCHASE, "Iron Forge",
-                TeamUpgradeChat.classify("Steve purchased Iron Forge", "§aSteve purchased §6§rIron Forge", null));
+                TeamUpgradeChat.classify("Steve purchased Iron Forge", "§aSteve purchased §6§l§oIron Forge", null));
+    }
+
+    @Test
+    public void goldOverriddenBeforeTheItemIsNotGold() {
+        // outcome-1 I1: the item is drawn in the default colour (or green), whatever code came first
+        assertNull(TeamUpgradeChat.classify("Steve purchased Heal Pool", "§aSteve purchased §6§rHeal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Steve purchased Heal Pool", "§aSteve purchased §6§aHeal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Steve unlocked Iron Forge", "§aSteve unlocked §6§rIron Forge", null));
+        TeamUpgradeState s = new TeamUpgradeState();
+        s.apply(TeamUpgradeChat.classify("Steve purchased Heal Pool", "§aSteve purchased §6§rHeal Pool", null), 0);
+        assertEquals(0, s.tier("Heal Pool"));
     }
 
     @Test
@@ -66,7 +77,95 @@ public class TeamUpgradeChatTest {
 
     @Test
     public void unknownItemIsRefused() {
-        assertNull(TeamUpgradeChat.classify("Steve purchased DeadShot I", "§aSteve purchased §6DeadShot I", null));
+        assertNull(TeamUpgradeChat.classify("Steve purchased Lucky Charm", "§aSteve purchased §6Lucky Charm", null));
+        assertNull(TeamUpgradeChat.classify("Steve purchased Reinforced Armor V",
+                "§aSteve purchased §6Reinforced Armor V", null));
+        assertNull(TeamUpgradeChat.classify("Steve purchased Forge", "§aSteve purchased §6Forge", null));
+        assertNull(TeamUpgradeChat.classify("Steve unlocked Glue Trap", "§aSteve unlocked §6Glue Trap", null));
+    }
+
+    // --- reliability: unlocked, split gold, tierless, DeadShot, max line ---
+
+    @Test
+    public void unlockedIsAPurchaseToo() {
+        assertEvent(Kind.PURCHASE, "Heal Pool",
+                TeamUpgradeChat.classify("Alice unlocked Heal Pool", "§aAlice unlocked §6Heal Pool", null));
+        assertEvent(Kind.PURCHASE, "Miner Fatigue Trap",
+                TeamUpgradeChat.classify("Alice unlocked Miner Fatigue Trap",
+                        "§r§aAlice unlocked §r§6Miner Fatigue Trap§r", null));
+    }
+
+    @Test
+    public void goldItemSplitAcrossFormattingRuns() {
+        assertEvent(Kind.PURCHASE, "Reinforced Armor II",
+                TeamUpgradeChat.classify("Alice purchased Reinforced Armor II",
+                        "§aAlice purchased §6Reinforced Armor §r§6II§r", null));
+        assertEvent(Kind.PURCHASE, "Heal Pool",
+                TeamUpgradeChat.classify("Alice purchased Heal Pool", "§aAlice purchased §6Heal §6Pool", null));
+        assertEvent(Kind.PURCHASE, "Heal Pool",
+                TeamUpgradeChat.classify("Alice purchased Heal Pool", "§aAlice purchased §6§lHeal Pool§r ", null));
+        assertEvent(Kind.PURCHASE, "Golden Forge",
+                TeamUpgradeChat.classify("Alice purchased Golden Forge",
+                        "§r§aAlice purchased §r§6Golden§r§6 §r§6Forge§r", null));
+    }
+
+    @Test
+    public void aSplitItemThatIsOnlyPartlyGoldIsRefused() {
+        assertNull(TeamUpgradeChat.classify("Alice purchased Reinforced Armor II",
+                "§aAlice purchased §6Reinforced Armor §r§aII", null));
+        assertNull(TeamUpgradeChat.classify("Alice purchased Reinforced Armor II",
+                "§aAlice purchased Reinforced §6Armor II", null));
+        assertNull(TeamUpgradeChat.classify("Alice unlocked Heal Pool", "§aAlice unlocked §aHeal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Alice unlocked Heal Pool", "Alice unlocked Heal Pool", null));
+    }
+
+    @Test
+    public void aTierlessUpgradeNameIsAPurchaseOfThatUpgrade() {
+        assertEvent(Kind.PURCHASE, "Reinforced Armor",
+                TeamUpgradeChat.classify("Alice purchased Reinforced Armor", "§aAlice purchased §6Reinforced Armor", null));
+        assertEvent(Kind.PURCHASE, "Maniac Miner",
+                TeamUpgradeChat.classify("Alice unlocked Maniac Miner", "§aAlice unlocked §6Maniac Miner", null));
+        assertEvent(Kind.PURCHASE, "Cushioned Boots",
+                TeamUpgradeChat.classify("Alice purchased Cushioned Boots", "§aAlice purchased §6Cushioned Boots", null));
+    }
+
+    @Test
+    public void deadShotWithAndWithoutATier() {
+        assertEvent(Kind.PURCHASE, "DeadShot II",
+                TeamUpgradeChat.classify("Alice purchased DeadShot II", "§aAlice purchased §6DeadShot II", null));
+        assertEvent(Kind.PURCHASE, "DeadShot",
+                TeamUpgradeChat.classify("Alice purchased DeadShot", "§aAlice purchased §6DeadShot", null));
+        assertNull(TeamUpgradeChat.classify("Alice purchased DeadShot V", "§aAlice purchased §6DeadShot V", null));
+    }
+
+    @Test
+    public void typedShapesOfUnlockedAreRefused() {
+        assertNull(TeamUpgradeChat.classify("Bob: Alice unlocked Heal Pool", "§7Bob§7: Alice unlocked Heal Pool", null));
+        assertNull(TeamUpgradeChat.classify("[SHOUT] [RED] Bob: Alice unlocked Heal Pool",
+                "§6[SHOUT] §c[RED] §7Bob§f: Alice unlocked §6Heal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Party > Bob: Alice unlocked Heal Pool",
+                "§9Party §8> §7Bob§f: Alice unlocked Heal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Guild > Bob: Alice unlocked Heal Pool",
+                "§2Guild > §7Bob§f: Alice unlocked Heal Pool", null));
+        assertNull(TeamUpgradeChat.classify("From Bob: Alice unlocked Heal Pool",
+                "§dFrom §7Bob§7: Alice unlocked Heal Pool", null));
+        assertNull(TeamUpgradeChat.classify("Alice unlocked Heal Pool", "§aAlice unlocked §6Heal Pool", "Bob"));
+    }
+
+    @Test
+    public void maxTeamUpgradesLine() {
+        assertEvent(Kind.MAX_UPGRADES, null, TeamUpgradeChat.classify("- Max Team Upgrades", "§7- §aMax Team Upgrades", null));
+        assertEvent(Kind.MAX_UPGRADES, null, TeamUpgradeChat.classify("  - Max Team Upgrades ", "  - Max Team Upgrades ", null));
+    }
+
+    @Test
+    public void typedOrDifferentMaxLinesAreRefused() {
+        assertNull(TeamUpgradeChat.classify("- Max Team Upgrades", "- Max Team Upgrades", "Bob"));
+        assertNull(TeamUpgradeChat.classify("Bob: - Max Team Upgrades", "§7Bob§7: - Max Team Upgrades", null));
+        assertNull(TeamUpgradeChat.classify("Party > Bob: - Max Team Upgrades", "§9Party §8> §7Bob§f: - Max Team Upgrades", null));
+        assertNull(TeamUpgradeChat.classify("Max Team Upgrades", "Max Team Upgrades", null));
+        assertNull(TeamUpgradeChat.classify("- Max Team Upgrades!", "- Max Team Upgrades!", null));
+        assertNull(TeamUpgradeChat.classifyTitle("- Max Team Upgrades"));
     }
 
     @Test
@@ -185,9 +284,21 @@ public class TeamUpgradeChatTest {
     // --- titles ---
 
     @Test
-    public void trapTitlesFireTheHead() {
+    public void theTrapTitleNamesNoTrap() {
         assertEvent(Kind.TRAP_FIRED, null, TeamUpgradeChat.classifyTitle("§cTRAP TRIGGERED!"));
-        assertEvent(Kind.TRAP_FIRED, null, TeamUpgradeChat.classifyTitle("§c§lALARM!!!"));
+    }
+
+    @Test
+    public void theAlarmTitleAndSubtitleAreTheRevealTrap() {
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap", TeamUpgradeChat.classifyTitle("§c§lALARM!!!"));
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap",
+                TeamUpgradeChat.classifyTitle("§fReveal trap set off by §cRed §fteam!"));
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap",
+                TeamUpgradeChat.classifyTitle("Alarm Trap set off by Blue team!"));
+        assertEvent(Kind.TRAP_FIRED, "Reveal Trap",
+                TeamUpgradeChat.classify("Reveal Trap set off by Notch from Red team!",
+                        "§c§lReveal Trap set off by §7§lNotch §c§lfrom Red team!", null));
+        assertNull(TeamUpgradeChat.classifyTitle("Reveal trap set off"));
     }
 
     @Test
