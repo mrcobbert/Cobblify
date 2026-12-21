@@ -7172,8 +7172,8 @@ def smoke_rewind_export_pipeline(s, cfg, mode):
         fr_w = rwe_frame(os.path.join(RWE_DIR, f5[0]), mid5, ww, wh) if f5 else None
         fr_o = rwe_frame(os.path.join(RWE_DIR, f5o[0]), mid5, ww, wh) if f5o else None
         mean5, flat5 = rwe_frame_diff(fr_o, fr_w)
-        s.check("P9 forced WINDOW: frame %d equals the OWN export's at %dx%d (mean <= 6/255), not one colour, no panel"
-                % (mid5, ww, wh), st5o.get("outcome") == "done" and mean5 is not None and mean5 <= 6.0
+        s.check("P9 forced WINDOW: frame %d equals the OWN export's at %dx%d (mean <= 2/255), not one colour, no panel"
+                % (mid5, ww, wh), st5o.get("outcome") == "done" and mean5 is not None and mean5 <= 2.0
                 and flat5 is False, {"mean": mean5, "oneColour": flat5, "own": st5o.get("outcome"),
                                      "decoded": [fr_o is not None, fr_w is not None]})
         s.check("P9 ran on Slipstream's direct presentation (game windowed and visible) before, during and after",
