@@ -1,5 +1,7 @@
 package com.bedwarsqol.bedwars;
 
+import com.bedwarsqol.game.DuelsRules;
+
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -12,7 +14,8 @@ import java.util.regex.Pattern;
  * each event only for the modes it was measured in; every other (mode, event) pair has no offset. No value is
  * assumed.
  *
- * <p>Platform-neutral: the caller passes the sidebar lines with formatting already stripped.
+ * <p>Hypixel puts one stray symbol (an emoji) into the line ({@code Diamond II in 👽5:32}), so every line is
+ * {@link DuelsRules#clean cleaned} before it is matched. Platform-neutral.
  */
 public final class BedwarsEventClock {
 
@@ -40,12 +43,12 @@ public final class BedwarsEventClock {
         }
     }
 
-    /** The first line of the form {@code <event> in M:SS} (trimmed), or null when no line has that form. */
+    /** The first line of the form {@code <event> in M:SS} (cleaned), or null when no line has that form. */
     public static Reading parse(List<String> sidebarLines) {
         if (sidebarLines == null) return null;
         for (String line : sidebarLines) {
             if (line == null) continue;
-            Matcher m = EVENT_LINE.matcher(line.trim());
+            Matcher m = EVENT_LINE.matcher(DuelsRules.clean(line));
             if (!m.matches()) continue;
             String event = m.group(1).trim();
             if (event.isEmpty()) continue;

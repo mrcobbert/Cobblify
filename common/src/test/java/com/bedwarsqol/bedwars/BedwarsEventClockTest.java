@@ -45,6 +45,18 @@ public class BedwarsEventClockTest {
         assertEquals(65, r.secondsLeft);
     }
 
+    /** As the client builds the line: team prefix + the score's name (an emoji) + suffix. */
+    @Test
+    public void readsTheLineWithHypixelsEmojiInIt() {
+        String alien = "\uD83D\uDC7D";
+        for (String line : new String[]{"Diamond II in " + alien + "5:32",
+                "\u00a7fDiamond II in \u00a7a" + alien + "\u00a7a5:32"}) {
+            BedwarsEventClock.Reading r = parse("", line, "");
+            assertEquals("Diamond II", r.event);
+            assertEquals(332, r.secondsLeft);
+        }
+    }
+
     @Test
     public void noEventLineIsNull() {
         assertNull(BedwarsEventClock.parse(null));

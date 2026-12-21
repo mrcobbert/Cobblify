@@ -595,6 +595,27 @@ public class RecordingRecoveryTest {
         assertEquals(s.line(), 0, s.exitCode());
     }
 
+    /** Killed between the return's first write (the .json) and its cut: part 1 comes back whole, with its star. */
+    @Test
+    public void aCrashBeforeTheReturnsCutKeepsTheStar() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        RewindWriterTest.Rejoin r = new RewindWriterTest.Rejoin(new Fixture(dir, null, 1_000_000L));
+        r.playAndLeave(200);
+        byte[] cbr = Files.readAllBytes(r.first.toPath());
+        RecordingMeta m = RewindWriterTest.jsonOf(r.first);
+        m.starred = true; // set in the gallery after the close: the END does not have it
+        m.complete = false;
+        Files.write(new File(dir, r.firstId + ".json").toPath(), m.toUtf8());
+
+        Fixture g = new Fixture(dir, null, 900_000_000L);
+        g.writer.recoverAndPrune();
+        assertEquals(1, g.writer.recovered());
+        assertArrayEquals(cbr, Files.readAllBytes(r.first.toPath()));
+        RecordingMeta after = RewindWriterTest.jsonOf(r.first);
+        assertTrue(after.complete);
+        assertTrue(after.starred);
+    }
+
     /** I1: the merged file recovered with its {@code .json} lost keeps part 1's logical start (earliest GAME_START). */
     @Test
     public void aMergedFileRecoveredWithoutItsJsonKeepsTheFirstPartsStart() throws IOException {
