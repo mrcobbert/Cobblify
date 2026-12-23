@@ -19,17 +19,21 @@ pub enum News {
 
 pub struct MacPlayer {
     news: Sender<ToSong<News>>,
-    /// Ask for the permission once, when Spotify runs and nobody has decided yet.
+    /// The game said a question is welcome; forgotten when Spotify closes.
     ask: bool,
+    /// The question is on screen.
+    asking: bool,
     heard: Option<(Broadcast, Instant)>,
     last: Track,
     /// Reads that failed in a row.
     failed: u32,
+    /// The last look got a song from Spotify itself.
+    settled: bool,
 }
 
 impl MacPlayer {
-    pub fn new(news: Sender<ToSong<News>>, ask: bool) -> MacPlayer {
-        MacPlayer { news, ask, heard: None, last: Track::default(), failed: 0 }
+    pub fn new(news: Sender<ToSong<News>>) -> MacPlayer {
+        MacPlayer { news, ask: false, asking: false, heard: None, last: Track::default(), failed: 0, settled: false }
     }
 
     fn permission(&mut self, s: &Spotify) -> Permission {
@@ -40,7 +44,7 @@ impl MacPlayer {
             0 => Permission::Granted,
             NOT_ALLOWED => Permission::Denied,
             WOULD_ASK => {
-                if std::mem::take(&mut self.ask) {
+                if std::mem::take(&mut self.ask) && !std::mem::replace(&mut self.asking, true) {
                     let tx = self.news.clone();
                     // The question stays up until it is answered; the song goes on meanwhile.
                     std::thread::spawn(move || {
@@ -113,9 +117,14 @@ impl Player for MacPlayer {
     type News = News;
 
     fn news(&mut self, news: News) {
-        if let News::Broadcast(b) = news {
-            self.heard = Some((b, Instant::now()));
+        match news {
+            News::Broadcast(b) => self.heard = Some((b, Instant::now())),
+            News::Answered => self.asking = false,
         }
+    }
+
+    fn ask(&mut self) {
+        self.ask = true;
     }
 
     fn press(&mut self, button: Button) {
@@ -130,9 +139,11 @@ impl Player for MacPlayer {
     }
 
     fn read(&mut self) -> Track {
+        self.settled = false;
         let Some(s) = Spotify::find() else {
             // Anybody can send a broadcast: without the app there is no song.
             self.heard = None;
+            self.ask = false;
             self.last = Track::default();
             return Track::default();
         };
@@ -143,6 +154,7 @@ impl Player for MacPlayer {
         match Self::ask_spotify(&s) {
             Ok(t) => {
                 self.failed = 0;
+                self.settled = t.state != State::None;
                 self.last = t.clone();
                 t
             }
@@ -158,7 +170,8 @@ impl Player for MacPlayer {
     }
 
     fn wait(&self) -> Duration {
-        Duration::from_secs(if self.failed > 0 { 1 } else { 5 })
+        // Until there is a song it looks often, so Spotify opened, or opened again, shows at once.
+        Duration::from_secs(if self.settled { 5 } else { 1 })
     }
 }
 

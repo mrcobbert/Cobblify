@@ -37,7 +37,7 @@ public final class Spotify {
     private final SpotifyHelperFiles files;
     /** The dev client's bridge puts its own here, to play a song without Spotify. */
     private SpotifyHelper helper;
-    private final SpotifyAsk ask = new SpotifyAsk();
+    private SpotifyAsk ask = new SpotifyAsk();
     private final SpotifyCovers covers = new SpotifyCovers(SpotifyCover::load);
     private final SpotifyControls controls = new SpotifyControls(command -> helper.send(command));
     private SongState song = SongState.NOTHING;
@@ -106,7 +106,7 @@ public final class Spotify {
 
     /**
      * Switched on by the player: at once, so macOS puts its question while the settings are open. On from before: with
-     * the first world. A level that a killed helper still owes comes back when the game starts, module on or off.
+     * the first world. The question never restarts the helper, which would lose the song. A level that a killed helper still owes comes back when the game starts, module on or off.
      */
     private void lifecycle(Minecraft mc, boolean enabled, long now) {
         boolean switchedOn = begun && enabled && !on;
@@ -120,15 +120,11 @@ public final class Spotify {
         if (!on) return;
         if (switchedOn || !started && mc.theWorld != null) {
             started = true;
-            start(switchedOn && mac, now);
+            ask = new SpotifyAsk();
+            helper.start(now);
         } else if (started && mac && ask.due(song.permission, calm(mc), now)) {
-            start(true, now);
+            helper.send(SpotifyProtocol.ASK);
         }
-    }
-
-    private void start(boolean mayAsk, long now) {
-        helper.start(mayAsk, now);
-        if (mayAsk) ask.asked(now);
     }
 
     /** Not in play: the settings or the game menu are open. */

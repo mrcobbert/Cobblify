@@ -15,9 +15,14 @@ pub struct State {
     pub fail: bool,
     /// Takes one percent less than it is given, as Spotify does.
     pub less: bool,
+    /// It was quit.
+    pub closed: bool,
+    /// What the system says of the permission; the question is answered with yes.
+    pub permission: i32,
+    pub asked: u32,
 }
 
-pub static STATE: Mutex<State> = Mutex::new(State { play: Play::Playing, song: 0, volume: 73, fail: false, less: false });
+pub static STATE: Mutex<State> = Mutex::new(State { play: Play::Playing, song: 0, volume: 73, fail: false, less: false, closed: false, permission: 0, asked: 0 });
 pub const SONGS: [(&str, &str, &str); 3] = [("One \u{a7}c \"q\"", "Björk", "a"), ("夜に駆ける", "YOASOBI", "b"), ("", "", "c")];
 
 type Handler = extern "C" fn(*const Desc, *mut Desc, *mut c_void) -> i16;

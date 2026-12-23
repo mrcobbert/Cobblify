@@ -95,13 +95,12 @@ public class SpotifyCardTest {
     public void theQuestionIsPutInCalmMomentsOnly() {
         SpotifyAsk a = new SpotifyAsk();
         assertFalse("in play", a.due(SongState.Permission.UNDECIDED, false, 0));
-        assertTrue(a.due(SongState.Permission.UNDECIDED, true, 0));
         for (SongState.Permission p : SongState.Permission.values()) {
             if (p != SongState.Permission.UNDECIDED) {
                 assertFalse(p.name(), a.due(p, true, 0));
             }
         }
-        a.asked(0);
+        assertTrue(a.due(SongState.Permission.UNDECIDED, true, 0));
         assertFalse("while it is on screen", a.due(SongState.Permission.UNDECIDED, true, 30 * SECOND));
         assertTrue(a.due(SongState.Permission.UNDECIDED, true, 61 * SECOND));
         assertFalse("answered", a.due(SongState.Permission.DENIED, true, 61 * SECOND));

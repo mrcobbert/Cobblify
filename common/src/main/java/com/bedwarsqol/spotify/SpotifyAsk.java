@@ -12,15 +12,12 @@ public final class SpotifyAsk {
     private boolean asked;
     private long at;
 
-    /** The helper was started with leave to ask. */
-    public void asked(long now) {
-        asked = true;
-        at = now;
-    }
-
-    /** @param calm the settings or the game menu are open */
+    /** Whether to ask now; it counts as asked then. @param calm the settings or the game menu are open */
     public boolean due(SongState.Permission p, boolean calm, long now) {
         // UNDECIDED is only ever said while Spotify runs.
-        return p == SongState.Permission.UNDECIDED && calm && (!asked || now - at > APART);
+        if (p != SongState.Permission.UNDECIDED || !calm || asked && now - at <= APART) return false;
+        asked = true;
+        at = now;
+        return true;
     }
 }

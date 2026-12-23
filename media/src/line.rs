@@ -1,4 +1,4 @@
-//! What the mod may say: six short lines, nothing else. Anything longer or different is dropped whole.
+//! What the mod may say: seven short lines, nothing else. Anything longer or different is dropped whole.
 
 /// The longest line that is looked at.
 const MAX: usize = 16;
@@ -16,6 +16,8 @@ pub enum Command {
     /// Percent.
     Volume(u8),
     Quiet(bool),
+    /// Put the system's permission question, if it is still open (macOS).
+    Ask,
 }
 
 fn parse(line: &[u8]) -> Option<Command> {
@@ -25,6 +27,7 @@ fn parse(line: &[u8]) -> Option<Command> {
         b"next" => Command::Press(Button::Next),
         b"quiet on" => Command::Quiet(true),
         b"quiet off" => Command::Quiet(false),
+        b"ask" => Command::Ask,
         _ => {
             let digits = line.strip_prefix(b"volume ")?;
             if digits.is_empty() || digits.len() > 3 || !digits.iter().all(u8::is_ascii_digit) {
@@ -82,8 +85,8 @@ mod tests {
     }
 
     #[test]
-    fn the_six_commands() {
-        let text = b"previous\ntoggle\nnext\nvolume 0\nvolume 7\nvolume 100\nquiet on\nquiet off\n";
+    fn the_seven_commands() {
+        let text = b"previous\ntoggle\nnext\nvolume 0\nvolume 7\nvolume 100\nquiet on\nquiet off\nask\n";
         let want = [
             Command::Press(Button::Previous),
             Command::Press(Button::Toggle),
@@ -93,6 +96,7 @@ mod tests {
             Command::Volume(100),
             Command::Quiet(true),
             Command::Quiet(false),
+            Command::Ask,
         ];
         for piece in [1, 3, 1000] {
             assert_eq!(all(text, piece), want);
@@ -103,7 +107,7 @@ mod tests {
     fn nothing_else() {
         for line in [
             "", " ", "Next", "next ", " next", "next\r", "next next", "volume", "volume ", "volume 101", "volume 999", "volume 1000", "volume -1",
-            "volume +1", "volume 01", "volume 00", "volume 1.5", "volume  5", "volume 5 ", "volume \u{661}", "quiet", "quiet On", "quiet on ", "open spotify",
+            "volume +1", "volume 01", "volume 00", "volume 1.5", "volume  5", "volume 5 ", "volume \u{661}", "quiet", "quiet On", "quiet on ", "ask ", "Ask", "open spotify",
             "nextnextnextnextnext", "next\0", "volume 5\0",
         ] {
             assert_eq!(all(format!("{line}\n").as_bytes(), 1000), [], "{line:?}");

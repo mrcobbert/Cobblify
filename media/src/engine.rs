@@ -30,6 +30,8 @@ pub trait Player {
     const SETTLE: Duration = Duration::ZERO;
     fn news(&mut self, news: Self::News);
     fn press(&mut self, button: Button);
+    /// The player is in a menu: the system's permission question may come up now.
+    fn ask(&mut self) {}
     fn read(&mut self) -> Track;
     /// How long until the song should be read again without news.
     fn wait(&self) -> Duration;
@@ -37,6 +39,7 @@ pub trait Player {
 
 pub enum ToSong<N> {
     Press(Button),
+    Ask,
     News(N),
 }
 
@@ -106,13 +109,13 @@ fn millis(since: Instant) -> u64 {
 }
 
 /// Reads commands until the game closes the pipe.
-fn read_commands(mut press: impl FnMut(Button) + Send + 'static) {
+fn read_commands(mut song: impl FnMut(Command) + Send + 'static) {
     spawn("input", move || {
         let (mut lines, mut buf, mut input) = (Lines::default(), [0u8; 256], std::io::stdin());
         loop {
             match input.read(&mut buf) {
                 Ok(n) if n > 0 => lines.feed(&buf[..n], |c| match c {
-                    Command::Press(b) => press(b),
+                    Command::Press(_) | Command::Ask => song(c),
                     Command::Volume(v) => to_volume(ToVolume::Set(Level::from(v) * 100)),
                     Command::Quiet(on) => to_volume(ToVolume::Quiet(on)),
                 }),
@@ -210,6 +213,7 @@ where
             while let Some(m) = next {
                 match m {
                     ToSong::Press(b) => p.press(b),
+                    ToSong::Ask => p.ask(),
                     ToSong::News(n) => p.news(n),
                 }
                 next = rx.try_recv().ok();
@@ -218,7 +222,10 @@ where
     });
 
     let presses = tx.clone();
-    read_commands(move |b| drop(presses.send(ToSong::Press(b))));
+    read_commands(move |c| match c {
+        Command::Press(b) => drop(presses.send(ToSong::Press(b))),
+        _ => drop(presses.send(ToSong::Ask)),
+    });
 
     let say = out.clone();
     spawn("alive", move || loop {

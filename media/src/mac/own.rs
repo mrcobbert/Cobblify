@@ -2,15 +2,17 @@
 //! started it (Prism, the launcher, a terminal).
 //!
 //! macOS charges a permission to the responsible process, which a child inherits from its parent. The program therefore
-//! replaces itself in place (`POSIX_SPAWN_SETEXEC`: same pid, same pipes) with the disclaim attribute set. Whether that
-//! worked is always asked of the system ([`is_own`]), never assumed: no Apple event is sent while the answer is no.
+//! replaces itself in place (`POSIX_SPAWN_SETEXEC`: same pid, same pipes) with the disclaim attribute set, always: once the
+//! launcher that started the game has closed, the system calls every process below it "its own", which is not true and
+//! gets no permission. After that the system is asked too ([`is_own`]): no Apple event is sent while either says no.
 
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::os::unix::ffi::OsStrExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 const POSIX_SPAWN_SETEXEC: i16 = 0x0040;
-/// The argument that marks the second start; it only stops a third one.
+/// The argument that marks the second start.
 pub const MARK: &str = "--self";
 
 type SpawnAttr = *mut c_void;
@@ -37,19 +39,35 @@ fn lookup(name: &str) -> Option<*mut c_void> {
     (!p.is_null()).then_some(p)
 }
 
-/// The system says this process is responsible for itself. A missing system call counts as no.
-pub fn is_own() -> bool {
-    let Some(p) = lookup("responsibility_get_pid_responsible_for_pid") else {
-        return false;
-    };
+/// This is the second start.
+static RESTARTED: AtomicBool = AtomicBool::new(false);
+
+/// Who the system charges this process's permissions to. Not to be believed for "itself", see above.
+pub fn responsible(pid: c_int) -> Option<c_int> {
+    let p = lookup("responsibility_get_pid_responsible_for_pid")?;
     let responsible: extern "C" fn(c_int) -> c_int = unsafe { std::mem::transmute(p) };
+    Some(responsible(pid))
+}
+
+/// It was restarted as its own responsible process, and the system agrees. A missing system call counts as no.
+pub fn is_own() -> bool {
     let me = std::process::id() as c_int;
-    responsible(me) == me
+    RESTARTED.load(Ordering::Relaxed) && responsible(me) == Some(me)
+}
+
+/// First of all in the program: restarts it, or notes that this is the second start. False: it could not be restarted.
+pub fn begin(args: &[String]) -> bool {
+    if args.iter().any(|a| a == MARK) {
+        RESTARTED.store(true, Ordering::Relaxed);
+        return true;
+    }
+    restart_as_own(args);
+    false
 }
 
 /// Replaces this process with a fresh copy of itself that is its own responsible process. Returns only when that was not
 /// possible. Call before any thread starts and before anything is read from standard input.
-pub fn restart_as_own(args: &[String]) {
+fn restart_as_own(args: &[String]) {
     let Some(p) = lookup("responsibility_spawnattrs_setdisclaim") else {
         return;
     };

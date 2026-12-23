@@ -3,8 +3,7 @@
 //! Started by the mod with fixed arguments; talks over standard input and output only. It opens no port, uses no network and
 //! never writes a song's title anywhere but to the mod.
 //!
-//! No argument: run. `--ask` (macOS): also ask for the permission, once. `--restore`: put back what a killed helper left of
-//! quiet, then exit. `--probe`: the hands-on test.
+//! No argument: run. `--restore`: put back what a killed helper left of quiet, then exit. `--probe`: the hands-on test.
 
 #[cfg(any(windows, test))]
 mod cover;
@@ -26,16 +25,13 @@ fn main() {
     use mac::player::{MacPlayer, MacVolumes, News};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let restarted = args.iter().any(|a| a == mac::own::MARK);
     // First of all, while there is one thread and nothing was read: the permission must be this program's own.
-    if !mac::own::is_own() && !restarted {
-        mac::own::restart_as_own(&args);
-    }
+    let restarted = mac::own::begin(&args);
     let what = args.first().map(String::as_str).filter(|a| *a != mac::own::MARK);
     match what {
         Some("--probe") => std::process::exit(mac::probe::run(true, restarted)),
         Some("--probe-permission") => std::process::exit(mac::probe::run(false, restarted)),
-        None | Some("--ask" | "--restore") => {}
+        None | Some("--restore") => {}
         Some(_) => std::process::exit(2),
     }
 
@@ -53,8 +49,7 @@ fn main() {
             std::thread::park();
         }
     }
-    let ask = what == Some("--ask");
-    let song = engine::run(&engine::output(), move |news| MacPlayer::new(news, ask), MacVolumes::default);
+    let song = engine::run(&engine::output(), MacPlayer::new, MacVolumes::default);
     let song = std::sync::Mutex::new(song);
     mac::broadcast::listen(move |b| {
         let _ = song.lock().unwrap_or_else(|e| e.into_inner()).send(engine::ToSong::News(News::Broadcast(b)));
