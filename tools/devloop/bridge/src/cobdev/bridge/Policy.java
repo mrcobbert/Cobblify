@@ -216,12 +216,12 @@ final class Policy {
             case "split-diag":
                 return null;
             default:
-                return OVERLAY_PROBES.contains(name) || MOTION_BLUR_PROBES.contains(name)
+                return OVERLAY_PROBES.contains(name) || MOTION_BLUR_PROBES.contains(name) || SPOTIFY_PROBES.contains(name)
                         || REWIND_PROBES.contains(name) || REWIND_WATCH_PROBES.contains(name)
                         || REWIND_EXPORT_PROBES.contains(name) || PRACTICE_PROBES.contains(name) ? null
                         : "unknown probe " + name + " (fov, hurt, player, block, clutch-blast, use-item, open-shop, hud-boxes, "
                         + "sheet-node, split-diag, " + String.join(", ", PRACTICE_PROBES) + ", "
-                        + String.join(", ", OVERLAY_PROBES) + ", "
+                        + String.join(", ", OVERLAY_PROBES) + ", " + String.join(", ", SPOTIFY_PROBES) + ", "
                         + String.join(", ", MOTION_BLUR_PROBES) + ", " + String.join(", ", REWIND_PROBES) + ", "
                         + String.join(", ", REWIND_WATCH_PROBES) + ", " + String.join(", ", REWIND_EXPORT_PROBES) + ")";
         }
@@ -865,6 +865,9 @@ final class Policy {
     static final java.util.List<String> OVERLAY_PROBES = java.util.Arrays.asList("overlay-boxes", "chat-fixture",
             "chat-clear", "chat-open", "chat-at", "chat-click", "tab-header-footer", "place-item", "chat-heights",
             "chat-defaults");
+    /** The Spotify card's made-up song (singleplayer only). */
+    static final java.util.List<String> SPOTIFY_PROBES = java.util.Arrays.asList("spotify-song", "spotify-sent",
+            "spotify-end");
     /** The overlay items {@code place-item} may move. */
     static final java.util.List<String> OVERLAY_ITEMS = java.util.Arrays.asList("scoreboard", "chat", "tablist");
     /** The chat fixtures the bridge ships (bridge/resources/chat-&lt;name&gt;.json). */

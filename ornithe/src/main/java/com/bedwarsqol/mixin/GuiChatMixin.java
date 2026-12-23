@@ -7,6 +7,7 @@ import com.bedwarsqol.feature.ChatCopyAccess;
 import com.bedwarsqol.feature.ChatHoverStats;
 import com.bedwarsqol.feature.ChatLengthLimit;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
+import com.bedwarsqol.spotify.Spotify;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.GuiChat;
@@ -77,6 +78,13 @@ public abstract class GuiChatMixin extends GuiScreen {
         List<String> lines = ChatHoverStats.buildTooltip(comp);
         if (lines == null || lines.isEmpty()) return;
         this.drawHoveringText(lines, mouseX, mouseY);
+    }
+
+    /** Spotify: a left click on its card is the card's alone, so a chat line behind it is not clicked. */
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
+    private void bedwarsqol$spotifyCard(int mouseX, int mouseY, int mouseButton, CallbackInfo ci) {
+        if (PlaybackGate.muted() || mouseButton != 0) return;
+        if (Spotify.get().click(Minecraft.getMinecraft(), mouseX, mouseY)) ci.cancel();
     }
 
     /**

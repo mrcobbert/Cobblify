@@ -2140,6 +2140,104 @@ def smoke_ov_chatclick(s, cfg):
         s.try_call("/probe", post={"name": "chat-clear"})
 
 
+# The card's own numbers (common SpotifyCard), in its pixels.
+SPOTIFY_W, SPOTIFY_H = 152, 36
+SPOTIFY_BUTTONS = [("previous", 43, "previous"), ("toggle", 57, "toggle"), ("next", 71, "next"), ("quiet", 87, "quiet on")]
+SPOTIFY_BUTTON_Y = 20
+SPOTIFY_FRAME = (0xE0, 0x3C, 0x31)  # the made-up cover's frame (SpotifyProbes)
+
+
+def smoke_spotify(s, cfg):
+    """The Spotify card with a made-up song: what it shows, one size for every song, its buttons and slider, and that a
+    click on it never reaches the chat line behind it. The real helper and the real Spotify are not part of this."""
+    s.begin("SY", "Spotify card: song, paused, quiet, one size, buttons, slider, a chat link behind it")
+    if not cfg or not s.has("com.bedwarsqol.spotify.Spotify", "get"):
+        s.unavailable("this build has no Spotify card")
+        return
+    scene = OvScene(s, cfg)
+
+    def box():
+        return next((b for b in s.probe("hud-boxes")["boxes"] if b["id"] == "spotify"), None)
+
+    def sent():
+        time.sleep(0.4)
+        return s.probe("spotify-sent")["sent"]
+
+    try:
+        scene.setup()
+        scene.place("spotifyHud", (0, 120, 60, 1.0))
+        scene.set("spotifyEnabled", True)
+        time.sleep(0.3)
+        _, empty = s.shot("spotify-none")
+        s.probe("spotify-song", "playing", "Night Drive", "The Example Band", 60)
+        time.sleep(0.6)
+        _, playing = s.shot("spotify-playing")
+        sf, _, _ = ov_boxes(s)
+        b = box()
+        e = b["w"] / float(SPOTIFY_W)
+        rect = (int(b["x"] * sf), int(b["y"] * sf), int((b["x"] + b["w"]) * sf), int((b["y"] + b["h"]) * sf))
+        cover = (int((b["x"] + 4 * e) * sf), int((b["y"] + 4 * e) * sf), int((b["x"] + 32 * e) * sf), int((b["y"] + 32 * e) * sf))
+        s.check("the card shows with a song", not frames_match(empty, playing, rect), rect)
+        s.check("its cover is drawn", color_count(playing, cover, SPOTIFY_FRAME) > 0)
+        s.probe("spotify-song", "none", "", "", -1)
+        time.sleep(0.4)
+        _, gone = s.shot("spotify-gone")
+        s.check("no song, no card", frames_match(empty, gone, rect))
+
+        looks = [("paused", ("paused", "Night Drive", "The Example Band", 60)),
+                 ("quiet", ("playing", "Night Drive", "The Example Band", 12, "quiet")),
+                 ("paused-quiet", ("paused", "Night Drive", "The Example Band", 12, "quiet")),
+                 ("long", ("playing", "A Song Title That Is Much Too Long For Any Card On Any Screen", "And a band with a very long name too", 60)),
+                 ("japanese", ("playing", "\u591c\u306b\u99c6\u3051\u308b", "\u30e8\u30eb\u30b7\u30ab", 60)),
+                 ("hebrew", ("playing", "\u05e9\u05d9\u05e8 \u05dc\u05d9\u05dc\u05d4", "\u05d4\u05dc\u05d4\u05e7\u05d4", 60)),
+                 ("no-level", ("playing", "Night Drive", "The Example Band", -1))]
+        for tag, song in looks:
+            s.probe("spotify-song", *song)
+            time.sleep(0.5)
+            s.shot("spotify-" + tag)
+            now = box()
+            s.check("%s: the same size and place" % tag, (now["x"], now["y"], now["w"], now["h"]) == (b["x"], b["y"], b["w"], b["h"]), now)
+
+        # over a chat line that is a link
+        scene.place("chatHud", ov_chat_places(ov_boxes(s)[1][0])[0][1])
+        s.probe("chat-clear")
+        s.probe("chat-fixture", "overlays")
+        s.probe("spotify-song", "playing", "Night Drive", "The Example Band", 60)
+        s.probe("chat-open")
+        time.sleep(0.4)
+        chat, scale = ov_boxes(s)[2]["chat"], ov_chat_places(ov_boxes(s)[1][0])[0][1][3]
+        gx = int(round(chat["x"] + 120 * scale))
+        gy = int(round(chat["y"] + chat["h"] - 9 * scale * (CHAT_FIXTURE_ROWS["link"] + 0.5)))
+        hit = s.probe("chat-at", gx, gy)
+        s.check("a link is there before the card is", ((hit.get("component") or {}).get("click") or {}).get("value") == CHAT_LINK, hit)
+        # its title over the link: the point is 60 card pixels from the left and 8 from the top
+        scene.place("spotifyHud", (0, int(gx - 60 * e), int(gy - 8 * e), 1.0))
+        time.sleep(0.4)
+        b = box()
+        s.shot("spotify-chat")
+        sent()
+        click = s.probe("chat-click", gx, gy)
+        s.check("a click on the card's title does not open the link behind it", click.get("screenAfter") == "chat", click)
+        s.check("and presses nothing", sent() == [])
+        for name, x, want in SPOTIFY_BUTTONS:
+            click = s.probe("chat-click", int(round(b["x"] + x * e)), int(round(b["y"] + SPOTIFY_BUTTON_Y * e)))
+            got = sent()
+            s.check("%s sends %s once" % (name, want), got == [want] and click.get("screenAfter") == "chat", got)
+            s.shot("spotify-chat-" + name)
+        s.probe("chat-click", int(round(b["x"] + 121 * e)), int(round(b["y"] + SPOTIFY_BUTTON_Y * e)))
+        got = sent()
+        level = int(got[0].split()[1]) if len(got) == 1 and got[0].startswith("volume ") else -1
+        s.check("the slider's middle is about half", 45 <= level <= 55, got)
+        s.shot("spotify-chat-volume")
+        click = s.probe("chat-click", gx, int(round(b["y"] + b["h"] + 3)))
+        s.check("a click beside the card is not the card's", sent() == [], click)
+    finally:
+        s.try_call("/close")
+        s.try_call("/probe", post={"name": "spotify-end"})
+        scene.restore()
+        s.try_call("/probe", post={"name": "chat-clear"})
+
+
 def overlay_steps(s, cfg_box):
     return [lambda: smoke_ov_scoreboard(s, cfg_box.get("cfg")),
             lambda: smoke_ov_tab(s, cfg_box.get("cfg")),
@@ -8513,6 +8611,9 @@ def cmd_smoke(args):
     elif args.only == "rewind" and not args.boot_only:
         steps += [lambda: smoke_world(s), lambda: cfg_box.setdefault("cfg", find_config(s)),
                   lambda: smoke_rewind(s, cfg_box.get("cfg"))]
+    elif args.only == "spotify" and not args.boot_only:
+        steps += [lambda: smoke_world(s), lambda: cfg_box.setdefault("cfg", find_config(s)),
+                  lambda: smoke_spotify(s, cfg_box.get("cfg"))]
     elif args.only == "split" and not args.boot_only:
         steps += [lambda: smoke_world(s), lambda: cfg_box.setdefault("cfg", find_config(s)),
                   lambda: smoke_split(s, cfg_box.get("cfg"), mode)]
@@ -8527,6 +8628,7 @@ def cmd_smoke(args):
                   lambda: smoke_hud(s, cfg_box.get("cfg")),
                   lambda: smoke_hud_look(s, cfg_box.get("cfg"), lambda: restart(wt, args, stage=False)),
                   lambda: smoke_overlays(s, cfg_box.get("cfg"))] + overlay_steps(s, cfg_box) + [
+                  lambda: smoke_spotify(s, cfg_box.get("cfg")),
                   lambda: smoke_clutch(s, cfg_box.get("cfg")),
                   lambda: smoke_practice(s, cfg_box.get("cfg")),
                   lambda: smoke_team_upgrades(s, cfg_box.get("cfg")),
@@ -8712,7 +8814,8 @@ def build_parser():
                                 " overlay items: overlay-boxes,"
                                 " chat-fixture overlays, chat-clear, chat-open, chat-at GX GY, chat-click GX GY,"
                                 " tab-header-footer H F|clear, place-item ID X Y, chat-heights F U|restore,"
-                                " chat-defaults; Rewind (no world needed): rewind-latest, rewind-clear; Rewind watch: rewind-watch-swing,"
+                                " chat-defaults; Spotify: spotify-song playing|paused|none TITLE ARTIST [VOLUME [quiet]],"
+                                " spotify-sent, spotify-end; Rewind (no world needed): rewind-latest, rewind-clear; Rewind watch: rewind-watch-swing,"
                                 " rewind-watch-open, -state, -seek, -play-to, -snapshot, -quit, -stage;"
                                 " motion blur: mb-record [watch|log], mb-turn FROM TO DEG/S,"
                                 " mb-pose YAW PITCH, mb-shot [stopTurn]")
@@ -8727,12 +8830,12 @@ def build_parser():
     p.add_argument("--keep", action="store_true", help="after --prod, leave the game in prod mode")
     p.add_argument("--only", choices=["overlays", "team-upgrades", "rewind", "motion-blur", "rewind-export-spike",
                                       "rewind-export", "rewind-export-k11", "rewind-export-ui", "split", "clutch",
-                                      "practice"],
+                                      "practice", "spotify"],
                    help="boot, world, then only these steps (overlays: OV-*; team-upgrades: TU, TU-look;"
                         " rewind: RW, RWW, RWW-time; motion-blur: MB, MB-cut, MB-still, MB-turn;"
                         " rewind-export-spike: RWX; rewind-export: RWE then RWU; rewind-export-k11: RWX-K11;"
                         " rewind-export-ui: RWU; split: SP, dev mode only; clutch: A2-clutch, Practice;"
-                        " practice: PR, the Practice dummy)")
+                        " practice: PR, the Practice dummy; spotify: SY, the Spotify card with a made-up song)")
     add("selftest", cmd_selftest, "checks that need no game (refusal rules, helpers, jar check)")
     p = add("jarcheck", cmd_jarcheck, "prove the release jar carries no bridge or dev runtime mods")
     p.add_argument("jar", nargs="?")

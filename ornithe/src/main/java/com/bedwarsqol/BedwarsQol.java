@@ -119,6 +119,7 @@ public class BedwarsQol implements ClientModInitializer {
         fullbrightKeyBinding = KeybindRegistry.register(new KeyBinding(
                 com.bedwarsqol.feature.FullbrightRules.TOGGLE_KEY_NAME, Keyboard.KEY_NONE, "Cobblify"));
         practiceKeyBinding = KeybindRegistry.register(new KeyBinding("Place Practice Dummy", Keyboard.KEY_V, "Cobblify"));
+        for (KeyBinding key : com.bedwarsqol.spotify.Spotify.KEYS) KeybindRegistry.register(key);
     }
 
     private static void onReady() {

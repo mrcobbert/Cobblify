@@ -121,6 +121,9 @@ cobdev probe sheet-node keystrokes MODULE_TOGGLE   # TYPE picks between nodes sh
 cobdev probe sheet-texts                           # read-only: every node of the open sheet's frame (type, id, text, y, h)
 cobdev probe open-shop full                        # a chest window from bridge/resources/team-upgrades-full.json
 cobdev probe split-diag MARK                       # split: lines of ~/.cobblify/chat-diag.log after "cobdev-mark MARK"
+cobdev probe spotify-song playing TITLE ARTIST 60  # a made-up song on the Spotify card (playing|paused|none, volume, quiet)
+cobdev probe spotify-sent                          # what the card's buttons and keys sent since the last call
+cobdev probe spotify-end                           # the module's own helper back
 cobdev probe practice-dummy                        # the Practice dummy: server state, per-dimension count, client entity (head yaw too), tab entry
 cobdev probe practice-hit [sprint] [again] [ticks N]   # a real client attack on it, then one server sample per tick
 cobdev probe practice-hit burst N                  # N damaging server-side melee hits in one tick
