@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Builds the media helper for this machine's OS into media/dist/.
+#   macOS:   "media/dist/Cobblify Music Helper.app", universal, ad-hoc signed with the hardened runtime and one entitlement
+#   Windows: media/dist/cobblify-media.exe (x64; run from Git Bash)
+#
+# The Mac program must have the same bytes in every release: macOS ties the player's permission to them. So it is built with
+# rustc alone (it uses no crates), a pinned compiler and SDK, and linker flags that keep the build folder out of the result.
+# COBBLIFY_MEDIA_BUNDLE_ID gives a test copy its own identity, so a test never touches the real helper's permission.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+dist="$here/dist"
+pinned_rustc="1.98.1"
+pinned_sdk="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+
+case "$(uname -s)" in
+  Darwin)
+    version="$(rustc --version | awk '{print $2}')"
+    [ "$version" = "$pinned_rustc" ] || { echo "build.sh: rustc $version, but the Mac helper is pinned to $pinned_rustc" >&2; exit 1; }
+    [ -d "$pinned_sdk" ] || { echo "build.sh: $pinned_sdk is missing, and the Mac helper is pinned to it" >&2; exit 1; }
+    export SDKROOT="$pinned_sdk" MACOSX_DEPLOYMENT_TARGET=11.0
+    unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    cd "$here"
+    pids=()
+    for arch in aarch64 x86_64; do
+      mkdir "$work/$arch"
+      rustc --crate-name cobblify_media --crate-type bin --edition 2021 --target "$arch-apple-darwin" \
+        -C opt-level=3 -C lto=fat -C codegen-units=1 -C panic=abort -C strip=symbols \
+        -C link-arg=-Wl,-reproducible -C link-arg=-Wl,-S -C link-arg=-Wl,-x \
+        --remap-path-prefix "$here=/cobblify" -o "$work/$arch/cobblify-media" src/main.rs &
+      pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do wait "$pid"; done
+    app="$work/Cobblify Music Helper.app"
+    mkdir -p "$app/Contents/MacOS"
+    cp bundle/Info.plist "$app/Contents/Info.plist"
+    if [ -n "${COBBLIFY_MEDIA_BUNDLE_ID:-}" ]; then
+      /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $COBBLIFY_MEDIA_BUNDLE_ID" "$app/Contents/Info.plist"
+    fi
+    lipo -create -output "$app/Contents/MacOS/cobblify-media" "$work/aarch64/cobblify-media" "$work/x86_64/cobblify-media"
+    codesign --force --sign - --options runtime --timestamp=none --entitlements bundle/entitlements.plist "$app"
+    codesign --verify --strict "$app"
+    mkdir -p "$dist"
+    rm -rf "$dist/Cobblify Music Helper.app"
+    mv "$app" "$dist/"
+    out="$dist/Cobblify Music Helper.app/Contents/MacOS/cobblify-media"
+    ;;
+  *)
+    echo "build.sh: unsupported OS $(uname -s)" >&2
+    exit 1
+    ;;
+esac
+
+echo "built $out ($(wc -c <"$out" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$out" | cut -d' ' -f1))"
