@@ -151,10 +151,30 @@ public class SpotifyHelperTest {
         long now = System.nanoTime();
         h.start(false, now);
         until("started", () -> !processes.isEmpty());
-        h.tick(now + 14 * SECOND);
+        for (int s = 1; s <= 14; s++) {
+            h.tick(now + s * SECOND);
+        }
+        Thread.sleep(50);
         assertTrue(processes.get(0).isAlive());
         h.tick(now + 16 * SECOND);
         until("killed", () -> !processes.get(0).isAlive());
+    }
+
+    @Test
+    public void aComputerThatSleptIsNotASilentHelper() throws Exception {
+        SpotifyHelper h = with("silent");
+        long now = System.nanoTime();
+        h.start(false, now);
+        until("started", () -> !processes.isEmpty());
+        h.tick(now + SECOND);
+        now += 8 * 3600 * SECOND;
+        for (int s = 0; s <= 14; s++) {
+            h.tick(now + s * SECOND);
+        }
+        Thread.sleep(50);
+        assertTrue(processes.get(0).isAlive());
+        h.tick(now + 16 * SECOND);
+        until("killed after its own 15 seconds", () -> !processes.get(0).isAlive());
     }
 
     @Test

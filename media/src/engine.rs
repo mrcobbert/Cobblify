@@ -26,6 +26,8 @@ const RESTORE: Duration = Duration::from_secs(600);
 pub trait Player {
     /// What the system says when the song changed.
     type News: Send + 'static;
+    /// After news, wait this long for the rest of it.
+    const SETTLE: Duration = Duration::ZERO;
     fn news(&mut self, news: Self::News);
     fn press(&mut self, button: Button);
     fn read(&mut self) -> Track;
@@ -196,11 +198,21 @@ where
         loop {
             say.song(p.read());
             beat.store(millis(start), Ordering::Relaxed);
-            match rx.recv_timeout(p.wait()) {
-                Ok(ToSong::Press(b)) => p.press(b),
-                Ok(ToSong::News(n)) => p.news(n),
-                Err(RecvTimeoutError::Timeout) => {}
+            let mut next = match rx.recv_timeout(p.wait()) {
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if matches!(next, Some(ToSong::News(_))) {
+                std::thread::sleep(P::SETTLE);
+            }
+            // Everything that is there already, then one look: presses do not wait for a look each.
+            while let Some(m) = next {
+                match m {
+                    ToSong::Press(b) => p.press(b),
+                    ToSong::News(n) => p.news(n),
+                }
+                next = rx.try_recv().ok();
             }
         }
     });

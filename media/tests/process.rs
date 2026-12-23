@@ -79,6 +79,20 @@ fn a_hundred_megabytes_of_junk_do_nothing() {
 }
 
 #[test]
+fn quick_presses_do_not_wait_for_a_look_each() {
+    let w = World::new(&[7_000]);
+    let mut h = w.helper(&[]);
+    h.line_with("Marker title");
+    std::fs::write(w.0.join("slow"), "").unwrap(); // a look takes ten seconds
+    std::thread::sleep(Duration::from_millis(400));
+    h.say("next\nnext\nprevious");
+    std::fs::remove_file(w.0.join("slow")).unwrap();
+    until("all three after one look", Duration::from_secs(12), || {
+        std::fs::read_to_string(w.0.join("pressed")).is_ok_and(|s| s == "Next\nNext\nPrevious\n")
+    });
+}
+
+#[test]
 fn the_pipe_closes_while_quiet() {
     let w = World::new(&[10_000, 5_000]);
     let mut h = w.helper(&[]);
@@ -192,9 +206,24 @@ fn restore_waits_for_spotify_and_goes_with_the_game() {
 #[cfg(unix)]
 #[test]
 fn signals_that_ask_it_to_go() {
+    use std::os::unix::process::CommandExt;
+    extern "C" {
+        #[link_name = "signal"]
+        fn on_signal(number: i32, handler: usize) -> usize;
+    }
     for signal in ["HUP", "INT", "TERM"] {
         let w = World::new(&[10_000]);
-        let mut h = w.helper(&[]);
+        let mut c = w.command(std::path::Path::new(env!("CARGO_BIN_EXE_cobblify-media")), &[]);
+        // A shell that runs the tests in the background makes them ignore INT, and that is inherited.
+        unsafe {
+            c.pre_exec(|| {
+                for s in [1, 2, 15] {
+                    on_signal(s, 0);
+                }
+                Ok(())
+            });
+        }
+        let mut h = Helper::of(c);
         h.say("quiet on");
         until("quiet", SOON, || w.levels() == [2_000]);
         let pid = h.child.id().to_string();

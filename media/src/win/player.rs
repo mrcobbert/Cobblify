@@ -5,7 +5,7 @@ use crate::cover::{self, Picture};
 use crate::engine::{Output, Player, ToSong};
 use crate::line::Button;
 use crate::out::{State, Track};
-use crate::select::is_spotify_app;
+use crate::select::{is_spotify_app, LastSong};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -63,11 +63,15 @@ fn position(at: i64, updated: i64, now: i64, end: i64, playing: bool) -> u64 {
 pub struct Read {
     pub track: Track,
     pub album: String,
+    /// Between two songs: neither playing nor paused.
+    changing: bool,
 }
 
 pub fn read(s: &Session) -> Result<Read> {
     let info = s.GetPlaybackInfo()?;
-    let state = match info.PlaybackStatus()? {
+    let status = info.PlaybackStatus()?;
+    let changing = matches!(status, Status::Changing | Status::Opened);
+    let state = match status {
         Status::Playing => State::Playing,
         Status::Paused | Status::Changing | Status::Opened => State::Paused,
         _ => State::None,
@@ -76,7 +80,7 @@ pub fn read(s: &Session) -> Result<Read> {
     let title = m.Title()?.to_string_lossy();
     let album = m.AlbumTitle().map(|t| t.to_string_lossy()).unwrap_or_default();
     if state == State::None || title.trim().is_empty() {
-        return Ok(Read { track: Track::default(), album });
+        return Ok(Read { track: Track::default(), album, changing });
     }
     let mut artist = m.Artist()?.to_string_lossy();
     if artist.trim().is_empty() {
@@ -97,7 +101,7 @@ pub fn read(s: &Session) -> Result<Read> {
         next: c.IsNextEnabled()?,
         ..Track::default()
     };
-    Ok(Read { track, album })
+    Ok(Read { track, album, changing })
 }
 
 pub fn press(s: &Session, button: Button) -> Result<bool> {
@@ -169,6 +173,7 @@ pub struct WinPlayer {
     manager: Option<Manager>,
     session: Option<Session>,
     song: (String, String),
+    shown: LastSong,
     cover: Option<Cover>,
     last: Option<(u64, String)>,
     number: u32,
@@ -177,7 +182,7 @@ pub struct WinPlayer {
 impl WinPlayer {
     pub fn new(news: Sender<ToSong<()>>, say: Output) -> WinPlayer {
         start_com();
-        WinPlayer { news, say, manager: None, session: None, song: Default::default(), cover: None, last: None, number: 0 }
+        WinPlayer { news, say, manager: None, session: None, song: Default::default(), shown: LastSong::default(), cover: None, last: None, number: 0 }
     }
 
     fn find(&mut self) -> Result<Option<Session>> {
@@ -231,10 +236,10 @@ impl WinPlayer {
 impl Player for WinPlayer {
     type News = ();
 
-    fn news(&mut self, (): ()) {
-        // Windows sends several at once; one look answers them all.
-        std::thread::sleep(Duration::from_millis(30));
-    }
+    /// Windows sends several at once; one look answers them all.
+    const SETTLE: Duration = Duration::from_millis(30);
+
+    fn news(&mut self, (): ()) {}
 
     fn press(&mut self, button: Button) {
         if let Some(s) = &self.session {
@@ -245,12 +250,16 @@ impl Player for WinPlayer {
     fn read(&mut self) -> Track {
         let Ok(Some(s)) = self.find() else {
             self.song = Default::default();
+            self.shown = LastSong::default();
             self.cover = None;
-            return Track::default();
+            return Track::default(); // Spotify is closed
         };
-        let Ok(r) = read(&s) else {
-            return Track::default();
+        let Ok(mut r) = read(&s) else {
+            return self.shown.of(None, Instant::now());
         };
+        if r.changing && r.track.state != State::None && self.shown.state() != State::None {
+            r.track.state = self.shown.state();
+        }
         let song = (r.track.title.clone(), r.track.artist.clone());
         if r.track.state == State::None {
             self.cover = None;
@@ -260,10 +269,13 @@ impl Player for WinPlayer {
             self.cover(&s);
         }
         self.song = song;
-        r.track
+        self.shown.of(Some(r.track), Instant::now())
     }
 
     fn wait(&self) -> Duration {
+        if self.shown.waiting() {
+            return Duration::from_millis(200);
+        }
         match &self.cover {
             Some(c) if !c.said && c.tries < COVER_AT.len() => {
                 COVER_AT[c.tries].saturating_sub(c.since.elapsed()).max(Duration::from_millis(10)).min(RESCAN)

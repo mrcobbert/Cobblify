@@ -39,6 +39,8 @@ public final class SpotifyHelper {
 
     static final int LINE = 4096;
     private static final long SILENCE = 15_000_000_000L;
+    /** A longer gap between two ticks: the computer slept, or a recording played. */
+    private static final long STOOD_STILL = 5_000_000_000L;
     private static final long END_MS = 2_000;
     private static final int COMMANDS = 32;
     private static final String STOP = "";
@@ -52,6 +54,7 @@ public final class SpotifyHelper {
     private final RestartRule restarts = new RestartRule();
     private boolean wanted;
     private long startAt;
+    private long tickedAt;
     private Run run;
 
     public SpotifyHelper(Program program, Launcher launcher) {
@@ -89,6 +92,7 @@ public final class SpotifyHelper {
         end();
         wanted = true;
         startAt = now;
+        tickedAt = now;
         run = new Run(ask ? Kind.ASK : Kind.NORMAL, now);
     }
 
@@ -113,6 +117,10 @@ public final class SpotifyHelper {
 
     /** Every client tick: starts it again after a crash, and ends one that hangs. */
     public void tick(long now) {
+        if (run != null && now - tickedAt > STOOD_STILL) {
+            run.heard = now; // the helper slept too: that is not its silence
+        }
+        tickedAt = now;
         if (run != null && run.ended) {
             boolean restore = run.kind == Kind.RESTORE;
             long wait = restore || run.useless ? -1 : restarts.afterCrash();

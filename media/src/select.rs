@@ -1,5 +1,48 @@
 //! Which programs are Spotify, on Windows. Exact names only: a browser that plays Spotify's web page is not, and no other
-//! program's song is ever read.
+//! program's song is ever read. And which song is shown while Windows is between two.
+
+use crate::out::{State, Track};
+use std::time::{Duration, Instant};
+
+/// How long the last song stays when Windows says that there is none, as it may for a moment between two songs.
+const KEEP: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+pub struct LastSong {
+    song: Track,
+    read: Option<Instant>,
+    lost: Option<Instant>,
+}
+
+impl LastSong {
+    /// The song to show, given what Windows says now.
+    pub fn of(&mut self, now: Option<Track>, at: Instant) -> Track {
+        if let Some(t) = now.filter(|t| t.state != State::None) {
+            *self = LastSong { song: t.clone(), read: Some(at), lost: None };
+            return t;
+        }
+        let lost = *self.lost.get_or_insert(at);
+        if at.duration_since(lost) >= KEEP {
+            self.song = Track::default();
+        }
+        let mut t = self.song.clone();
+        if let (State::Playing, Some(read)) = (t.state, self.read) {
+            t.position = (t.position + at.duration_since(read).as_millis() as u64).min(t.duration);
+        }
+        t
+    }
+
+    /// Playing, paused, or no song at all.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn state(&self) -> State {
+        self.song.state
+    }
+
+    /// A song is shown that Windows does not name any more: look again soon.
+    pub fn waiting(&self) -> bool {
+        self.lost.is_some() && self.song.state != State::None
+    }
+}
 
 /// The app identifier of a media session: spotify.com's build, or the Microsoft Store's.
 pub fn is_spotify_app(id: &str) -> bool {
@@ -38,6 +81,27 @@ mod tests {
         for p in ["", "C:\\Spotify\\chrome.exe", "C:\\Spotify.exe\\javaw.exe", "C:\\x\\NotSpotify.exe"] {
             assert!(!is_spotify_program(p), "{p}");
         }
+    }
+
+    #[test]
+    fn between_two_songs_the_last_one_stays_for_a_moment() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let song = |title: &str| Track { state: State::Playing, title: title.into(), position: 1_000, duration: 1_400, ..Track::default() };
+        let mut last = LastSong::default();
+        assert_eq!(last.of(None, at(0)), Track::default());
+        assert!(!last.waiting());
+        assert_eq!(last.of(Some(song("a")), at(100)), song("a"));
+        // an error, or a song without a name
+        assert_eq!(last.of(None, at(300)), Track { position: 1_200, ..song("a") });
+        assert!(last.waiting());
+        assert_eq!(last.of(Some(Track::default()), at(1_299)), Track { position: 1_400, ..song("a") }, "never past the end");
+        assert_eq!(last.of(Some(song("b")), at(1_299)), song("b"));
+        assert!(!last.waiting());
+        assert_eq!(last.of(None, at(2_000)).title, "b");
+        assert_eq!(last.of(None, at(3_000)), Track::default(), "a second later there is none");
+        assert!(!last.waiting());
+        assert_eq!(last.of(None, at(3_100)), Track::default());
     }
 
     #[test]
