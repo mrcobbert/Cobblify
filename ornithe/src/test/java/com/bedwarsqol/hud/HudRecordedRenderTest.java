@@ -7,6 +7,7 @@ import com.bedwarsqol.feature.TeamUpgradeRows;
 import com.bedwarsqol.gui.render.BedwarsQolFont;
 import com.bedwarsqol.gui.render.GuiTheme;
 import com.bedwarsqol.rewind.HudCapture;
+import com.bedwarsqol.spotify.SongState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import org.junit.After;
@@ -56,6 +57,7 @@ public class HudRecordedRenderTest {
         @Override public List<TeamUpgradeRows.Row> teamUpgradesRows(TeamUpgradeRows.Layout layout) { note("teamUpgradesRows"); return Collections.emptyList(); }
         @Override public List<BedwarsHudRenderer.Line> sessionLines() { note("sessionLines"); return Collections.emptyList(); }
         @Override public List<TextModules.Seg> textRuns(Minecraft mc, String id) { note("textRuns"); return Collections.emptyList(); }
+        @Override public SongState song() { note("song"); return SongState.NOTHING; }
         @Override public boolean[] keyStates(Minecraft mc) { note("keyStates"); return new boolean[7]; }
         @Override public KeyFade keyFade(int cap) { return new KeyFade(120); }
         @Override public long now() { return 0L; }

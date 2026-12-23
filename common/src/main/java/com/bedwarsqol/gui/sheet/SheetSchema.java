@@ -401,7 +401,10 @@ public final class SheetSchema {
                         background("sessionBg", "sessionstats", "See-through panel behind it"),
                         toggle("sessionHold", "Hold Key to Show", "Show the stats only while a key is held",
                                 stored(c -> c.sessionStatsHoldKey, (c, v) -> c.sessionStatsHoldKey = v)),
-                        sessionKey, sessionReset)));
+                        sessionKey, sessionReset),
+                module("spotify", "Spotify", "The song playing in the Spotify app", "music song media volume",
+                        stored(c -> c.spotifyEnabled, (c, v) -> c.spotifyEnabled = v),
+                        background("spotifyBg", "spotify", "See-through panel behind it"))));
         cats.add(category("combat", "Combat",
                 module("handPos", "Hand Position", "Move and resize held item", "item sword viewmodel",
                         stored(c -> c.handPositionEnabled, (c, v) -> c.handPositionEnabled = v),

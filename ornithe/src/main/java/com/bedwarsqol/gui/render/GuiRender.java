@@ -62,6 +62,25 @@ public final class GuiRender {
         endShapes();
     }
 
+    /** {@code n} filled rectangles in one draw: four corners each in {@code xy} (left, top, right, bottom). */
+    public static void rects(float[] xy, int[] colors, int n) {
+        if (n <= 0) return;
+        beginShapes();
+        Tessellator tess = Tessellator.getInstance();
+        WorldRenderer wr = tess.getWorldRenderer();
+        wr.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = 0; i < n; i++) {
+            float x1 = xy[4 * i], y1 = xy[4 * i + 1], x2 = xy[4 * i + 2], y2 = xy[4 * i + 3];
+            float rr = r(colors[i]), gg = g(colors[i]), bb = b(colors[i]), aa = a(colors[i]);
+            wr.pos(x1, y2, 0).color(rr, gg, bb, aa).endVertex();
+            wr.pos(x2, y2, 0).color(rr, gg, bb, aa).endVertex();
+            wr.pos(x2, y1, 0).color(rr, gg, bb, aa).endVertex();
+            wr.pos(x1, y1, 0).color(rr, gg, bb, aa).endVertex();
+        }
+        tess.draw();
+        endShapes();
+    }
+
     /** ARGB linear interpolation; {@code t} clamped to [0,1]. */
     public static int lerpColor(int c0, int c1, float t) {
         if (t < 0f) t = 0f; else if (t > 1f) t = 1f;

@@ -118,6 +118,7 @@ final class Probes {
             default:
                 if (Policy.PRACTICE_PROBES.contains(name)) return practice(name, args);
                 if (Policy.OVERLAY_PROBES.contains(name)) return OverlayProbes.run(name, args);
+                if (Policy.SPOTIFY_PROBES.contains(name)) return SpotifyProbes.run(name, args);
                 if (Policy.MOTION_BLUR_PROBES.contains(name)) return MotionBlurProbes.run(name, args);
                 throw new Refused("unknown probe " + name);
         }

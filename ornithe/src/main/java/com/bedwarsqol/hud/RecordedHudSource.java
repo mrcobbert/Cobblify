@@ -7,6 +7,7 @@ import com.bedwarsqol.gui.render.BedwarsQolFont;
 import com.bedwarsqol.rewind.ExtCodec;
 import com.bedwarsqol.rewind.RewindFormat;
 import com.bedwarsqol.rewind.watch.ExtTrack;
+import com.bedwarsqol.spotify.SongState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.potion.Potion;
@@ -268,6 +269,12 @@ public final class RecordedHudSource implements HudSource {
         int m = RewindFormat.hudModuleId(id);
         List<?> r = m > 0 && m < MODULES ? runs[m] : null;
         return r == null ? Collections.<TextModules.Seg>emptyList() : (List<TextModules.Seg>) r;
+    }
+
+    /** What the player listened to is never recorded. */
+    @Override
+    public SongState song() {
+        return SongState.NOTHING;
     }
 
     /** INPUT at the time {@link #at} pointed to, in cap order (W, A, S, D, Space, LMB, RMB). */

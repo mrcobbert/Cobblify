@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.20.0-dev.142",
+    "channel": "dev",
+    "date": "2026-12-23",
+    "sections": [
+      ["New", [
+        "Spotify: a card on your HUD with the song playing in the Spotify app: its cover, title, artist and progress. It is off by default: turn it on in the HUD settings, last in the list. No Spotify login, and only the Spotify app on your computer counts, not a browser.",
+        "Open the chat to use the card: previous, play or pause, next, quiet, and a volume slider for Spotify alone.",
+        "Four new keys in Minecraft's Controls, under Cobblify, with nothing set at first: Spotify Previous Song, Play/Pause, Next Song and Quiet. Quiet turns Spotify down to a fifth so you can hear the game; press it again and your volume is back."
+      ]],
+      ["Good to know", [
+        "Mac: when you turn Spotify on, macOS asks whether Cobblify Music Helper may control Spotify. Without it the card still shows songs, but has no buttons.",
+        "Windows: if Windows shows its own music pop-up when you change songs, turn off \"Show desktop overlay when using media keys\" in Spotify's settings.",
+        "Windows: the card has not been tried with the real Spotify app yet. If something does not work, tell us and turn it off for now.",
+        "What you listen to is never saved in Rewind."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.141",
     "channel": "dev",
     "date": "2026-12-22",

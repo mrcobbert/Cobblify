@@ -55,6 +55,7 @@ final class SettingsBindings implements SheetValues {
         if (BedwarsHudRenderer.SESSION_HUD.equals(hudId)) return "session";
         if (BedwarsHudRenderer.HEIGHT_LIMIT_HUD.equals(hudId)) return "mapInfo";
         if (BedwarsHudRenderer.TEAM_UPGRADES_HUD.equals(hudId)) return "teamUpgrades";
+        if (BedwarsHudRenderer.SPOTIFY_HUD.equals(hudId)) return "spotify";
         if (BedwarsHudRenderer.FPS_HUD.equals(hudId)) return "fps";
         if (BedwarsHudRenderer.CPS_HUD.equals(hudId)) return "cps";
         if (BedwarsHudRenderer.PING_HUD.equals(hudId)) return "ping";
@@ -83,6 +84,7 @@ final class SettingsBindings implements SheetValues {
             case "mapInfo": ids = Collections.singletonList(BedwarsHudRenderer.HEIGHT_LIMIT_HUD); break;
             case "session": ids = Collections.singletonList(BedwarsHudRenderer.SESSION_HUD); break;
             case "teamUpgrades": ids = Collections.singletonList(BedwarsHudRenderer.TEAM_UPGRADES_HUD); break;
+            case "spotify": ids = Collections.singletonList(BedwarsHudRenderer.SPOTIFY_HUD); break;
             case "fps": ids = Collections.singletonList(BedwarsHudRenderer.FPS_HUD); break;
             case "cps": ids = Collections.singletonList(BedwarsHudRenderer.CPS_HUD); break;
             case "ping": ids = Collections.singletonList(BedwarsHudRenderer.PING_HUD); break;

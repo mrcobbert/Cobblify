@@ -268,7 +268,7 @@ check_yaml 'every repository script a build job runs exists' '
     (job["steps"] || []).each do |step|
       next unless step["run"]
       base = step["working-directory"] || "."
-      step["run"].scan(%r{(?:^|[\s(;&|])(?:bash |node |python3 |\./)?((?:\.\./|launcher/|tools/|encoder/)[\w./-]+\.(?:sh|mjs|py))}).each do |(path)|
+      step["run"].scan(%r{(?:^|[\s(;&|])(?:bash |node |python3 |\./)?((?:\.\./|launcher/|tools/|encoder/|media/)[\w./-]+\.(?:sh|mjs|py))}).each do |(path)|
         full = File.expand_path(path, base)
         puts "#{job_name} / #{step["name"]}: #{path} does not exist" unless File.file?(full)
       end
@@ -285,6 +285,27 @@ check_yaml 'the resources step stages exactly the Ornithe jar and the version' '
     args = args.drop(args.index { |a| a.end_with?("stage-update-resources.mjs") } + 1)
     puts "#{job_name}: stages #{args.size - 1} jar(s): #{args.inspect}" unless args.size == 3
     puts "#{job_name}: stages #{args[1]}, not the Ornithe jar" unless args[1].to_s.include?("ornithe/build/libs/Cobblify-1.8.9-ornithe-")
+  end'
+
+check_yaml 'the helpers are checked, tested and built where no secret is' '
+  %w[macos windows].each do |job_name|
+    job = doc["jobs"][job_name]
+    steps = job["steps"]
+    at = steps.index { |s| s["name"] == "Build helpers" }
+    next puts("#{job_name}: no Build helpers step") unless at
+    step = steps[at]
+    puts "#{job_name}: a secret in reach of Build helpers" if [doc["env"], job["env"], step].any? { |x| x.to_s =~ /secrets\b/ }
+    lines = step["run"].lines.map(&:strip)
+    ["bash media/check.sh", "cargo test --locked --manifest-path encoder/Cargo.toml",
+     "cargo test --locked --features stand-in --manifest-path media/Cargo.toml",
+     "bash encoder/build.sh", "bash media/build.sh"].each do |line|
+      puts "#{job_name}: Build helpers does not run: #{line}" unless lines.include?(line)
+    end
+    puts "#{job_name}: the built helper is not checked" unless lines.rindex("bash media/check.sh").to_i > lines.index("bash media/build.sh").to_i
+    resources = steps.index { |s| s["name"] == "Build private mod resources" }
+    puts "#{job_name}: the helpers are built after the mod" unless resources && at < resources
+    puts "#{job_name}: a helper is built beside the secrets" if resources && steps[resources]["run"] =~ /cargo |(?:encoder|media)\/build\.sh/
+    puts "#{job_name}: the mod may lack a helper" unless resources && steps[resources]["run"] =~ /-PrequireEncodeHelper=true -PrequireMediaHelper=true/
   end'
 
 check_yaml 'the build jobs set up JDK 25 only' '

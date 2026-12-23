@@ -18,6 +18,7 @@ import com.bedwarsqol.hud.TextModules;
 import com.bedwarsqol.rewind.ExtCodec;
 import com.bedwarsqol.rewind.HudCapture;
 import com.bedwarsqol.rewind.RewindFormat;
+import com.bedwarsqol.spotify.SongState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.settings.GameSettings;
@@ -286,6 +287,8 @@ public class HudPlaybackTest {
                 BedwarsHudRenderer.KEYSTROKES_HUD}) {
             assertTrue(id + " was on screen", src.shows(id));
         }
+        assertFalse("never in a recording", src.shows(BedwarsHudRenderer.SPOTIFY_HUD));
+        assertFalse(src.song().visible());
         assertEquals(text(TextModules.fps(144)), text(src.textRuns(null, BedwarsHudRenderer.FPS_HUD)));
         assertEquals(text(TextModules.cps(7, 3)), text(src.textRuns(null, BedwarsHudRenderer.CPS_HUD)));
         assertEquals(text(TextModules.ping("27")), text(src.textRuns(null, BedwarsHudRenderer.PING_HUD)));
@@ -796,6 +799,7 @@ public class HudPlaybackTest {
         @Override public List<TeamUpgradeRows.Row> teamUpgradesRows(TeamUpgradeRows.Layout layout) { return Collections.emptyList(); }
         @SuppressWarnings("rawtypes") @Override public List sessionLines() { return Collections.emptyList(); } // Line is package-private
         @Override public List<TextModules.Seg> textRuns(Minecraft mc, String id) { return in.textRuns(mc, id); }
+        @Override public SongState song() { return in.song(); }
         @Override public boolean[] keyStates(Minecraft mc) { return in.keyStates(mc); }
         @Override public KeyFade keyFade(int cap) { return in.keyFade(cap); }
         @Override public long now() { return in.now(); }

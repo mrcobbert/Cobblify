@@ -27,11 +27,11 @@ import static org.junit.Assert.assertTrue;
 /**
  * The inventory guard of the lifetime rule (PLAN section 5 layer 4; Phase 5b), on the Ornithe and common sources:
  * <ul>
- *   <li>no {@code addScheduledTask(} in {@code feature}, {@code stats}, {@code command} or {@code hud} outside
+ *   <li>no {@code addScheduledTask(} in {@code feature}, {@code stats}, {@code command}, {@code hud} or {@code spotify} outside
  *       {@code FeatureTasks}: every client-thread callback carries a ticket;</li>
  *   <li>every {@code FeatureTasks.schedule(} passes a ticket captured earlier (never one taken inline, which would
  *       be the effect-time capture of review round 2 B3), and the callers are exactly the reviewed sites;</li>
- *   <li>no {@code openConnection(} outside the four network clients and {@code Tls}, and each client takes a
+ *   <li>no {@code openConnection(} outside the five network clients and {@code Tls}, and each client takes a
  *       permit, attaches its connection and re-checks before a request starts;</li>
  *   <li>no class in those packages starts a thread or an executor unless it is on the reviewed list;</li>
  *   <li>raw sockets and the access token have their own inventory: only {@code ChatSocket} opens a
@@ -45,7 +45,7 @@ import static org.junit.Assert.assertTrue;
  */
 public class QueuedWorkScanTest {
 
-    private static final String[] PACKAGES = {"feature", "stats", "command", "hud"};
+    private static final String[] PACKAGES = {"feature", "stats", "command", "hud", "spotify"};
 
     /** Classes that call {@code FeatureTasks.schedule}: the seven reviewed callback sites (PLAN section 5). */
     private static final Set<String> CALLBACK_SITES = set(
@@ -60,10 +60,10 @@ public class QueuedWorkScanTest {
      */
     private static final Set<String> NETWORK_CLIENTS = set(
             "stats/ScraperBackendClient.java", "stats/MojangNameResolver.java", "hud/HttpRangeFetcher.java",
-            "stats/ChatAuthClient.java");
+            "stats/ChatAuthClient.java", "spotify/SpotifyCover.java");
     private static final Set<String> OPEN_CONNECTION_ALLOWED = set(
             "stats/ScraperBackendClient.java", "stats/MojangNameResolver.java", "hud/HttpRangeFetcher.java",
-            "stats/ChatAuthClient.java", "stats/MojangKeyClient.java", "stats/Tls.java");
+            "stats/ChatAuthClient.java", "stats/MojangKeyClient.java", "stats/Tls.java", "spotify/SpotifyCover.java");
 
     /**
      * Network clients that open connections under a permit someone else owns, and why. The reviewed exception to the
@@ -102,6 +102,10 @@ public class QueuedWorkScanTest {
         THREADS.put("feature/PingProbe.java", "the Ping HUD's status ping: one daemon thread (Cobblify-Ping) takes one "
                 + "job at a time from the client tick, only while the Ping HUD is on screen and no recording plays; "
                 + "the result is a hand-off the client tick polls, no callback");
+        THREADS.put("spotify/SpotifyHelper.java", "the pipes of the cobblify-media program: daemon threads that only fill "
+                + "hand-offs the client tick polls, no callback; the program itself uses no network");
+        THREADS.put("spotify/SpotifyCovers.java", "one cover at a time through SpotifyCover, which takes a permit; the "
+                + "result is a hand-off the client tick polls, no callback");
     }
 
     private static final Pattern THREAD_START = Pattern.compile(

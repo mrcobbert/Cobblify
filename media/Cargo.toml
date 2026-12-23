@@ -1,0 +1,43 @@
+[package]
+name = "cobblify-media"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "cobblify-media"
+path = "src/main.rs"
+
+# Mac test with a stand-in for Spotify. It replaces its own process first, so it cannot run under the usual harness.
+[[test]]
+name = "mac_events"
+harness = false
+required-features = ["stand-in"]
+
+[features]
+# Test only; the release build of the Mac helper uses no features (build.sh), and check.sh keeps it out of Windows' build.
+stand-in = []
+
+# macOS needs no crates. The Mac release build does not use Cargo at all (see build.sh).
+# Windows: Microsoft's own bindings, with these features only (check.sh compares them with a reviewed list).
+[target.'cfg(windows)'.dependencies]
+windows-future = { version = "=0.3.2", default-features = false }
+windows = { version = "=0.62.2", default-features = false, features = [
+    "std",
+    "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Media_Audio",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

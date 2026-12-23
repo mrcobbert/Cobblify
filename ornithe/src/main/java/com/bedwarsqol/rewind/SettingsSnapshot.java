@@ -45,7 +45,8 @@ public final class SettingsSnapshot {
             F_ENABLED | F_OPTION_A | F_OPTION_B,      // ping
             F_ENABLED,                                // scoreboard
             0,                                        // chat (always shown)
-            0};                                       // tab list (always shown)
+            0,                                        // tab list (always shown)
+            F_ENABLED};                               // spotify: its place only, which the other items keep clear of
 
     private static final int[] KEYS;
     /** Position of a key in {@link #KEYS}, or -1. */
@@ -232,6 +233,8 @@ public final class SettingsSnapshot {
                 cfg.chatHudX, cfg.chatHudY, cfg.chatHudAnchor, cfg.chatHudScale);
         hud(cfg, RewindFormat.HUD_ITEM_TAB_LIST, true, false,
                 cfg.tabListHudX, cfg.tabListHudY, cfg.tabListHudAnchor, cfg.tabListHudScale);
+        hud(cfg, RewindFormat.HUD_SPOTIFY, cfg.spotifyEnabled, false,
+                cfg.spotifyHudX, cfg.spotifyHudY, cfg.spotifyHudAnchor, cfg.spotifyHudScale);
     }
 
     /**

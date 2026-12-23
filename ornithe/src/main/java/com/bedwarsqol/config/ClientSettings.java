@@ -129,6 +129,13 @@ public class ClientSettings {
     /** Where the word goes, a {@link TextModules.Label} ordinal: 0 After (150 FPS), 1 Before (FPS 150), 2 Off (150). */
     public int fpsLabel = 0;
 
+    /** Spotify: the song playing in the Spotify app. No part of a song is ever stored here. */
+    public boolean spotifyEnabled = false;
+    public int spotifyHudX = 0;
+    public int spotifyHudY = 0;
+    public int spotifyHudAnchor = HudPlacement.AUTO; // the default layout until moved
+    public float spotifyHudScale = 1.0f;
+
     /** CPS: left and right clicks per second in a small box. */
     public boolean cpsEnabled = false;
     public int cpsHudX = 0;
@@ -585,6 +592,8 @@ public class ClientSettings {
         if (sessionStatsHudScale < 0.3f || sessionStatsHudScale > 10.0f) sessionStatsHudScale = defaultTextSizeScale();
         heightLimitHudAnchor = clamp(heightLimitHudAnchor, HudPlacement.AUTO, 8);
         if (heightLimitHudScale < 0.3f || heightLimitHudScale > 10.0f) heightLimitHudScale = defaultTextSizeScale();
+        spotifyHudAnchor = clamp(spotifyHudAnchor, HudPlacement.AUTO, 8);
+        if (spotifyHudScale < 0.3f || spotifyHudScale > 10.0f) spotifyHudScale = defaultTextSizeScale();
         fpsHudAnchor = clamp(fpsHudAnchor, HudPlacement.AUTO, 8);
         if (fpsHudScale < 0.3f || fpsHudScale > 10.0f) fpsHudScale = defaultTextSizeScale();
         cpsHudAnchor = clamp(cpsHudAnchor, HudPlacement.AUTO, 8);
@@ -698,6 +707,7 @@ public class ClientSettings {
         keystrokesHudScale = rescaled(keystrokesHudScale, factor);
         sessionStatsHudScale = rescaled(sessionStatsHudScale, factor);
         heightLimitHudScale = rescaled(heightLimitHudScale, factor);
+        spotifyHudScale = rescaled(spotifyHudScale, factor);
         fpsHudScale = rescaled(fpsHudScale, factor);
         cpsHudScale = rescaled(cpsHudScale, factor);
         pingHudScale = rescaled(pingHudScale, factor);

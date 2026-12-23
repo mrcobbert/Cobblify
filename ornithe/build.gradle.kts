@@ -131,11 +131,50 @@ val generateEncodeHelper by tasks.registering {
     }
 }
 
+// Spotify: the host OS's media helper, built by `bash media/build.sh` into media/dist/, goes into the jar under
+// com/bedwarsqol/spotify/helper/ with helper.sha256, the list of every file and its digest that SpotifyHelperFiles
+// checks before each start. Without the files the jar still builds and loads, and the Spotify card never shows;
+// -PrequireMediaHelper=true (the release flow) fails the build instead.
+val mediaHelperDir = layout.buildDirectory.dir("generated/mediaHelper")
+val mediaHelperDist = rootDir.parentFile.resolve("media/dist")
+val mediaHelperRoot = if (encodeHelperOs == "windows") "cobblify-media.exe" else "Cobblify Music Helper.app"
+val mediaHelperProgram =
+    if (encodeHelperOs == "windows") mediaHelperRoot else "$mediaHelperRoot/Contents/MacOS/cobblify-media"
+val generateMediaHelper by tasks.registering {
+    val require = providers.gradleProperty("requireMediaHelper").map { it.toBoolean() }.orElse(false)
+    inputs.property("requireMediaHelper", require)
+    inputs.property("os", encodeHelperOs ?: "none")
+    inputs.files(fileTree(mediaHelperDist))
+    outputs.dir(mediaHelperDir)
+    doLast {
+        val out = mediaHelperDir.get().asFile
+        out.deleteRecursively()
+        if (encodeHelperOs == null || !mediaHelperDist.resolve(mediaHelperProgram).isFile) {
+            if (require.get()) {
+                throw GradleException("requireMediaHelper: $mediaHelperProgram is missing (run bash media/build.sh)")
+            }
+            logger.lifecycle("No media helper in $mediaHelperDist: this jar's Spotify card never shows")
+            return@doLast
+        }
+        val dir = out.resolve("com/bedwarsqol/spotify/helper")
+        val list = mediaHelperDist.resolve(mediaHelperRoot).walkTopDown().filter { it.isFile }.map { file ->
+            val name = file.relativeTo(mediaHelperDist).invariantSeparatorsPath
+            val bytes = file.readBytes()
+            val target = dir.resolve(name)
+            target.parentFile.mkdirs()
+            target.writeBytes(bytes)
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) } + "  " + name
+        }.sorted().toList()
+        dir.resolve("helper.sha256").writeText(list.joinToString("") { it + "\n" })
+    }
+}
+
 // fabric.mod.json and com/bedwarsqol/version.properties carry the version (BedwarsQol.VERSION reads
 // the properties file).
 tasks.processResources {
     dependsOn(generateBackendProperties)
     dependsOn(generateEncodeHelper)
+    dependsOn(generateMediaHelper)
     inputs.property("version", modVersion)
     filesMatching(listOf("fabric.mod.json", "com/bedwarsqol/version.properties")) {
         expand("version" to modVersion)
@@ -149,6 +188,7 @@ sourceSets {
         java.srcDir(rootDir.parentFile.resolve("common/src/main/java"))
         resources.srcDir(backendPropsDir)
         resources.srcDir(encodeHelperDir)
+        resources.srcDir(mediaHelperDir)
     }
     test {
         java.srcDir(rootDir.parentFile.resolve("common/src/test/java"))
