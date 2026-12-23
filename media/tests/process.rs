@@ -105,6 +105,30 @@ fn the_pipe_closes_while_a_song_call_hangs() {
     assert_eq!(w.levels(), [10_000]);
 }
 
+/// Code review 1, B1: the end may come at any moment of the volume worker's round, with every one of its calls as slow as it can
+/// get. The level is back before the process goes.
+#[test]
+fn the_pipe_closes_at_any_moment_while_volume_calls_are_slow() {
+    let all: Vec<_> = (0..16)
+        .map(|i| {
+            std::thread::spawn(move || {
+                let w = World::new(&[10_000]);
+                let mut h = w.helper(&[]);
+                h.say("quiet on");
+                until("quiet", SOON, || w.levels() == [2_000]);
+                std::fs::write(w.0.join("slow-volume"), "").unwrap();
+                std::thread::sleep(Duration::from_millis(1_000 + 200 * i));
+                h.input = None;
+                (i, h.gone(), w.levels(), w.record())
+            })
+        })
+        .collect();
+    let all: Vec<_> = all.into_iter().map(|t| t.join().unwrap()).collect();
+    for (i, took, levels, record) in &all {
+        assert!(*took < TWO && levels == &[10_000] && !record, "moment {i}: {all:?}");
+    }
+}
+
 #[test]
 fn the_game_is_killed_and_somebody_still_holds_the_pipe() {
     for slow in [false, true] {

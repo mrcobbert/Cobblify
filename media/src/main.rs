@@ -101,9 +101,9 @@ fn fake_run(what: Option<&str>) -> bool {
     };
     let volumes = dir.clone();
     if what == Some("--restore") {
-        engine::restore(move || fake::FakeVolumes(volumes));
+        engine::restore(move || fake::FakeVolumes::new(volumes));
     } else {
-        engine::run(&engine::output(), move |_| fake::FakePlayer(dir), move || fake::FakeVolumes(volumes));
+        engine::run(&engine::output(), move |_| fake::FakePlayer(dir), move || fake::FakeVolumes::new(volumes));
     }
     true
 }

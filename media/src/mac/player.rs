@@ -165,38 +165,37 @@ impl Player for MacPlayer {
 /// Spotify's own volume: one level for the whole app.
 #[derive(Default)]
 pub struct MacVolumes {
-    /// The level read last, for an end at which Spotify does not answer in time.
-    last: Option<Level>,
+    /// What Spotify said last, or was told last: for an end at which it does not answer in time.
+    known: Option<Level>,
     end: bool,
 }
 
 const ONLY: u64 = 1;
 
 impl MacVolumes {
-    fn spotify(&self) -> Option<Spotify> {
-        let s = Spotify::find()?.hurried(self.end);
-        (s.permission(false) == 0).then_some(s)
+    /// The app, if it may be asked. At the end there is no time to look that up: an event that is not allowed just fails.
+    fn allowed(&self, s: &Spotify) -> bool {
+        self.end || s.permission(false) == 0
     }
 }
 
 impl Volumes for MacVolumes {
     fn sessions(&mut self) -> Vec<Session> {
-        let Some(s) = self.spotify() else {
-            self.last = None;
+        let Some(s) = Spotify::find().map(|s| s.hurried(self.end)) else {
+            self.known = None;
             return Vec::new();
         };
-        match s.volume() {
-            Ok(v) => self.last = Some(Level::from(v) * 100),
-            Err(_) if self.end => {}
-            Err(_) => self.last = None,
-        }
-        self.last.map(|level| Session { id: ONLY, instance: ONLY, level }).into_iter().collect()
+        let level = if self.allowed(&s) { s.volume().ok().map(|v| Level::from(v) * 100) } else { None };
+        self.known = level.or(self.known);
+        let level = if self.end { self.known } else { level };
+        level.map(|level| Session { id: ONLY, instance: ONLY, level }).into_iter().collect()
     }
 
     fn set(&mut self, _: u64, level: Level) -> Set {
-        let Some(s) = self.spotify() else {
+        let Some(s) = Spotify::find().map(|s| s.hurried(self.end)).filter(|s| self.allowed(s)) else {
             return Set::Unsure;
         };
+        self.known = Some(level);
         let percent = ((level + 50) / 100).min(100) as u8;
         // At the end it is sent first of all, in case no answer comes before this program is gone.
         if self.end {

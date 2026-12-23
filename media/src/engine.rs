@@ -1,20 +1,21 @@
 //! The helper's threads. The song and the volume have a worker each, so a slow song call never holds up quiet's end.
 //!
 //! The end: standard input closes, the game's process is gone, or a signal asks. Then only the volume worker is asked to put
-//! quiet back, and the process exits after [`END`] whatever anything else is doing.
+//! quiet back, and the process exits after [`END`] whatever anything else is doing. So the volume worker waits for nothing but
+//! volume calls and quiet's own lock, and drops whatever it is doing once the end has come.
 
 use crate::line::{Button, Command, Lines};
 use crate::out::{Out, Track};
 use crate::quiet::{Level, Quiet, Volumes};
 use std::io::{Read, Stdout};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const PROTOCOL: u32 = 1;
-const END: Duration = Duration::from_millis(1500);
+pub const END: Duration = Duration::from_millis(1500);
 const ALIVE: Duration = Duration::from_secs(5);
 /// A worker that has not come round for this long is stuck; the heartbeat stops, and the mod starts a new helper.
 const STUCK: Duration = Duration::from_secs(20);
@@ -62,6 +63,8 @@ pub fn quit(code: i32) -> ! {
     crate::win::terminate(code)
 }
 
+/// The end has come. Set before the volume worker is asked, so it does not start another call first.
+pub static ENDING: AtomicBool = AtomicBool::new(false);
 static TO_VOLUME: OnceLock<Mutex<Sender<ToVolume>>> = OnceLock::new();
 
 fn to_volume(m: ToVolume) {
@@ -75,6 +78,7 @@ pub fn end() -> ! {
     static ONCE: Mutex<()> = Mutex::new(());
     let _only_once = ONCE.lock().unwrap_or_else(|e| e.into_inner());
     let (done, wait) = mpsc::channel();
+    ENDING.store(true, Ordering::Relaxed);
     to_volume(ToVolume::End(done));
     let _ = wait.recv_timeout(END);
     quit(0)
@@ -120,7 +124,7 @@ fn read_commands(mut press: impl FnMut(Button) + Send + 'static) {
 /// The volume worker. `finished` is asked after each round; true ends the program (`--restore`).
 fn volume_worker<V: Volumes>(
     volumes: impl FnOnce() -> V + Send + 'static,
-    out: Option<Output>,
+    say: Option<Sender<(i32, bool)>>,
     beat: Arc<AtomicU64>,
     start: Instant,
     finished: impl Fn(&Quiet) -> bool + Send + 'static,
@@ -129,16 +133,16 @@ fn volume_worker<V: Volumes>(
     let _ = TO_VOLUME.set(Mutex::new(tx));
     spawn("volume", move || {
         let mut v = volumes();
-        let mut quiet = Quiet::new(&folder());
+        let mut quiet = Quiet::new(&folder(), &ENDING);
         loop {
             // A step that could not run (another helper is busy, the disk is full) changes nothing and is tried again.
             let _ = quiet.tick(&mut v);
             if finished(&quiet) {
                 quit(0);
             }
-            if let Some(out) = &out {
+            if let Some(say) = say.as_ref().filter(|_| !ENDING.load(Ordering::Relaxed)) {
                 let loudest = v.sessions().iter().map(|s| s.level).max();
-                out.volume(loudest.map_or(-1, |l| ((l + 50) / 100) as i32), quiet.is_on());
+                let _ = say.send((loudest.map_or(-1, |l| ((l + 50) / 100) as i32), quiet.is_on()));
             }
             beat.store(millis(start), Ordering::Relaxed);
             let wait = if quiet.pending() { 1000 } else { 2000 };
@@ -179,7 +183,11 @@ where
     out.say(&format!("{{\"ready\":true,\"protocol\":{PROTOCOL}}}"));
     let beats = [Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0))];
 
-    volume_worker(volumes, Some(out.clone()), beats[0].clone(), start, |_| false);
+    // Writing has a thread of its own: a pipe that nobody empties must not hold up the volume worker.
+    let (levels, to_say) = mpsc::channel();
+    let say = out.clone();
+    spawn("levels", move || to_say.iter().for_each(|(level, quiet)| say.volume(level, quiet)));
+    volume_worker(volumes, Some(levels), beats[0].clone(), start, |_| false);
 
     let (tx, rx) = mpsc::channel::<ToSong<P::News>>();
     let (say, beat, news) = (out.clone(), beats[1].clone(), tx.clone());

@@ -9,6 +9,7 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Levels are in hundredths of a percent: 10,000 is full.
@@ -18,7 +19,7 @@ pub const FULL: Level = 10_000;
 const NEAR: Level = 200;
 /// How long a step waits for another helper's step.
 const LOCK_WAIT: Duration = Duration::from_millis(1000);
-const LOCK_WAIT_AT_END: Duration = Duration::from_millis(300);
+pub const LOCK_WAIT_AT_END: Duration = Duration::from_millis(300);
 
 /// One sound session of Spotify. `id` survives a restart of Spotify, `instance` does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,17 +119,22 @@ pub struct Quiet {
     dir: PathBuf,
     owner: Option<File>,
     wait: Duration,
+    /// The game is gone: whatever step is running stops where it is, as if it was killed there, and [`Quiet::end`] follows.
+    ending: &'static AtomicBool,
+    ended: bool,
     /// Tests stop a step at any point, as a killed process would.
     #[cfg(test)]
     die_after: Option<u32>,
 }
 
 impl Quiet {
-    pub fn new(dir: &Path) -> Quiet {
+    pub fn new(dir: &Path, ending: &'static AtomicBool) -> Quiet {
         Quiet {
             dir: dir.to_path_buf(),
             owner: None,
             wait: LOCK_WAIT,
+            ending,
+            ended: false,
             #[cfg(test)]
             die_after: None,
         }
@@ -166,7 +172,20 @@ impl Quiet {
         Ok(v.set(instance, level))
     }
 
+    fn go_on(&self) -> io::Result<()> {
+        if self.ending.load(Ordering::Relaxed) && !self.ended {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(())
+    }
+
+    fn look(&self, v: &mut dyn Volumes) -> io::Result<Vec<Session>> {
+        self.go_on()?;
+        Ok(v.sessions())
+    }
+
     fn step(&mut self) -> io::Result<()> {
+        self.go_on()?;
         #[cfg(test)]
         if let Some(left) = &mut self.die_after {
             if *left == 0 {
@@ -186,6 +205,7 @@ impl Quiet {
         let file = self.open("quiet.lock")?;
         let start = Instant::now();
         loop {
+            self.go_on()?;
             match file.try_lock() {
                 Ok(()) => return Ok(file),
                 Err(TryLockError::WouldBlock) if start.elapsed() < self.wait => {
@@ -226,7 +246,7 @@ impl Quiet {
     /// Records, then lowers, every session that is not at our level yet. `only_new`: leave alone a session the player moved
     /// while quiet was on.
     fn lower(&mut self, v: &mut dyn Volumes, mut r: Record, only_new: bool) -> io::Result<()> {
-        let all = v.sessions();
+        let all = self.look(v)?;
         let (mut todo, before) = (Vec::new(), r.clone());
         for s in &all {
             if only_new && r.entries.iter().any(|e| e.instance == s.instance) {
@@ -268,7 +288,7 @@ impl Quiet {
             self.save(&r)?;
         }
         if !r.entries.is_empty() {
-            let all = v.sessions();
+            let all = self.look(v)?;
             let before = r.entries.len();
             for s in &all {
                 let Some(i) = r.find(s, &all) else {
@@ -291,7 +311,7 @@ impl Quiet {
     pub fn volume(&mut self, v: &mut dyn Volumes, level: Level) -> io::Result<()> {
         let _step = self.lock()?;
         let mut r = self.load();
-        let all = v.sessions();
+        let all = self.look(v)?;
         for s in &all {
             self.put(v, s.instance, level.min(FULL))?;
             if let Some(i) = r.find(s, &all) {
@@ -323,9 +343,10 @@ impl Quiet {
         Ok(())
     }
 
-    /// The game is gone. Only the helper that holds quiet puts it back.
+    /// The game is gone. Only the helper that holds quiet puts it back; levels that are still owed belong to everybody.
     pub fn end(&mut self, v: &mut dyn Volumes) -> io::Result<()> {
-        if self.owner.is_none() {
+        self.ended = true;
+        if self.owner.is_none() && (!self.pending() || self.is_on()) {
             return Ok(());
         }
         self.wait = LOCK_WAIT_AT_END;
@@ -337,7 +358,10 @@ impl Quiet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::AtomicU32;
+
+    static NEVER: AtomicBool = AtomicBool::new(false);
+    static NOW: AtomicBool = AtomicBool::new(true);
 
     #[derive(Default)]
     struct Fake(Vec<Session>, bool);
@@ -384,7 +408,7 @@ mod tests {
         }
 
         fn quiet(&self) -> Quiet {
-            Quiet::new(&self.0)
+            Quiet::new(&self.0, &NEVER)
         }
 
         fn clean(&self) -> bool {
@@ -558,6 +582,54 @@ mod tests {
                 assert!(d.clean(), "scene {scene}, killed after {kill}");
             }
         }
+    }
+
+    /// The game goes while a command is running: it stops at any step, and the same helper's end puts everything back.
+    #[test]
+    fn stopped_at_any_point_the_end_puts_it_back() {
+        for scene in 0..4 {
+            for stop in 0..12 {
+                let (d, mut v) = (Dir::new(), Fake::of(&[10_000, 5_000]));
+                let mut q = d.quiet();
+                match scene {
+                    0 => {}
+                    3 => {
+                        // levels that a killed helper owes, and Spotify is back
+                        q.on(&mut v).unwrap();
+                        q = d.quiet();
+                    }
+                    _ => q.on(&mut v).unwrap(),
+                }
+                q.die_after = Some(stop);
+                let _ = match scene {
+                    0 => q.on(&mut v),
+                    1 => q.off(&mut v),
+                    _ => q.tick(&mut v),
+                };
+                q.die_after = None;
+                q.end(&mut v).unwrap();
+                assert_eq!(v.levels(), [10_000, 5_000], "scene {scene}, stopped after {stop}");
+                assert!(d.clean(), "scene {scene}, stopped after {stop}");
+            }
+        }
+    }
+
+    #[test]
+    fn once_the_game_is_gone_only_the_end_does_anything() {
+        let (d, mut v) = (Dir::new(), Fake::of(&[10_000]));
+        let mut q = d.quiet();
+        q.on(&mut v).unwrap();
+        q.ending = &NOW;
+        let start = Instant::now();
+        let other = d.quiet();
+        let held = other.lock().unwrap();
+        assert!(q.off(&mut v).is_err() && q.tick(&mut v).is_err() && q.volume(&mut v, 4_000).is_err() && q.on(&mut v).is_err());
+        assert!(start.elapsed() < LOCK_WAIT, "nor waits for another helper");
+        assert_eq!(v.levels(), [2_000]);
+        drop(held);
+        q.end(&mut v).unwrap();
+        assert_eq!(v.levels(), [10_000]);
+        assert!(d.clean());
     }
 
     #[test]

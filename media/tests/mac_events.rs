@@ -121,9 +121,12 @@ fn as_the_engine_sees_it() {
     let mut v = MacVolumes::default();
     assert_eq!(v.set(1, 7_000), Set::Done);
     assert_eq!(v.sessions()[0].level, 7_000);
-    v.hurry();
+    // Lowered, and Spotify answers nothing from then on: at the end the level it was given counts, or nothing would be put back.
+    assert_eq!(v.set(1, 1_400), Set::Done);
     STATE.lock().unwrap().fail = true;
-    assert_eq!(v.sessions()[0].level, 7_000, "at the end the last level counts");
+    assert!(v.sessions().is_empty(), "in play an unknown level is no level");
+    v.hurry();
+    assert_eq!(v.sessions()[0].level, 1_400);
     STATE.lock().unwrap().fail = false;
     assert_eq!(v.set(1, 9_000), Set::Done);
     assert_eq!(STATE.lock().unwrap().volume, 90);

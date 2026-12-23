@@ -101,6 +101,15 @@ pub enum Play {
     Paused,
 }
 
+/// How long the volume worker waits for one answer, in ticks: 0.4 s, and 0.3 s once the game is gone.
+const HURRIED: i64 = 2 * TICKS / 5;
+const HURRIED_AT_END: i64 = 3 * TICKS / 10;
+/// At the end: the call that was running, another helper's step, one read and one set. All of it fits.
+const _: () = {
+    let calls = (HURRIED + 2 * HURRIED_AT_END) * 1000 / TICKS;
+    assert!(calls as u128 + crate::quiet::LOCK_WAIT_AT_END.as_millis() < crate::engine::END.as_millis());
+};
+
 /// The running Spotify app.
 pub struct Spotify {
     target: Owned,
@@ -124,7 +133,7 @@ impl Spotify {
 
     /// For the volume worker, and faster still once the game is gone.
     pub fn hurried(mut self, end: bool) -> Spotify {
-        self.limit = if end { 2 * TICKS / 5 } else { TICKS };
+        self.limit = if end { HURRIED_AT_END } else { HURRIED };
         self
     }
 

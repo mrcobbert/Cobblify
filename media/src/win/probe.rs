@@ -59,7 +59,7 @@ fn volume() {
     let mut levels = move || v.sessions().iter().map(|s| s.level).collect::<Vec<_>>();
     say("5 volume sessions", format!("{:?}", levels()));
     let mut v = WinVolumes::new();
-    let mut quiet = Quiet::new(&engine::folder());
+    let mut quiet = Quiet::new(&engine::folder(), &engine::ENDING);
     let on = quiet.on(&mut v).is_ok();
     std::thread::sleep(Duration::from_millis(1500));
     say("5 quiet on", format!("{}, {:?}", yes(on), levels()));

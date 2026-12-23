@@ -2,7 +2,7 @@
 //! `stand-in` feature, which no release build has.
 //!
 //! In the folder named by `COBBLIFY_FAKE_SPOTIFY`: `level-<n>` holds one session's level, `slow` makes every song call take ten
-//! seconds, `pressed` collects the buttons.
+//! seconds, `slow-volume` makes every volume call take as long as the longest one on a Mac, `pressed` collects the buttons.
 
 use crate::engine::Player;
 use crate::line::Button;
@@ -12,6 +12,9 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_millis(400);
+const LIMIT_AT_END: Duration = Duration::from_millis(300);
 
 pub fn folder() -> Option<PathBuf> {
     std::env::var_os("COBBLIFY_FAKE_SPOTIFY").map(PathBuf::from)
@@ -42,21 +45,42 @@ impl Player for FakePlayer {
     }
 }
 
-pub struct FakeVolumes(pub PathBuf);
+pub struct FakeVolumes {
+    pub dir: PathBuf,
+    pub limit: Duration,
+}
+
+impl FakeVolumes {
+    pub fn new(dir: PathBuf) -> FakeVolumes {
+        FakeVolumes { dir, limit: LIMIT }
+    }
+
+    fn answer(&self) {
+        if self.dir.join("slow-volume").exists() {
+            std::thread::sleep(self.limit);
+        }
+    }
+}
 
 impl Volumes for FakeVolumes {
     fn sessions(&mut self) -> Vec<Session> {
-        let level = |n: u64| fs::read_to_string(self.0.join(format!("level-{n}"))).ok()?.trim().parse::<Level>().ok();
+        self.answer();
+        let level = |n: u64| fs::read_to_string(self.dir.join(format!("level-{n}"))).ok()?.trim().parse::<Level>().ok();
         (1..=4).filter_map(|n| Some(Session { id: n, instance: n, level: level(n)? })).collect()
     }
 
     fn set(&mut self, instance: u64, level: Level) -> Set {
         // As a sound system does it: whole or not at all, also when this process is killed.
-        let temp = self.0.join(format!("new-{}", std::process::id()));
-        let file = self.0.join(format!("level-{instance}"));
+        self.answer();
+        let temp = self.dir.join(format!("new-{}", std::process::id()));
+        let file = self.dir.join(format!("level-{instance}"));
         match fs::write(&temp, level.to_string()).and_then(|()| fs::rename(&temp, &file)) {
             Ok(()) => Set::Done,
             Err(_) => Set::Unsure,
         }
+    }
+
+    fn hurry(&mut self) {
+        self.limit = LIMIT_AT_END;
     }
 }
