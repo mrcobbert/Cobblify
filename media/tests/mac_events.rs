@@ -118,7 +118,34 @@ fn as_the_engine_sees_it() {
     assert_eq!(p.read().state, State::None);
     STATE.lock().unwrap().play = Play::Playing;
 
+    // The owner's Spotify takes one percent less than it is given; one that does not must come out right as well.
+    for less in [true, false] {
+        STATE.lock().unwrap().less = less;
+        for start in [59, 100, 1, 0, 3] {
+            STATE.lock().unwrap().volume = start;
+            let dir = std::env::temp_dir().join(format!("cobblify-mac-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut v = MacVolumes::default();
+            let mut q = quiet::Quiet::new(&dir, &engine::ENDING);
+            for _ in 0..10 {
+                q.on(&mut v).unwrap();
+                q.tick(&mut v).unwrap();
+                v.sessions(); // the level for the card
+                q.off(&mut v).unwrap();
+            }
+            let end = STATE.lock().unwrap().volume;
+            assert_eq!(end, start, "ten times quiet, less {less}");
+            q.volume(&mut v, 3_000).unwrap(); // from silence, this answer is the first that tells
+            v.sessions();
+            q.volume(&mut v, 4_000).unwrap();
+            assert_eq!(v.sessions()[0].level, 4_000, "the slider, less {less}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
     let mut v = MacVolumes::default();
+    assert_eq!(v.set(1, 7_000), Set::Done);
+    assert_eq!(v.sessions()[0].level, 7_100, "not known yet that this one is exact");
     assert_eq!(v.set(1, 7_000), Set::Done);
     assert_eq!(v.sessions()[0].level, 7_000);
     // Lowered, and Spotify answers nothing from then on: at the end the level it was given counts, or nothing would be put back.

@@ -13,9 +13,11 @@ pub struct State {
     pub song: usize,
     pub volume: i32,
     pub fail: bool,
+    /// Takes one percent less than it is given, as Spotify does.
+    pub less: bool,
 }
 
-pub static STATE: Mutex<State> = Mutex::new(State { play: Play::Playing, song: 0, volume: 73, fail: false });
+pub static STATE: Mutex<State> = Mutex::new(State { play: Play::Playing, song: 0, volume: 73, fail: false, less: false });
 pub const SONGS: [(&str, &str, &str); 3] = [("One \u{a7}c \"q\"", "Björk", "a"), ("夜に駆ける", "YOASOBI", "b"), ("", "", "c")];
 
 type Handler = extern "C" fn(*const Desc, *mut Desc, *mut c_void) -> i16;
@@ -85,7 +87,8 @@ extern "C" fn set(event: *const Desc, _: *mut Desc, _: *mut c_void) -> i16 {
     if e != 0 || asked(event) != Some((code(b"pVol"), false)) {
         return -1728;
     }
-    STATE.lock().unwrap().volume = v;
+    let mut s = STATE.lock().unwrap();
+    s.volume = if s.less && v < 100 { (v - 1).max(0) } else { v };
     0
 }
 

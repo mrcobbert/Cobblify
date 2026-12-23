@@ -163,11 +163,21 @@ impl Player for MacPlayer {
 }
 
 /// Spotify's own volume: one level for the whole app.
-#[derive(Default)]
 pub struct MacVolumes {
     /// What Spotify said last, or was told last: for an end at which it does not answer in time.
     known: Option<Level>,
+    /// Spotify takes one percent less than it is given (12 became 11 and 59 became 58, 2026-12-23), so it is given this much
+    /// more; else every quiet would cost one percent. Its answers show whether a later version still does.
+    more: u8,
+    /// What it was given, until its next answer.
+    given: Option<u8>,
     end: bool,
+}
+
+impl Default for MacVolumes {
+    fn default() -> MacVolumes {
+        MacVolumes { known: None, more: 1, given: None, end: false }
+    }
 }
 
 const ONLY: u64 = 1;
@@ -186,6 +196,12 @@ impl Volumes for MacVolumes {
             return Vec::new();
         };
         let level = if self.allowed(&s) { s.volume().ok().map(|v| Level::from(v) * 100) } else { None };
+        if let (Some(level), Some(given)) = (level, self.given.take()) {
+            let read = (level / 100) as u8;
+            if (1..100).contains(&given) && (read == given || read + 1 == given) {
+                self.more = given - read;
+            }
+        }
         self.known = level.or(self.known);
         let level = if self.end { self.known } else { level };
         level.map(|level| Session { id: ONLY, instance: ONLY, level }).into_iter().collect()
@@ -196,7 +212,11 @@ impl Volumes for MacVolumes {
             return Set::Unsure;
         };
         self.known = Some(level);
-        let percent = ((level + 50) / 100).min(100) as u8;
+        let percent = match ((level + 50) / 100) as u8 {
+            0 => 0,
+            p => (p + self.more).min(100),
+        };
+        self.given = Some(percent);
         // At the end it is sent first of all, in case no answer comes before this program is gone.
         if self.end {
             let _ = s.set_volume(percent, false);
