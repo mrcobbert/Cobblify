@@ -34,6 +34,21 @@ impl Picture {
         (0..INNER).all(|y| (0..LEFT).chain(LEFT + INNER..CARD).all(|x| flat(x, y)))
     }
 
+    /// For the owner's test: where the picture stops being its corner's colour, on row 100 from the left and right and in
+    /// column 40 from below, and the largest difference inside the margins. Numbers only.
+    #[cfg(windows)]
+    pub fn layout(&self) -> String {
+        if self.width != CARD || self.height != CARD {
+            return "not 300 x 300".into();
+        }
+        let first = self.over_black(0, 0);
+        let off = |x, y| self.over_black(x, y).iter().zip(first).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+        let row: Vec<usize> = (0..CARD).filter(|&x| off(x, 100) > 6).collect();
+        let low = (0..CARD).rev().find(|&y| off(40, y) > 6);
+        let worst = (0..INNER).flat_map(|y| (0..LEFT).chain(LEFT + INNER..CARD).map(move |x| (x, y))).map(|(x, y)| off(x, y)).max();
+        format!("left {:?}, right {:?}, bottom {low:?}, margin differs by {}", row.first(), row.last(), worst.unwrap_or(0))
+    }
+
     /// The square to show: x, y and side.
     fn window(&self) -> (usize, usize, usize) {
         if self.is_card() {

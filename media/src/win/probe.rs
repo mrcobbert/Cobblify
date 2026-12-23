@@ -3,10 +3,13 @@
 
 use super::volume::WinVolumes;
 use super::{code, player, start_com};
+use crate::engine;
 use crate::line::Button;
 use crate::out::State;
-use crate::quiet::{low, Volumes};
+use crate::quiet::{Quiet, Volumes};
 use std::fmt::Display;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Session;
@@ -46,6 +49,59 @@ fn button(what: &str, s: &Session, b: Button, mut changed: impl FnMut() -> bool)
     }
 }
 
+/// Quiet on the real mixer: this program's own rule first, then the program as the game runs it, killed while quiet.
+fn volume() {
+    let mut v = WinVolumes::new();
+    if let Err(e) = v.look() {
+        say("5 volume", code(&e));
+        return;
+    }
+    let mut levels = move || v.sessions().iter().map(|s| s.level).collect::<Vec<_>>();
+    say("5 volume sessions", format!("{:?}", levels()));
+    let mut v = WinVolumes::new();
+    let mut quiet = Quiet::new(&engine::folder());
+    let on = quiet.on(&mut v).is_ok();
+    std::thread::sleep(Duration::from_millis(1500));
+    say("5 quiet on", format!("{}, {:?}", yes(on), levels()));
+    let off = quiet.off(&mut v).is_ok();
+    say("5 quiet off", format!("{}, {:?}", yes(off), levels()));
+    drop(quiet);
+
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
+    let start = |arg: Option<&str>| Command::new(&me).args(arg).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
+    let old = levels();
+    let mut child = match start(None) {
+        Ok(c) => c,
+        Err(e) => {
+            say("5 the program itself", e.kind());
+            return;
+        }
+    };
+    let out = child.stdout.take();
+    let lines = std::thread::spawn(move || {
+        let all: Vec<String> = out.map(|o| BufReader::new(o).lines().map_while(Result::ok).collect()).unwrap_or_default();
+        let with = |part: &str| all.iter().filter(|l| l.contains(part)).count();
+        format!("ready {}, song lines {}, cover lines {}", with("\"ready\""), with("\"state\":\"p"), with("\"part\""))
+    });
+    std::thread::sleep(Duration::from_millis(2500));
+    if let Some(i) = &mut child.stdin {
+        let _ = i.write_all(b"quiet on\n");
+    }
+    let low = until(Duration::from_secs(3), || levels() != old);
+    let _ = child.kill();
+    let _ = child.wait();
+    say("5 the program itself", lines.join().unwrap_or_default());
+    say("5 killed while quiet", format!("{}, {:?}", yes(low.is_some()), levels()));
+    if let Ok(mut c) = start(Some("--restore")) {
+        let back = until(Duration::from_secs(5), || levels() == old);
+        let gone = until(Duration::from_secs(5), || c.try_wait().is_ok_and(|s| s.is_some()));
+        let _ = c.kill();
+        say("5 put back by the next start", format!("{}, {:?}, finished {}", yes(back.is_some()), levels(), yes(gone.is_some())));
+    }
+}
+
 /// Exit code 0: every step ran.
 pub fn run() -> i32 {
     start_com();
@@ -80,23 +136,14 @@ pub fn run() -> i32 {
         Err(e) => say("3 song", code(&e)),
     }
     match player::picture(&session) {
-        Ok(p) => say("4 cover", format!("{} x {}, Spotify's card {}", p.width, p.height, yes(p.is_card()))),
+        Ok(p) => {
+            say("4 cover", format!("{} x {}, Spotify's card {}", p.width, p.height, yes(p.is_card())));
+            say("4 cover layout", p.layout());
+        }
         Err(e) => say("4 cover", code(&e)),
     }
 
-    let mut v = WinVolumes::new();
-    if let Err(e) = v.look() {
-        say("5 volume", code(&e));
-    }
-    let old = v.sessions();
-    say("5 volume sessions", format!("{:?}", old.iter().map(|s| s.level).collect::<Vec<_>>()));
-    let set: Vec<_> = old.iter().map(|s| v.set(s.instance, low(s.level))).collect();
-    std::thread::sleep(Duration::from_millis(1500));
-    let quiet: Vec<_> = v.sessions().iter().map(|s| s.level).collect();
-    let back: Vec<_> = old.iter().map(|s| v.set(s.instance, s.level)).collect();
-    let end: Vec<_> = v.sessions().iter().map(|s| s.level).collect();
-    say("5 volume to a fifth", format!("{set:?}, read {quiet:?}"));
-    say("5 volume back", format!("{back:?}, read {end:?}"));
+    volume();
 
     let cover = |s: &Session| player::picture(s).ok().and_then(|p| p.small()).map(|c| player::fingerprint(&c));
     let (first, old_cover) = (title(&session), cover(&session));
