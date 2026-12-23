@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.20.0-dev.143",
+    "channel": "dev",
+    "date": "2026-12-23",
+    "sections": [
+      ["Fixes", [
+        "Spotify on Mac: the card had no buttons and no volume when the launcher had closed after starting the game. macOS now asks whether Cobblify Music Helper may control Spotify; allow it and they appear.",
+        "Spotify on Mac: the song shows without restarting Spotify, and the card comes back by itself when you close Spotify and open it again."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.142",
     "channel": "dev",
     "date": "2026-12-23",
