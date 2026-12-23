@@ -293,6 +293,31 @@ public class SheetLayoutTest {
         assertEquals(2, lines);
     }
 
+    /** Games Kept's box holds "Unlimited" at every stop, so it does not change size under a drag; others stay 36. */
+    @Test
+    public void aSliderWithAWordForItsLastStopKeepsOneWidth() {
+        values.setOn("rewind", true);
+        state.category = "hypixel";
+        state.open.add("rewind");
+        values.setNumber("rewindGamesKept", 50);
+        for (boolean mc : new boolean[]{false, true}) {
+            Node number = find(mc ? minecraftLayout() : layout(), T.VALUE, "rewindGamesKept");
+            assertEquals("50", number.text);
+            values.setNumber("rewindGamesKept", 110);
+            Node word = find(mc ? minecraftLayout() : layout(), T.VALUE, "rewindGamesKept");
+            assertEquals("Unlimited", word.text);
+            assertEquals(number.w, word.w, 0f);
+            assertEquals(number.x, word.x, 0f);
+            TextMetrics tm = mc ? new SheetFixtures.MinecraftMetrics(2f) : new SheetFixtures.Metrics();
+            assertTrue("the word fits with its padding", tm.width("Unlimited", SheetFont.FIELD) + 10f <= word.w);
+            values.setNumber("rewindGamesKept", 50);
+        }
+        values.setOn("motionBlur", true);
+        state.open.add("motionBlur");
+        state.category = SheetSchema.module("motionBlur").category().id;
+        assertEquals(36f, find(layout(), T.VALUE, "mbStrength").w, 0f);
+    }
+
     @Test
     public void minecraftsFontNeverDrawsASheetUnitUnderADevicePixel() {
         assertEquals(1.4f, SheetLayout.unit(2, 0, false), 1e-6f);

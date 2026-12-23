@@ -250,16 +250,25 @@ public final class RecordingLibrary {
     }
 
     /**
-     * Checks every closed recording (replay-viewer visits aside) whose result is not cached for its current size and
-     * modified time; returns how many were read. Off the client thread, e.g. after the writer closes a game.
+     * How many of the newest games {@link #refresh} checks. Each check reads the whole file (about 0.1 s), and only
+     * the newest game's result is ever asked for; the others are ready for when it is deleted.
+     */
+    static final int REFRESH_NEWEST = 10;
+
+    /**
+     * Checks the {@value #REFRESH_NEWEST} newest closed recordings (replay-viewer visits aside) whose result is not
+     * cached for their current size and modified time; returns how many were read. Off the client thread, e.g. after
+     * the writer closes a game.
      */
     public int refresh() {
-        int n = 0;
+        int n = 0, seen = 0;
         List<String> ids = store.listIds();
         Collections.sort(ids, Collections.reverseOrder()); // newest ids first: Watch Last Game's game is ready soonest
         for (String id : ids) {
             RecordingMeta m = closed(id);
-            if (m == null || ModeLabels.isReplay(m) || checkState(id) != Check.UNCHECKED) continue;
+            if (m == null || ModeLabels.isReplay(m)) continue;
+            if (++seen > REFRESH_NEWEST) break;
+            if (checkState(id) != Check.UNCHECKED) continue;
             check(id);
             n++;
         }

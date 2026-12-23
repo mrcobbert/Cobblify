@@ -171,6 +171,8 @@ public final class RecordingStore {
 
     private final File dir;
     private final Locker locker;
+    /** Unstarred, unmarked games {@link #prune} leaves; everything until the setting is known. */
+    private volatile int keep = PruneRules.KEEP_ALL;
     private final Set<String> openHere = Collections.synchronizedSet(new HashSet<String>());
     /** Ids a reader of this process is reading, with how many readers ({@link #beginRead}). */
     private final Map<String, Integer> readingHere = new HashMap<String, Integer>();
@@ -186,6 +188,16 @@ public final class RecordingStore {
 
     public File dir() {
         return dir;
+    }
+
+    /** How many unstarred, unmarked games {@link #prune} leaves ({@link PruneRules#KEEP_ALL}: all of them). */
+    public int keep() {
+        return keep;
+    }
+
+    /** Takes effect at the next {@link #prune}; deletes nothing itself. */
+    public void setKeep(int games) {
+        keep = games;
     }
 
     public File cbrFile(String id) {
@@ -462,7 +474,7 @@ public final class RecordingStore {
      * returns. A complete recording not open here has its 28-byte file header read; only CLOSED ones that
      * are not starred or key-marked are then probed for the lock. A recording whose {@code .cbr} header is not this build's format (a newer
      * or older version, or an unreadable header) is never a candidate, whatever its {@code .json} says: it is
-     * not counted toward the {@link PruneRules#KEEP} and never deleted (code review 2, I5). Returns the number
+     * not counted toward the {@link #keep} and never deleted (code review 2, I5). Returns the number
      * of recordings deleted. Runs under {@link #mutationLock()}.
      */
     public int prune() {
@@ -484,7 +496,7 @@ public final class RecordingStore {
                     keyMarked));
         }
         int deleted = 0;
-        for (String id : PruneRules.idsToDelete(all)) {
+        for (String id : PruneRules.idsToDelete(all, keep)) {
             if (delete(id)) {
                 deleted++;
             }

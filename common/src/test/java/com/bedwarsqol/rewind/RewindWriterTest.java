@@ -119,6 +119,7 @@ public class RewindWriterTest {
             this.dir = dir;
             this.clock = new TestClock(startUs, 1_760_000_000_000L);
             this.store = locker == null ? new RecordingStore(dir) : new RecordingStore(dir, locker);
+            this.store.setKeep(10);
             this.writer = new RewindWriter(store, "0.0.0-test", clock, new Random(42));
         }
 

@@ -219,6 +219,8 @@ public class ClientSettings {
     public boolean rewind = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_ENABLED;
     /** Rewind's Record Games row. */
     public boolean rewindRecordGames = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_RECORD_GAMES;
+    /** Rewind's Games Kept slider ({@link com.bedwarsqol.rewind.GamesKept}): 10 to 100, or 110 for unlimited. */
+    public int rewindGamesKept = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_GAMES_KEPT;
     /** Rewind's Marker Key, encoded like {@link #sessionStatsKeyCode}; 0 = unbound. */
     public int rewindMarkerKey = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_MARKER_KEY;
     /** Rewind's Clean View Key, encoded like {@link #sessionStatsKeyCode}; 0 = unbound. Stored only, used from R3. */
@@ -571,6 +573,7 @@ public class ClientSettings {
         if (keystrokesHudScale < 0.3f || keystrokesHudScale > 10.0f) keystrokesHudScale = defaultTextSizeScale();
         sessionStatsHudAnchor = clamp(sessionStatsHudAnchor, HudPlacement.AUTO, 8);
         if (!SessionHoldKey.isValidBinding(sessionStatsKeyCode)) sessionStatsKeyCode = 0;
+        rewindGamesKept = com.bedwarsqol.rewind.GamesKept.clean(rewindGamesKept);
         if (!SessionHoldKey.isValidBinding(rewindMarkerKey)) rewindMarkerKey = 0;
         if (!SessionHoldKey.isValidBinding(rewindCleanViewKey)) rewindCleanViewKey = 0;
         com.bedwarsqol.rewind.export.ExportSettings export = com.bedwarsqol.rewind.export.ExportSettings.of(

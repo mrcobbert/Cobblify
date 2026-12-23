@@ -794,6 +794,23 @@
   rewindRecord on -> false | live {rewindRecordGames=false} | saved {rewindRecordGames=false}
   rewindRecord setOn(true) -> ok | live {} | saved {}
   rewindRecord on -> true | live {} | saved {}
+[slider rewindGamesKept]
+  rewindGamesKept number -> 50 | live {} | saved absent
+  rewindGamesKept setNumber(10) -> ok | live {rewindGamesKept=10} | saved absent
+  rewindGamesKept save() -> ok | live {rewindGamesKept=10} | saved {rewindGamesKept=10}
+  rewindGamesKept number -> 10 | live {rewindGamesKept=10} | saved {rewindGamesKept=10}
+  rewindGamesKept setNumber(110) -> ok | live {rewindGamesKept=110} | saved {rewindGamesKept=10}
+  rewindGamesKept save() -> ok | live {rewindGamesKept=110} | saved {rewindGamesKept=110}
+  rewindGamesKept number -> 110 | live {rewindGamesKept=110} | saved {rewindGamesKept=110}
+  rewindGamesKept setNumber(60) -> ok | live {rewindGamesKept=60} | saved {rewindGamesKept=110}
+  rewindGamesKept save() -> ok | live {rewindGamesKept=60} | saved {rewindGamesKept=60}
+  rewindGamesKept number -> 60 | live {rewindGamesKept=60} | saved {rewindGamesKept=60}
+  rewindGamesKept setNumber(0) -> ok | live {} | saved {rewindGamesKept=60}
+  rewindGamesKept save() -> ok | live {} | saved {}
+  rewindGamesKept number -> 50 | live {} | saved {}
+  rewindGamesKept setNumber(120) -> ok | live {rewindGamesKept=110} | saved {}
+  rewindGamesKept save() -> ok | live {rewindGamesKept=110} | saved {rewindGamesKept=110}
+  rewindGamesKept number -> 110 | live {rewindGamesKept=110} | saved {rewindGamesKept=110}
 [seg hudSize]
   hudSize choice -> "Medium" | live {} | saved absent
   hudSize setChoice("Small") -> ok | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75}
@@ -1085,6 +1102,8 @@
   rewind on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [toggle rewindRecord]
   rewindRecord on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider rewindGamesKept]
+  rewindGamesKept number -> 50 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [seg hudSize]
   hudSize choice -> "Large" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [seg guiSize]

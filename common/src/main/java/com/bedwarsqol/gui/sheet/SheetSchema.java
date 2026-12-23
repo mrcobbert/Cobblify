@@ -6,6 +6,7 @@ import com.bedwarsqol.feature.MotionBlurRules;
 import com.bedwarsqol.feature.ParticleRules;
 import com.bedwarsqol.gui.render.GuiTheme;
 import com.bedwarsqol.hud.TextModules;
+import com.bedwarsqol.rewind.GamesKept;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -76,6 +77,8 @@ public final class SheetSchema {
         double min, max, step;
         int decimals;
         String unit = "";
+        /** What a slider's last stop reads instead of its number; null for a slider of numbers only. */
+        String lastStop;
         String dep, reason, label;
         boolean confirm;
         /** The HUD item a Background row switches; null for every other row. */
@@ -107,6 +110,8 @@ public final class SheetSchema {
         public double step() { return step; }
         public int decimals() { return decimals; }
         public String unit() { return unit; }
+        /** What this slider's last stop reads instead of its number, or null. */
+        public String lastStop() { return lastStop; }
         /** Row id this row depends on (it is disabled while that toggle is off), or null. */
         public String dep() { return dep; }
         public String reason() { return reason; }
@@ -254,6 +259,12 @@ public final class SheetSchema {
         r.decimals = decimals;
         r.unit = unit;
         r.number = number;
+        return r;
+    }
+
+    /** A slider whose last stop is a word, not a number. */
+    private static Row lastStop(Row r, String text) {
+        r.lastStop = text;
         return r;
     }
 
@@ -578,6 +589,11 @@ public final class SheetSchema {
                         stored(c -> c.rewind, (c, v) -> c.rewind = v),
                         toggle("rewindRecord", "Record Games", "Save every game you play", "record",
                                 stored(c -> c.rewindRecordGames, (c, v) -> c.rewindRecordGames = v)),
+                        lastStop(slider("rewindGamesKept", "Games Kept", "Older games are deleted, starred ones stay",
+                                        GamesKept.MIN, GamesKept.UNLIMITED, GamesKept.STEP, 0, "",
+                                        stored(c -> (double) GamesKept.clean(c.rewindGamesKept),
+                                                (c, v) -> c.rewindGamesKept = GamesKept.clean((int) Math.round(v)))),
+                                "Unlimited"),
                         new Row("rewindMarkerKey", Kind.KEY, "Marker Key", "Mark a moment in the game", "bookmark"),
                         new Row("rewindCleanKey", Kind.KEY, "Clean View Key", "Hide the HUD while watching", null),
                         rewindOpenFolder)));

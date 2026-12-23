@@ -15,6 +15,21 @@ public class SheetFormatTest {
         assertEquals("5s", SheetFormat.number(SheetSchema.row("stackWindow"), 5));
     }
 
+    /** Games Kept: 10 to 100 in tens, then a stop that reads Unlimited; a typed number past 100 lands on it. */
+    @Test
+    public void theLastStopCanBeAWord() {
+        SheetSchema.Row kept = SheetSchema.row("rewindGamesKept");
+        assertEquals("10", SheetFormat.number(kept, 10));
+        assertEquals("100", SheetFormat.number(kept, 100));
+        assertEquals("Unlimited", SheetFormat.number(kept, 110));
+        assertEquals(10, SheetFormat.atFraction(kept, 0), 0);
+        assertEquals(100, SheetFormat.atFraction(kept, 0.9), 0);
+        assertEquals(110, SheetFormat.atFraction(kept, 1), 0);
+        assertEquals(50, SheetFormat.snap(kept, 47), 0);
+        assertEquals("a plain slider keeps its number at the end", "30s",
+                SheetFormat.number(SheetSchema.row("stackWindow"), 30));
+    }
+
     @Test
     public void slidersSnapToTheirStepAndRange() {
         SheetSchema.Row scale = SheetSchema.row("handScale");

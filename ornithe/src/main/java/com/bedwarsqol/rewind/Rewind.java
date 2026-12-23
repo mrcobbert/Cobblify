@@ -7,6 +7,7 @@ import com.bedwarsqol.event.EventPriority;
 import com.bedwarsqol.feature.HypixelLocationCodec;
 import com.bedwarsqol.feature.SessionChatLine;
 import com.bedwarsqol.feature.SessionHoldKey;
+import com.bedwarsqol.gui.SettingsGui;
 import com.bedwarsqol.mixin.NetworkManagerAccessor;
 import com.bedwarsqol.ornithe.ModEvents;
 import com.bedwarsqol.ornithe.ServerConnectEvent;
@@ -1203,6 +1204,13 @@ public final class Rewind {
         return store;
     }
 
+    /** Hands the Games Kept setting to the store, which prunes with it when a game closes ({@link GamesKept#next}). */
+    static void keepGames(RecordingStore store, ClientSettings cfg, boolean menuOpen) {
+        if (cfg != null) {
+            store.setKeep(GamesKept.next(store.keep(), cfg.rewindGamesKept, menuOpen));
+        }
+    }
+
     /** The recordings the gallery and Watch Last Game show, over {@link #store()}. */
     public static synchronized RecordingLibrary library() {
         if (library == null) {
@@ -1228,7 +1236,7 @@ public final class Rewind {
     }
 
     /**
-     * Quick-checks every closed recording not checked yet, on Rewind's library thread (never the client thread). A
+     * Quick-checks the newest closed recordings not checked yet, on Rewind's library thread (never the client thread). A
      * refresh already waiting is not queued twice. Never throws.
      */
     public static void refreshLibrary() {
@@ -1390,6 +1398,7 @@ public final class Rewind {
                 return;
             }
             try {
+                keepGames(store(), BedwarsQol.config, mc != null && mc.currentScreen instanceof SettingsGui);
                 boolean on = recordSetting();
                 boolean sidebar = r.readsSidebar();
                 r.tick(on, sidebar && HypixelContext.isInBedwarsQueue(),
