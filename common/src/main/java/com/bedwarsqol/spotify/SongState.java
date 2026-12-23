@@ -10,6 +10,9 @@ public final class SongState {
 
     public static final SongState NOTHING = new SongState(Play.NONE, "", "", 0, 0, -1, false, false, false, false,
             Permission.NONE_NEEDED, "", 0);
+    /** Edit HUD's card while no song plays. */
+    public static final SongState EXAMPLE = new SongState(Play.PLAYING, "Song title", "Artist", 0, 0, -1, false, false,
+            false, false, Permission.NONE_NEEDED, "", 0);
 
     public final Play play;
     /** Cleaned ({@link SongText}). */

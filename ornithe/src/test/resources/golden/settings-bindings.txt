@@ -231,6 +231,18 @@
   sessionHold on -> true | live {sessionStatsHoldKey=true} | saved {sessionStatsHoldKey=true}
   sessionHold setOn(false) -> ok | live {} | saved {}
   sessionHold on -> false | live {} | saved {}
+[module spotify]
+  spotify on -> false | live {} | saved absent
+  spotify setOn(true) -> ok | live {spotifyEnabled=true} | saved {spotifyEnabled=true}
+  spotify on -> true | live {spotifyEnabled=true} | saved {spotifyEnabled=true}
+  spotify setOn(false) -> ok | live {} | saved {}
+  spotify on -> false | live {} | saved {}
+[toggle spotifyBg (background spotify)]
+  spotifyBg on -> true | live {} | saved absent
+  spotifyBg setOn(false) -> ok | live {hudBackgrounds={"spotify":false}} | saved {hudBackgrounds={"spotify":false}}
+  spotifyBg on -> false | live {hudBackgrounds={"spotify":false}} | saved {hudBackgrounds={"spotify":false}}
+  spotifyBg setOn(true) -> ok | live {} | saved {}
+  spotifyBg on -> true | live {} | saved {}
 [module handPos]
   handPos on -> false | live {} | saved absent
   handPos setOn(true) -> ok | live {handPositionEnabled=true} | saved {handPositionEnabled=true}
@@ -813,12 +825,12 @@
   rewindGamesKept number -> 110 | live {rewindGamesKept=110} | saved {rewindGamesKept=110}
 [seg hudSize]
   hudSize choice -> "Medium" | live {} | saved absent
-  hudSize setChoice("Small") -> ok | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75}
-  hudSize choice -> "Small" | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, teamUpgradesHudScale=0.75}
+  hudSize setChoice("Small") -> ok | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, spotifyHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, spotifyHudScale=0.75, teamUpgradesHudScale=0.75}
+  hudSize choice -> "Small" | live {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, spotifyHudScale=0.75, teamUpgradesHudScale=0.75} | saved {armorHudScale=0.75, cpsHudScale=0.75, defaultTextSize=0, diamondTimerHudScale=0.75, emeraldTimerHudScale=0.75, fpsHudScale=0.75, heightLimitHudScale=0.75, inventoryHudScale=0.75, keystrokesHudScale=0.75, pingHudScale=0.75, potionHudScale=0.75, sessionStatsHudScale=0.75, spotifyHudScale=0.75, teamUpgradesHudScale=0.75}
   hudSize setChoice("Medium") -> ok | live {} | saved {}
   hudSize choice -> "Medium" | live {} | saved {}
-  hudSize setChoice("Large") -> ok | live {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5} | saved {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5}
-  hudSize choice -> "Large" | live {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5} | saved {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, teamUpgradesHudScale=1.5}
+  hudSize setChoice("Large") -> ok | live {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, spotifyHudScale=1.5, teamUpgradesHudScale=1.5} | saved {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, spotifyHudScale=1.5, teamUpgradesHudScale=1.5}
+  hudSize choice -> "Large" | live {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, spotifyHudScale=1.5, teamUpgradesHudScale=1.5} | saved {armorHudScale=1.5, cpsHudScale=1.5, defaultTextSize=2, diamondTimerHudScale=1.5, emeraldTimerHudScale=1.5, fpsHudScale=1.5, heightLimitHudScale=1.5, inventoryHudScale=1.5, keystrokesHudScale=1.5, pingHudScale=1.5, potionHudScale=1.5, sessionStatsHudScale=1.5, spotifyHudScale=1.5, teamUpgradesHudScale=1.5}
 [seg guiSize]
   guiSize choice -> "Large" | live {} | saved absent
   guiSize setChoice("Small") -> ok | live {guiSize=0} | saved {guiSize=0}
@@ -944,6 +956,10 @@
   sessionBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [toggle sessionHold]
   sessionHold on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module spotify]
+  spotify on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle spotifyBg]
+  spotifyBg on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [module handPos]
   handPos on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [slider handX]

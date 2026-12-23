@@ -110,7 +110,7 @@ public final class SpotifyCover {
                     throw new IOException("size");
                 }
                 BufferedImage image = reader.read(0);
-                return small(image.getRGB(0, 0, w, h, null, 0, w), w, h);
+                return small(image.getRGB(0, 0, w, h, null, 0, w), w, h, SpotifyProtocol.COVER);
             } finally {
                 reader.dispose();
             }
@@ -119,12 +119,17 @@ public final class SpotifyCover {
         }
     }
 
+    /** A cover ({@link SpotifyProtocol#COVER} wide) at {@code n} pixels a side, no larger than it is. */
+    public static int[] at(int[] cover, int n) {
+        int full = SpotifyProtocol.COVER;
+        return n >= full ? cover : small(cover, full, full, n);
+    }
+
     /** The middle square, each pixel the mean of what it covers, over black. */
-    static int[] small(int[] argb, int w, int h) {
+    static int[] small(int[] argb, int w, int h, int n) {
         int side = Math.min(w, h);
         int left = (w - side) / 2;
         int top = (h - side) / 2;
-        int n = SpotifyProtocol.COVER;
         int[] out = new int[n * n];
         for (int y = 0; y < n; y++) {
             int y0 = y * side / n;

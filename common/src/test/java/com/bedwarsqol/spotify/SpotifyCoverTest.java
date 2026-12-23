@@ -164,7 +164,7 @@ public class SpotifyCoverTest {
             int x = i % 300;
             wide[i] = x >= 50 && x < 250 ? 0x80FFFFFF : 0xFFFF0000;
         }
-        for (int c : SpotifyCover.small(wide, 300, 200)) {
+        for (int c : SpotifyCover.small(wide, 300, 200, SpotifyProtocol.COVER)) {
             assertEquals(0xFF808080, c);
         }
     }
@@ -242,5 +242,19 @@ public class SpotifyCoverTest {
             settle(c, song("one", GOOD), loads, i + 1, 6 * i * SECOND);
         }
         assertArrayEquals(new int[]{7}, c.current(100 * SECOND));
+    }
+
+    @Test
+    public void theCoverAtTheSizeItIsDrawn() {
+        int full = SpotifyProtocol.COVER;
+        int[] halves = new int[full * full];
+        for (int i = 0; i < halves.length; i++) {
+            halves[i] = i % full < full / 2 ? 0xFF000000 : 0xFFFFFFFF;
+        }
+        int[] at = SpotifyCover.at(halves, 56);
+        assertEquals(56 * 56, at.length);
+        assertEquals(0xFF000000, at[0]);
+        assertEquals(0xFFFFFFFF, at[55]);
+        assertTrue("never made larger than it is", halves == SpotifyCover.at(halves, 168));
     }
 }

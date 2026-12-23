@@ -25,6 +25,7 @@ public final class HudModules {
             BedwarsHudRenderer.SESSION_HUD,
             BedwarsHudRenderer.HEIGHT_LIMIT_HUD,
             BedwarsHudRenderer.TEAM_UPGRADES_HUD,
+            BedwarsHudRenderer.SPOTIFY_HUD,
             BedwarsHudRenderer.FPS_HUD,
             BedwarsHudRenderer.CPS_HUD,
             BedwarsHudRenderer.PING_HUD));
@@ -90,6 +91,7 @@ public final class HudModules {
         if (BedwarsHudRenderer.SESSION_HUD.equals(id)) return "Session Stats";
         if (BedwarsHudRenderer.HEIGHT_LIMIT_HUD.equals(id)) return "Map Info";
         if (BedwarsHudRenderer.TEAM_UPGRADES_HUD.equals(id)) return "Team Upgrades";
+        if (BedwarsHudRenderer.SPOTIFY_HUD.equals(id)) return "Spotify";
         if (BedwarsHudRenderer.FPS_HUD.equals(id)) return "FPS";
         if (BedwarsHudRenderer.CPS_HUD.equals(id)) return "CPS";
         if (BedwarsHudRenderer.PING_HUD.equals(id)) return "Ping";
@@ -144,6 +146,9 @@ public final class HudModules {
         }
         if (BedwarsHudRenderer.HEIGHT_LIMIT_HUD.equals(id)) {
             return new HudModuleState(c.heightLimitHudX, c.heightLimitHudY, c.heightLimitHudAnchor, c.heightLimitHudScale, c.heightLimitEnabled, c.hudBackground(id));
+        }
+        if (BedwarsHudRenderer.SPOTIFY_HUD.equals(id)) {
+            return new HudModuleState(c.spotifyHudX, c.spotifyHudY, c.spotifyHudAnchor, c.spotifyHudScale, c.spotifyEnabled, c.hudBackground(id));
         }
         if (BedwarsHudRenderer.FPS_HUD.equals(id)) {
             return new HudModuleState(c.fpsHudX, c.fpsHudY, c.fpsHudAnchor, c.fpsHudScale, c.fpsEnabled, c.hudBackground(id));
@@ -202,6 +207,10 @@ public final class HudModules {
         } else if (BedwarsHudRenderer.HEIGHT_LIMIT_HUD.equals(id)) {
             c.heightLimitHudX = s.x; c.heightLimitHudY = s.y; c.heightLimitHudAnchor = s.anchor; c.heightLimitHudScale = s.scale;
             c.heightLimitEnabled = s.enabled;
+            c.setHudBackground(id, s.background);
+        } else if (BedwarsHudRenderer.SPOTIFY_HUD.equals(id)) {
+            c.spotifyHudX = s.x; c.spotifyHudY = s.y; c.spotifyHudAnchor = s.anchor; c.spotifyHudScale = s.scale;
+            c.spotifyEnabled = s.enabled;
             c.setHudBackground(id, s.background);
         } else if (BedwarsHudRenderer.FPS_HUD.equals(id)) {
             c.fpsHudX = s.x; c.fpsHudY = s.y; c.fpsHudAnchor = s.anchor; c.fpsHudScale = s.scale;

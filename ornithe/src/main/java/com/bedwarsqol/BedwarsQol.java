@@ -233,6 +233,8 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.WORLD_LOAD.register(world -> teamUpgrades.onWorldLoad());
         ModEvents.CHAT.register(EventPriority.HIGHEST, true, teamUpgrades::onChat);
         ModEvents.CLIENT_TICK.register(mc -> teamUpgrades.onClientTick());
+        // Spotify: the song in the Spotify app, through a helper program that runs only while the module is on.
+        ModEvents.CLIENT_TICK.register(com.bedwarsqol.spotify.Spotify.get()::onClientTick);
         // Rewind: records games (capture handler, self track, carry-over, markers, flash).
         com.bedwarsqol.rewind.Rewind.register(VERSION);
         // Rewind playback (watching a recording): its screens, cameras and failure gallery.

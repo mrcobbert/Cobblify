@@ -73,6 +73,7 @@ public final class HudModel {
             case RewindFormat.HUD_ARMOR:
             case RewindFormat.HUD_INVENTORY:
             case RewindFormat.HUD_KEYSTROKES:
+            case RewindFormat.HUD_SPOTIFY: // never on screen in a recording: nothing of it is captured
                 return SHAPE_NONE;
             case RewindFormat.HUD_FPS:
             case RewindFormat.HUD_DIAMOND_TIMER:

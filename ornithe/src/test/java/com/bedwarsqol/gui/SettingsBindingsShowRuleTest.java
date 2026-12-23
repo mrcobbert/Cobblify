@@ -37,12 +37,13 @@ public class SettingsBindingsShowRuleTest {
                 SettingsBindings.hudIdsShownBy("teamUpgrades"));
         assertEquals(Collections.singletonList(BedwarsHudRenderer.CPS_HUD), SettingsBindings.hudIdsShownBy("cps"));
         assertEquals(Collections.singletonList(BedwarsHudRenderer.PING_HUD), SettingsBindings.hudIdsShownBy("ping"));
+        assertEquals(Collections.singletonList(BedwarsHudRenderer.SPOTIFY_HUD), SettingsBindings.hudIdsShownBy("spotify"));
     }
 
     @Test
     public void backgroundInGameOnlyAndOverlayRowsShowNothing() {
         for (String row : new String[]{"keystrokesBg", "potionBg", "genTimersBg", "scoreboardBg", "chatBg", "tabListBg",
-                "fpsBg", "cpsBg", "pingBg",
+                "fpsBg", "cpsBg", "pingBg", "spotifyBg",
                 "potionInGame", "genTimersInGame", "scoreboard", "chat", "tablist", "sessionHold", "hudSize", null, ""}) {
             assertTrue(String.valueOf(row), SettingsBindings.hudIdsShownBy(row).isEmpty());
         }

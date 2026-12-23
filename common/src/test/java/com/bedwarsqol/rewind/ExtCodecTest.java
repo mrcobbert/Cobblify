@@ -377,7 +377,7 @@ public class ExtCodecTest {
     /** {@code HUD_LAST} is the highest id the name table holds: raising one without the other fails here. */
     @Test
     public void hudLastIsTheLastNamedItem() {
-        assertEquals(15, RewindFormat.HUD_LAST);
+        assertEquals(16, RewindFormat.HUD_LAST);
         assertTrue(RewindFormat.hudModuleName(RewindFormat.HUD_LAST) != null);
         assertEquals(null, RewindFormat.hudModuleName(RewindFormat.HUD_LAST + 1));
     }
@@ -385,7 +385,8 @@ public class ExtCodecTest {
     @Test
     public void hudModuleIdsFollowTheModuleList() {
         String[] names = {"potion", "armor", "inventory", "diamondtimer", "emeraldtimer", "keystrokes",
-                "sessionstats", "heightlimit", "teamupgrades", "fps", "cps", "ping", "scoreboard", "chat", "tablist"};
+                "sessionstats", "heightlimit", "teamupgrades", "fps", "cps", "ping", "scoreboard", "chat", "tablist",
+                "spotify"};
         for (int i = 0; i < names.length; i++) {
             assertEquals(names[i], i + 1, RewindFormat.hudModuleId(names[i]));
             assertEquals(names[i], RewindFormat.hudModuleName(i + 1));
@@ -393,6 +394,7 @@ public class ExtCodecTest {
         assertEquals(1, RewindFormat.HUD_POTION);
         assertEquals(12, RewindFormat.HUD_PING);
         assertEquals(15, RewindFormat.HUD_ITEM_TAB_LIST);
+        assertEquals(16, RewindFormat.HUD_SPOTIFY);
         assertEquals(0, RewindFormat.hudModuleId("nope"));
         assertEquals(null, RewindFormat.hudModuleName(0));
     }

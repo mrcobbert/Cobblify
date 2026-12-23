@@ -3,7 +3,7 @@ package com.bedwarsqol.hud;
 /**
  * Edit HUD's live preview (G34): the editor shows the same data as play, so opening it changes no item's content or
  * size. An item falls back to sample data only when it has nothing live to show (D11): no active potion, no leggings
- * of a known material, a generator timer not known yet, an unknown map, or no player. Inventory (with a player),
+ * of a known material, a generator timer not known yet, an unknown map, no song in Spotify, or no player. Inventory (with a player),
  * Keystrokes, Session Stats and every other item are always live.
  */
 public final class PreviewData {
@@ -20,15 +20,18 @@ public final class PreviewData {
         public final int diamondSeconds;
         public final int emeraldSeconds;
         public final boolean mapKnown;
+        /** Spotify has a song, playing or paused. */
+        public final boolean songKnown;
 
         public Facts(boolean hasPlayer, int potionCount, boolean wearsKnownLeggings, int diamondSeconds,
-                     int emeraldSeconds, boolean mapKnown) {
+                     int emeraldSeconds, boolean mapKnown, boolean songKnown) {
             this.hasPlayer = hasPlayer;
             this.potionCount = potionCount;
             this.wearsKnownLeggings = wearsKnownLeggings;
             this.diamondSeconds = diamondSeconds;
             this.emeraldSeconds = emeraldSeconds;
             this.mapKnown = mapKnown;
+            this.songKnown = songKnown;
         }
     }
 
@@ -42,6 +45,7 @@ public final class PreviewData {
             case "diamondtimer": return f.diamondSeconds < 0;
             case "emeraldtimer": return f.emeraldSeconds < 0;
             case "heightlimit": return !f.mapKnown;
+            case "spotify": return !f.songKnown;
             default: return false; // keystrokes, sessionstats and any other item are live
         }
     }

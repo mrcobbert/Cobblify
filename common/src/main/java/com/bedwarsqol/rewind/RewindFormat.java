@@ -255,8 +255,9 @@ public final class RewindFormat {
     public static final int HUD_FLAG_ON_SCREEN = 1;
 
     /**
-     * HUD item ids. 1-12 are Cobblify's modules in {@code HudModules.ids()} order; 13-15 are the three vanilla
-     * overlays placed as HUD items (SETTINGS only: vanilla draws them). 0 is never an id. Ids are in recordings: a new
+     * HUD item ids. 1-12 are Cobblify's first modules in {@code HudModules.ids()} order; 13-15 are the three vanilla
+     * overlays placed as HUD items (SETTINGS only: vanilla draws them); 16 is Spotify, whose place is stored like any
+     * other item's but which never has a HUD record (the song is private). 0 is never an id. Ids are in recordings: a new
      * item takes the next number ({@link #HUD_LAST} + 1) whatever it is, so modules are not a contiguous range. The
      * ids that have HUD records are the ones {@code HudModel.shape} knows.
      */
@@ -275,17 +276,18 @@ public final class RewindFormat {
     public static final int HUD_ITEM_SCOREBOARD = 13;
     public static final int HUD_ITEM_CHAT = 14;
     public static final int HUD_ITEM_TAB_LIST = 15;
+    public static final int HUD_SPOTIFY = 16;
     /**
      * The highest HUD item id; arrays indexed by id hold {@code HUD_LAST + 1}. Raise it with each new item (a test
      * pins it to {@link #HUD_NAMES}). A constant expression on purpose: users inline it, so no static initialiser can
      * read it before it is set.
      */
-    public static final int HUD_LAST = HUD_ITEM_TAB_LIST;
+    public static final int HUD_LAST = HUD_SPOTIFY;
 
     /** The HUD item string ids ({@code BedwarsHudRenderer.*_HUD}), index = id - 1. */
     private static final String[] HUD_NAMES = {"potion", "armor", "inventory", "diamondtimer", "emeraldtimer",
             "keystrokes", "sessionstats", "heightlimit", "teamupgrades", "fps", "cps", "ping", "scoreboard", "chat",
-            "tablist"};
+            "tablist", "spotify"};
 
     /** SETTINGS value types. */
     public static final int SETTING_TYPE_VARINT = 0;
