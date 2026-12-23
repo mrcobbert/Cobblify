@@ -22,7 +22,7 @@ mod win;
 
 #[cfg(target_os = "macos")]
 fn main() {
-    use mac::player::{MacPlayer, MacVolumes, News};
+    use mac::player::{watch_permission, MacPlayer, MacVolumes, News};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     // First of all, while there is one thread and nothing was read: the permission must be this program's own.
@@ -49,7 +49,11 @@ fn main() {
             std::thread::park();
         }
     }
-    let song = engine::run(&engine::output(), MacPlayer::new, MacVolumes::default);
+    let player = |news: std::sync::mpsc::Sender<_>| {
+        watch_permission(news.clone());
+        MacPlayer::new(news)
+    };
+    let song = engine::run(&engine::output(), player, MacVolumes::default);
     let song = std::sync::Mutex::new(song);
     mac::broadcast::listen(move |b| {
         let _ = song.lock().unwrap_or_else(|e| e.into_inner()).send(engine::ToSong::News(News::Broadcast(b)));

@@ -17,12 +17,14 @@ pub struct State {
     pub less: bool,
     /// It was quit.
     pub closed: bool,
+    /// No song is loaded.
+    pub empty: bool,
     /// What the system says of the permission; the question is answered with yes.
     pub permission: i32,
     pub asked: u32,
 }
 
-pub static STATE: Mutex<State> = Mutex::new(State { play: Play::Playing, song: 0, volume: 73, fail: false, less: false, closed: false, permission: 0, asked: 0 });
+pub static STATE: Mutex<State> = Mutex::new(State { play: Play::Playing, song: 0, volume: 73, fail: false, less: false, closed: false, empty: false, permission: 0, asked: 0 });
 pub const SONGS: [(&str, &str, &str); 3] = [("One \u{a7}c \"q\"", "Björk", "a"), ("夜に駆ける", "YOASOBI", "b"), ("", "", "c")];
 
 type Handler = extern "C" fn(*const Desc, *mut Desc, *mut c_void) -> i16;
@@ -77,6 +79,7 @@ extern "C" fn get(event: *const Desc, reply: *mut Desc, _: *mut c_void) -> i16 {
             };
             answer(reply, TYPE_ENUM, &v.to_ne_bytes())
         }
+        Some((_, true)) if s.empty => -1728,
         Some((p, true)) if p == code(b"pnam") => answer(reply, TYPE_UTF8, song.0.as_bytes()),
         Some((p, true)) if p == code(b"pArt") => answer(reply, TYPE_UTF8, song.1.as_bytes()),
         Some((p, true)) if p == code(b"ID  ") => answer(reply, TYPE_UTF8, format!("spotify:track:{}", song.2).as_bytes()),

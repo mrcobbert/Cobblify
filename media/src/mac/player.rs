@@ -8,13 +8,44 @@ use crate::engine::{Player, ToSong};
 use crate::line::Button;
 use crate::out::{Permission, State, Track};
 use crate::quiet::{Level, Session, Set, Volumes};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 pub enum News {
     Broadcast(Broadcast),
-    /// The player answered the system's question.
+    /// What the system says of the permission has changed.
+    Permission,
+    /// The system's question is gone from the screen.
     Answered,
+}
+
+/// What the system said last of the permission: 0, [`NOT_ALLOWED`] or [`WOULD_ASK`]. While Spotify is closed or just starting it
+/// says nothing about it, so the last answer stays.
+static PERMISSION: AtomicI32 = AtomicI32::new(UNKNOWN);
+const UNKNOWN: i32 = i32::MIN;
+/// A broadcast can come before the system lists the Spotify that sent it.
+const EARLY: Duration = Duration::from_secs(3);
+
+/// Notes an answer of the system; true if it is another one than before.
+fn note(answer: i32) -> bool {
+    matches!(answer, 0 | NOT_ALLOWED | WOULD_ASK) && PERMISSION.swap(answer, Ordering::Relaxed) != answer
+}
+
+/// Asks the system, never the player. True if the answer has changed.
+pub fn look_at_permission() -> bool {
+    Spotify::find().is_some_and(|s| note(s.permission(false)))
+}
+
+/// Looks after the permission on a thread of its own: Apple gives no limit for how long the answer takes, and neither the song nor
+/// quiet may wait for it.
+pub fn watch_permission(news: Sender<ToSong<News>>) {
+    std::thread::spawn(move || loop {
+        if look_at_permission() && news.send(ToSong::News(News::Permission)).is_err() {
+            return;
+        }
+        std::thread::sleep(Duration::from_secs(if PERMISSION.load(Ordering::Relaxed) == 0 { 5 } else { 1 }));
+    });
 }
 
 pub struct MacPlayer {
@@ -36,11 +67,11 @@ impl MacPlayer {
         MacPlayer { news, ask: false, asking: false, heard: None, last: Track::default(), failed: 0, settled: false }
     }
 
-    fn permission(&mut self, s: &Spotify) -> Permission {
+    fn permission(&mut self) -> Permission {
         if !own::is_own() {
             return Permission::Unavailable;
         }
-        match s.permission(false) {
+        match PERMISSION.load(Ordering::Relaxed) {
             0 => Permission::Granted,
             NOT_ALLOWED => Permission::Denied,
             WOULD_ASK => {
@@ -49,14 +80,14 @@ impl MacPlayer {
                     // The question stays up until it is answered; the song goes on meanwhile.
                     std::thread::spawn(move || {
                         if let Some(s) = Spotify::find() {
-                            s.permission(true);
+                            note(s.permission(true));
                         }
                         let _ = tx.send(ToSong::News(News::Answered));
                     });
                 }
                 Permission::Undecided
             }
-            _ => Permission::Undecided, // Spotify is just starting or closing
+            _ => Permission::Unavailable, // no answer yet
         }
     }
 
@@ -88,10 +119,14 @@ impl MacPlayer {
     fn ask_spotify(s: &Spotify) -> Result<Track, i32> {
         let state = match s.play()? {
             Play::Playing => State::Playing,
-            Play::Paused => State::Paused,
-            Play::Stopped => return Ok(Track { permission: Permission::Granted, ..Track::default() }),
+            Play::Paused | Play::Stopped => State::Paused,
         };
-        let id = s.id()?;
+        let id = match s.id() {
+            Ok(id) if !id.is_empty() => id,
+            Err(e) if state == State::Playing => return Err(e),
+            // No song is loaded. One that is loaded shows as paused, also in a Spotify that was only just opened.
+            _ => return Ok(Track { permission: Permission::Granted, ..Track::default() }),
+        };
         let ad = id.starts_with("spotify:ad:");
         let duration = s.duration()?.max(0.0) as u64;
         let mut artist = s.artist()?;
@@ -119,6 +154,7 @@ impl Player for MacPlayer {
     fn news(&mut self, news: News) {
         match news {
             News::Broadcast(b) => self.heard = Some((b, Instant::now())),
+            News::Permission => {}
             News::Answered => self.asking = false,
         }
     }
@@ -142,12 +178,12 @@ impl Player for MacPlayer {
         self.settled = false;
         let Some(s) = Spotify::find() else {
             // Anybody can send a broadcast: without the app there is no song.
-            self.heard = None;
+            self.heard.take_if(|(_, at)| at.elapsed() > EARLY);
             self.ask = false;
             self.last = Track::default();
             return Track::default();
         };
-        let permission = self.permission(&s);
+        let permission = self.permission();
         if permission != Permission::Granted {
             return self.from_broadcast(permission);
         }
@@ -196,9 +232,9 @@ impl Default for MacVolumes {
 const ONLY: u64 = 1;
 
 impl MacVolumes {
-    /// The app, if it may be asked. At the end there is no time to look that up: an event that is not allowed just fails.
-    fn allowed(&self, s: &Spotify) -> bool {
-        self.end || s.permission(false) == 0
+    /// Whether to try. An event that is not allowed just fails, and never puts the question.
+    fn allowed(&self) -> bool {
+        self.end || matches!(PERMISSION.load(Ordering::Relaxed), 0 | UNKNOWN)
     }
 }
 
@@ -208,7 +244,7 @@ impl Volumes for MacVolumes {
             self.known = None;
             return Vec::new();
         };
-        let level = if self.allowed(&s) { s.volume().ok().map(|v| Level::from(v) * 100) } else { None };
+        let level = if self.allowed() { s.volume().ok().map(|v| Level::from(v) * 100) } else { None };
         if let (Some(level), Some(given)) = (level, self.given.take()) {
             let read = (level / 100) as u8;
             if (1..100).contains(&given) && (read == given || read + 1 == given) {
@@ -221,7 +257,7 @@ impl Volumes for MacVolumes {
     }
 
     fn set(&mut self, _: u64, level: Level) -> Set {
-        let Some(s) = Spotify::find().map(|s| s.hurried(self.end)).filter(|s| self.allowed(s)) else {
+        let Some(s) = Spotify::find().map(|s| s.hurried(self.end)).filter(|_| self.allowed()) else {
             return Set::Unsure;
         };
         self.known = Some(level);

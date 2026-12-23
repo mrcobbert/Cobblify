@@ -136,7 +136,7 @@ fn main() {
 fn as_the_engine_sees_it() {
     use engine::Player;
     use mac::events::Play;
-    use mac::player::{MacPlayer, MacVolumes, News};
+    use mac::player::{look_at_permission, MacPlayer, MacVolumes, News};
     use mac::stand_in::STATE;
     use out::{Permission, State, Track};
     use quiet::{Set, Volumes};
@@ -155,6 +155,9 @@ fn as_the_engine_sees_it() {
         permission: Permission::Granted,
         art: "https://i.scdn.co/image/x".into(),
     };
+    assert_eq!(p.read().permission, Permission::Unavailable, "the system has not answered yet");
+    assert!(look_at_permission());
+    assert!(!look_at_permission(), "nothing new");
     assert_eq!(p.read(), first);
     p.press(line::Button::Next);
     assert_eq!(p.read().title, "夜に駆ける");
@@ -170,7 +173,10 @@ fn as_the_engine_sees_it() {
     STATE.lock().unwrap().fail = false;
     assert_eq!(p.read().state, State::Playing);
     STATE.lock().unwrap().play = Play::Stopped;
+    assert_eq!(p.read().state, State::Paused, "a song is loaded");
+    STATE.lock().unwrap().empty = true;
     assert_eq!(p.read().state, State::None);
+    STATE.lock().unwrap().empty = false;
     STATE.lock().unwrap().play = Play::Playing;
 
     // Spotify is quit and opened again: gone at the next look, back at the next look, and it looks every second meanwhile.
@@ -180,13 +186,14 @@ fn as_the_engine_sees_it() {
     STATE.lock().unwrap().closed = true;
     assert_eq!((p.read(), p.wait()), (Track::default(), second));
     STATE.lock().unwrap().closed = false;
-    STATE.lock().unwrap().permission = -600; // it is just starting
-    assert_eq!((p.read().state, p.wait()), (State::None, second));
-    STATE.lock().unwrap().permission = 0;
+    STATE.lock().unwrap().permission = -600; // it is just starting, which says nothing about the permission
+    assert!(!look_at_permission());
     assert_eq!(p.read(), last);
+    STATE.lock().unwrap().permission = 0;
 
     // Not decided yet: the song comes from the broadcast, and the question changes nothing about it.
     STATE.lock().unwrap().permission = mac::events::WOULD_ASK;
+    assert!(look_at_permission());
     let heard = || mac::broadcast::Broadcast {
         state: "Playing".into(),
         title: "From the broadcast".into(),
@@ -196,7 +203,10 @@ fn as_the_engine_sees_it() {
         position: 1.0,
         fields: Vec::new(),
     };
+    STATE.lock().unwrap().closed = true;
     p.news(News::Broadcast(heard()));
+    assert_eq!(p.read(), Track::default(), "anybody can send one");
+    STATE.lock().unwrap().closed = false; // the system lists it a moment later
     let t = p.read();
     assert_eq!((t.title.as_str(), t.permission, t.next, p.wait()), ("From the broadcast", Permission::Undecided, false, second));
     p.ask();
@@ -205,7 +215,6 @@ fn as_the_engine_sees_it() {
     STATE.lock().unwrap().closed = false;
     p.read();
     assert_eq!(STATE.lock().unwrap().asked, 0, "Spotify was quit: the question could come up in play");
-    p.news(News::Broadcast(heard()));
     p.ask();
     assert_eq!(p.read().title, "From the broadcast");
     let Ok(engine::ToSong::News(answered)) = rx.recv_timeout(std::time::Duration::from_secs(5)) else {

@@ -152,6 +152,7 @@ impl Spotify {
                 if ask {
                     s.asked += 1;
                     s.permission = 0;
+                    return 0;
                 }
                 return said;
             }
