@@ -121,6 +121,18 @@ public class SpotifyTest {
     }
 
     @Test
+    public void theKeysInMinecraftsControls() {
+        List<String> names = new ArrayList<String>();
+        for (KeyBinding k : Spotify.KEYS) {
+            names.add(k.getKeyDescription());
+            assertEquals("Cobblify", k.getKeyCategory());
+            assertEquals("unbound", Keyboard.KEY_NONE, k.getKeyCodeDefault());
+        }
+        assertEquals(Arrays.asList("Spotify Previous Song", "Spotify Play/Pause", "Spotify Next Song", "Spotify Quiet"), names);
+        assertEquals("a key for each button", SpotifyCard.BUTTONS.length, names.size());
+    }
+
+    @Test
     public void offItNeverStarts() throws Exception {
         mc.theWorld = world;
         for (int i = 0; i < 20; i++) {

@@ -73,6 +73,22 @@ public class SourceInventoryScanTest {
         assertEquals(new TreeSet<String>(), using(PORT));
     }
 
+    /** TASK A20: no command, chat line, packet or chat click event reaches the module; the card's own click is the one way in. */
+    @Test
+    public void onlyListedClassesReachTheSpotifyModule() throws IOException {
+        Pattern reach = Pattern.compile("\\bSpotify\\s*\\.\\s*(get|KEYS)\\b|\\bSpotify(Controls|Helper|HelperFiles|Protocol|Ask)\\b"
+                + "|\\bimport\\s+(static\\s+)?com\\.bedwarsqol\\.spotify\\.(\\*|Spotify\\.)");
+        Set<String> outside = new TreeSet<String>();
+        for (String f : using(reach)) {
+            if (!f.startsWith("spotify/")) outside.add(f);
+        }
+        assertEquals(new TreeSet<String>(java.util.Arrays.asList(
+                "BedwarsQol.java", // the client tick and the four keys
+                "hud/LiveHudSource.java", // reads the song
+                "hud/SpotifyHud.java", // draws the card
+                "mixin/GuiChatMixin.java")), outside); // a left click on the card while the chat is open
+    }
+
     @Test
     public void theSpotifyModuleKeepsToItself() throws IOException {
         Pattern login = Pattern.compile("(?i)oauth|client_?secret|access_?token|api\\.spotify\\.com|accounts\\.spotify\\.com");
