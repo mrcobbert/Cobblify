@@ -3,8 +3,24 @@
 
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
+#[path = "../src/engine.rs"]
+mod engine;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/line.rs"]
+mod line;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
 #[path = "../src/mac/mod.rs"]
 mod mac;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/out.rs"]
+mod out;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../src/quiet.rs"]
+mod quiet;
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -32,9 +48,9 @@ fn main() {
     assert_eq!(s.play(), Ok(Play::Playing));
     assert_eq!(s.volume(), Ok(73));
 
-    s.set_volume(15).unwrap();
+    s.set_volume(15, true).unwrap();
     assert_eq!(s.volume(), Ok(15));
-    s.set_volume(200).unwrap();
+    s.set_volume(200, true).unwrap();
     assert_eq!(s.volume(), Ok(100), "never above 100");
 
     s.next().unwrap();
@@ -48,6 +64,8 @@ fn main() {
     assert_eq!(s.title(), Err(-1728), "Spotify's own error comes back as one");
     stand_in::STATE.lock().unwrap().fail = false;
 
+    as_the_engine_sees_it();
+
     // The owner's test, all of it: a fake skip arrives as a broadcast while it waits for one.
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -57,6 +75,58 @@ fn main() {
     assert_eq!(probe::steps(&s, true), 0);
     assert!(started.elapsed().as_secs() < 30, "the broadcast arrived");
     println!("mac_events: ok");
+}
+
+#[cfg(target_os = "macos")]
+fn as_the_engine_sees_it() {
+    use engine::Player;
+    use mac::events::Play;
+    use mac::player::{MacPlayer, MacVolumes};
+    use mac::stand_in::STATE;
+    use out::{Permission, State, Track};
+    use quiet::{Set, Volumes};
+
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut p = MacPlayer::new(tx, true);
+    let first = Track {
+        state: State::Paused,
+        title: "One \u{a7}c \"q\"".into(),
+        artist: "Björk".into(),
+        position: 12_500,
+        duration: 238_720,
+        previous: true,
+        toggle: true,
+        next: true,
+        permission: Permission::Granted,
+        art: "https://i.scdn.co/image/x".into(),
+    };
+    assert_eq!(p.read(), first);
+    p.press(line::Button::Next);
+    assert_eq!(p.read().title, "夜に駆ける");
+    p.press(line::Button::Toggle);
+    assert_eq!(p.read().state, State::Playing);
+    p.press(line::Button::Previous);
+
+    // A read that fails between two songs keeps the last one; a Spotify that never answers has none.
+    let last = p.read();
+    STATE.lock().unwrap().fail = true;
+    assert_eq!((p.read(), p.read(), p.read()), (last.clone(), last.clone(), last));
+    assert_eq!(p.read().state, State::None);
+    STATE.lock().unwrap().fail = false;
+    assert_eq!(p.read().state, State::Playing);
+    STATE.lock().unwrap().play = Play::Stopped;
+    assert_eq!(p.read().state, State::None);
+    STATE.lock().unwrap().play = Play::Playing;
+
+    let mut v = MacVolumes::default();
+    assert_eq!(v.set(1, 7_000), Set::Done);
+    assert_eq!(v.sessions()[0].level, 7_000);
+    v.hurry();
+    STATE.lock().unwrap().fail = true;
+    assert_eq!(v.sessions()[0].level, 7_000, "at the end the last level counts");
+    STATE.lock().unwrap().fail = false;
+    assert_eq!(v.set(1, 9_000), Set::Done);
+    assert_eq!(STATE.lock().unwrap().volume, 90);
 }
 
 #[cfg(not(target_os = "macos"))]

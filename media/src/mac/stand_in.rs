@@ -2,8 +2,11 @@
 //! same properties and commands, so everything but Spotify itself is exercised (`tests/mac_events.rs`). Test only.
 
 use super::events::*;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_void;
 use std::sync::Mutex;
+
+/// `Spotify::find` finds this process.
+pub static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct State {
     pub play: Play,
@@ -105,5 +108,6 @@ pub fn install() -> Spotify {
             assert_eq!(AEInstallEventHandler(SPOTIFY, code(id), command, i as *mut c_void, 0), 0);
         }
     }
-    Spotify::at(std::process::id() as c_int).unwrap()
+    INSTALLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    Spotify::find().unwrap()
 }

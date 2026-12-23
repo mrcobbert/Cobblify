@@ -1,0 +1,214 @@
+//! Spotify on macOS as the engine sees it: the song from Apple events when the player allowed them, else from Spotify's own
+//! broadcast (which has no cover, and nothing to control).
+
+use super::broadcast::Broadcast;
+use super::events::{Play, Spotify, NOT_ALLOWED, WOULD_ASK};
+use super::own;
+use crate::engine::{Player, ToSong};
+use crate::line::Button;
+use crate::out::{Permission, State, Track};
+use crate::quiet::{Level, Session, Set, Volumes};
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+pub enum News {
+    Broadcast(Broadcast),
+    /// The player answered the system's question.
+    Answered,
+}
+
+pub struct MacPlayer {
+    news: Sender<ToSong<News>>,
+    /// Ask for the permission once, when Spotify runs and nobody has decided yet.
+    ask: bool,
+    heard: Option<(Broadcast, Instant)>,
+    last: Track,
+    /// Reads that failed in a row.
+    failed: u32,
+}
+
+impl MacPlayer {
+    pub fn new(news: Sender<ToSong<News>>, ask: bool) -> MacPlayer {
+        MacPlayer { news, ask, heard: None, last: Track::default(), failed: 0 }
+    }
+
+    fn permission(&mut self, s: &Spotify) -> Permission {
+        if !own::is_own() {
+            return Permission::Unavailable;
+        }
+        match s.permission(false) {
+            0 => Permission::Granted,
+            NOT_ALLOWED => Permission::Denied,
+            WOULD_ASK => {
+                if std::mem::take(&mut self.ask) {
+                    let tx = self.news.clone();
+                    // The question stays up until it is answered; the song goes on meanwhile.
+                    std::thread::spawn(move || {
+                        if let Some(s) = Spotify::find() {
+                            s.permission(true);
+                        }
+                        let _ = tx.send(ToSong::News(News::Answered));
+                    });
+                }
+                Permission::Undecided
+            }
+            _ => Permission::Undecided, // Spotify is just starting or closing
+        }
+    }
+
+    fn from_broadcast(&self, permission: Permission) -> Track {
+        let Some((b, at)) = &self.heard else {
+            return Track { permission, ..Track::default() };
+        };
+        let state = match b.state.as_str() {
+            "Playing" => State::Playing,
+            "Paused" => State::Paused,
+            _ => return Track { permission, ..Track::default() },
+        };
+        let mut position = (b.position.max(0.0) * 1000.0) as u64;
+        if state == State::Playing {
+            position += at.elapsed().as_millis() as u64;
+        }
+        let duration = b.duration.max(0.0) as u64;
+        Track {
+            state,
+            title: b.title.clone(),
+            artist: if b.artist.trim().is_empty() { b.album.clone() } else { b.artist.clone() },
+            position: position.min(duration),
+            duration,
+            permission,
+            ..Track::default()
+        }
+    }
+
+    fn ask_spotify(s: &Spotify) -> Result<Track, i32> {
+        let state = match s.play()? {
+            Play::Playing => State::Playing,
+            Play::Paused => State::Paused,
+            Play::Stopped => return Ok(Track { permission: Permission::Granted, ..Track::default() }),
+        };
+        let id = s.id()?;
+        let ad = id.starts_with("spotify:ad:");
+        let duration = s.duration()?.max(0.0) as u64;
+        let mut artist = s.artist()?;
+        if artist.trim().is_empty() {
+            artist = s.album().unwrap_or_default(); // a podcast's show
+        }
+        Ok(Track {
+            state,
+            title: s.title()?,
+            artist,
+            position: ((s.position()?.max(0.0) * 1000.0) as u64).min(duration),
+            duration,
+            previous: !ad,
+            toggle: true,
+            next: !ad,
+            permission: Permission::Granted,
+            art: s.art().unwrap_or_default(),
+        })
+    }
+}
+
+impl Player for MacPlayer {
+    type News = News;
+
+    fn news(&mut self, news: News) {
+        if let News::Broadcast(b) = news {
+            self.heard = Some((b, Instant::now()));
+        }
+    }
+
+    fn press(&mut self, button: Button) {
+        let Some(s) = Spotify::find() else {
+            return;
+        };
+        let _ = match button {
+            Button::Previous => s.previous(),
+            Button::Toggle => s.toggle(),
+            Button::Next => s.next(),
+        };
+    }
+
+    fn read(&mut self) -> Track {
+        let Some(s) = Spotify::find() else {
+            // Anybody can send a broadcast: without the app there is no song.
+            self.heard = None;
+            self.last = Track::default();
+            return Track::default();
+        };
+        let permission = self.permission(&s);
+        if permission != Permission::Granted {
+            return self.from_broadcast(permission);
+        }
+        match Self::ask_spotify(&s) {
+            Ok(t) => {
+                self.failed = 0;
+                self.last = t.clone();
+                t
+            }
+            // Between two songs a read can fail; a Spotify that never answers has no song.
+            Err(_) => {
+                self.failed += 1;
+                if self.failed > 3 {
+                    self.last = Track { permission, ..Track::default() };
+                }
+                self.last.clone()
+            }
+        }
+    }
+
+    fn wait(&self) -> Duration {
+        Duration::from_secs(if self.failed > 0 { 1 } else { 5 })
+    }
+}
+
+/// Spotify's own volume: one level for the whole app.
+#[derive(Default)]
+pub struct MacVolumes {
+    /// The level read last, for an end at which Spotify does not answer in time.
+    last: Option<Level>,
+    end: bool,
+}
+
+const ONLY: u64 = 1;
+
+impl MacVolumes {
+    fn spotify(&self) -> Option<Spotify> {
+        let s = Spotify::find()?.hurried(self.end);
+        (s.permission(false) == 0).then_some(s)
+    }
+}
+
+impl Volumes for MacVolumes {
+    fn sessions(&mut self) -> Vec<Session> {
+        let Some(s) = self.spotify() else {
+            self.last = None;
+            return Vec::new();
+        };
+        match s.volume() {
+            Ok(v) => self.last = Some(Level::from(v) * 100),
+            Err(_) if self.end => {}
+            Err(_) => self.last = None,
+        }
+        self.last.map(|level| Session { id: ONLY, instance: ONLY, level }).into_iter().collect()
+    }
+
+    fn set(&mut self, _: u64, level: Level) -> Set {
+        let Some(s) = self.spotify() else {
+            return Set::Unsure;
+        };
+        let percent = ((level + 50) / 100).min(100) as u8;
+        // At the end it is sent first of all, in case no answer comes before this program is gone.
+        if self.end {
+            let _ = s.set_volume(percent, false);
+        }
+        match s.set_volume(percent, true) {
+            Ok(()) => Set::Done,
+            Err(_) => Set::Unsure,
+        }
+    }
+
+    fn hurry(&mut self) {
+        self.end = true;
+    }
+}

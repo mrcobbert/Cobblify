@@ -6,8 +6,10 @@ use std::ffi::{c_int, c_void};
 
 pub const BUNDLE_ID: &str = "com.spotify.client";
 
-/// Two seconds, in the system's sixtieths.
-const TIMEOUT_TICKS: i64 = 120;
+/// In the system's sixtieths of a second.
+const TICKS: i64 = 60;
+/// Nobody waits for the answer.
+const NO_REPLY: i32 = 0x01;
 const NEVER_ASK: i32 = 0x0002_0000;
 const NEVER_INTERACT: i32 = 0x10;
 const WAIT_REPLY: i32 = 0x03;
@@ -102,16 +104,28 @@ pub enum Play {
 /// The running Spotify app.
 pub struct Spotify {
     target: Owned,
+    /// The longest wait for one answer, in ticks.
+    limit: i64,
 }
 
 impl Spotify {
     /// The app, if it is running now.
     pub fn find() -> Option<Spotify> {
+        #[cfg(feature = "stand-in")]
+        if super::stand_in::INSTALLED.load(std::sync::atomic::Ordering::Relaxed) {
+            return Spotify::at(std::process::id() as c_int);
+        }
         Spotify::at(cf::running_app(BUNDLE_ID)?)
     }
 
     pub(super) fn at(pid: c_int) -> Option<Spotify> {
-        Some(Spotify { target: Owned::new(TYPE_PID, &pid.to_ne_bytes()).ok()? })
+        Some(Spotify { target: Owned::new(TYPE_PID, &pid.to_ne_bytes()).ok()?, limit: 2 * TICKS })
+    }
+
+    /// For the volume worker, and faster still once the game is gone.
+    pub fn hurried(mut self, end: bool) -> Spotify {
+        self.limit = if end { 2 * TICKS / 5 } else { TICKS };
+        self
     }
 
     /// 0 allowed, [`WOULD_ASK`], [`NOT_ALLOWED`], [`NOT_OWN`] or the system's code (-600: Spotify just closed). With `ask`, the system may show its question, and
@@ -124,13 +138,13 @@ impl Spotify {
     }
 
     /// The one way out for an Apple event.
-    fn send(&self, event: &Owned) -> Result<Owned, i32> {
+    fn send(&self, event: &Owned, wait: bool) -> Result<Owned, i32> {
         if !own::is_own() {
             return Err(NOT_OWN);
         }
         let mut reply = Owned(Desc::null());
-        let mode = WAIT_REPLY | NEVER_INTERACT | NEVER_ASK;
-        let e = unsafe { AESendMessage(&event.0, &mut reply.0, mode, TIMEOUT_TICKS) };
+        let mode = NEVER_INTERACT | NEVER_ASK | if wait { WAIT_REPLY } else { NO_REPLY };
+        let e = unsafe { AESendMessage(&event.0, &mut reply.0, mode, self.limit) };
         if e != 0 {
             return Err(e);
         }
@@ -168,7 +182,7 @@ impl Spotify {
         let mut e = self.event(CORE, code(b"getd"))?;
         let what = Self::property(path)?;
         match unsafe { AEPutParamDesc(&mut e.0, DIRECT, &what.0) } {
-            0 => self.send(&e),
+            0 => self.send(&e, true),
             err => Err(err.into()),
         }
     }
@@ -223,7 +237,8 @@ impl Spotify {
         Ok(int(&r, DIRECT).unwrap_or(0).clamp(0, 100) as u8)
     }
 
-    pub fn set_volume(&self, level: u8) -> Result<(), i32> {
+    /// With `wait`, Ok means Spotify has done it; without, only that it was sent.
+    pub fn set_volume(&self, level: u8, wait: bool) -> Result<(), i32> {
         let mut e = self.event(CORE, code(b"setd"))?;
         let what = Self::property(&[b"pVol"])?;
         let level = i32::from(level.min(100));
@@ -236,11 +251,11 @@ impl Spotify {
         if err != 0 {
             return Err(err.into());
         }
-        self.send(&e).map(|_| ())
+        self.send(&e, wait).map(|_| ())
     }
 
     fn press(&self, id: &[u8; 4]) -> Result<(), i32> {
-        self.send(&self.event(SPOTIFY, code(id))?).map(|_| ())
+        self.send(&self.event(SPOTIFY, code(id))?, true).map(|_| ())
     }
 
     pub fn next(&self) -> Result<(), i32> {
@@ -284,6 +299,7 @@ fn text(d: &Owned, key: u32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
     use super::*;
 
     #[test]
@@ -307,7 +323,7 @@ mod tests {
         let me = Spotify::at(std::process::id() as c_int).unwrap();
         assert_eq!(me.permission(true), NOT_OWN);
         assert_eq!(me.next(), Err(NOT_OWN));
-        assert_eq!(me.set_volume(20), Err(NOT_OWN));
+        assert_eq!(me.set_volume(20, true), Err(NOT_OWN));
         assert_eq!(me.volume(), Err(NOT_OWN));
     }
 }

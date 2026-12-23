@@ -42,7 +42,7 @@ fn changed(what: &str, sent: Result<(), i32>, took: Option<u128>) {
 }
 
 /// `full`: all steps. Otherwise only lines 1 to 3 without asking (the check of a changed helper). Exit code 0: every step ran.
-pub fn run(full: bool, restarted: bool) -> u8 {
+pub fn run(full: bool, restarted: bool) -> i32 {
     say("1 replaced itself at start", yes(restarted));
     say("1 own responsible process", yes(own::is_own()));
     if !own::is_own() {
@@ -56,7 +56,7 @@ pub fn run(full: bool, restarted: bool) -> u8 {
     steps(&spotify, full)
 }
 
-pub fn steps(spotify: &Spotify, full: bool) -> u8 {
+pub fn steps(spotify: &Spotify, full: bool) -> i32 {
     let before = spotify.permission(false);
     say("2 permission before", before);
     if !full {
@@ -103,10 +103,10 @@ pub fn steps(spotify: &Spotify, full: bool) -> u8 {
         Ok(old) => {
             let quiet = (u32::from(old) * 20 + 50) / 100;
             let quiet = if old > 0 { quiet.max(1) } else { 0 } as u8;
-            let set = spotify.set_volume(quiet);
+            let set = spotify.set_volume(quiet, true);
             std::thread::sleep(Duration::from_millis(1500));
             let low = spotify.volume();
-            let back = spotify.set_volume(old);
+            let back = spotify.set_volume(old, true);
             std::thread::sleep(Duration::from_millis(300));
             let end = spotify.volume();
             say("5b volume", format!("was {old}; set {quiet} {}, read {low:?}; set {old} {}, read {end:?}", code(&set), code(&back)));
