@@ -47,10 +47,26 @@ case "$(uname -s)" in
     mv "$app" "$dist/"
     out="$dist/Cobblify Music Helper.app/Contents/MacOS/cobblify-media"
     ;;
+  MINGW* | MSYS* | CYGWIN*)
+    target_dir="${CARGO_TARGET_DIR:-$here/target}"
+    case "$target_dir" in
+      /* | [A-Za-z]:[\\/]*) ;;
+      *) target_dir="$PWD/$target_dir" ;;
+    esac
+    # DEPENDENTLOADFLAG: the program's own libraries come from System32 only, never from the folder it lies in.
+    # crt-static: nothing to install first.
+    export CARGO_TARGET_DIR="$target_dir"
+    export RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/DEPENDENTLOADFLAG:0x800 --remap-path-prefix=$(cygpath -w "$here")=cobblify --remap-path-prefix=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")=cargo"
+    unset CARGO_ENCODED_RUSTFLAGS
+    cargo build --release --locked --manifest-path "$here/Cargo.toml"
+    mkdir -p "$dist"
+    cp -f "$target_dir/release/cobblify-media.exe" "$dist/cobblify-media.exe"
+    out="$dist/cobblify-media.exe"
+    ;;
   *)
     echo "build.sh: unsupported OS $(uname -s)" >&2
     exit 1
     ;;
 esac
 
-echo "built $out ($(wc -c <"$out" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$out" | cut -d' ' -f1))"
+echo "built $out ($(wc -c <"$out" | tr -d ' ') bytes, sha256 $( (shasum -a 256 "$out" 2>/dev/null || sha256sum "$out") | cut -d' ' -f1))"
