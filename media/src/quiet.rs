@@ -307,18 +307,22 @@ impl Quiet {
         Ok(())
     }
 
-    /// The player's own level for all of Spotify; ends quiet there.
+    /// The player's own level for all of Spotify; ends quiet there. The record is told first: a session that does not take the
+    /// level now, or is not there, is owed the new one.
     pub fn volume(&mut self, v: &mut dyn Volumes, level: Level) -> io::Result<()> {
         let _step = self.lock()?;
         let mut r = self.load();
+        let level = level.min(FULL);
+        r.active = false;
+        r.entries.iter_mut().for_each(|e| e.old = level);
+        self.save(&r)?;
         let all = self.look(v)?;
         for s in &all {
-            self.put(v, s.instance, level.min(FULL))?;
-            if let Some(i) = r.find(s, &all) {
+            let done = self.put(v, s.instance, level)? == Set::Done;
+            if let Some(i) = r.find(s, &all).filter(|_| done) {
                 r.entries.remove(i);
             }
         }
-        r.active = false;
         self.save(&r)?;
         self.owner = None;
         Ok(())
@@ -480,6 +484,31 @@ mod tests {
         assert_eq!(v.levels(), [4_000, 4_000]);
     }
 
+    /// Code review 2, I1: the slider's level does not arrive. It is tried again, and the low level never stays.
+    #[test]
+    fn a_slider_that_fails_still_ends_quiet() {
+        let (d, mut v) = (Dir::new(), Fake::of(&[10_000]));
+        let mut q = d.quiet();
+        q.on(&mut v).unwrap();
+        v.1 = true; // Spotify does not take it
+        q.volume(&mut v, 6_000).unwrap();
+        assert_eq!(v.levels(), [2_000]);
+        assert!(!q.is_on() && !d.clean(), "still owed");
+        v.1 = false;
+        q.tick(&mut v).unwrap();
+        assert_eq!(v.levels(), [6_000], "the player's level, not the old one");
+        assert!(d.clean());
+
+        // nor can Spotify be seen at that moment
+        q.on(&mut v).unwrap();
+        let gone = v.0.remove(0);
+        q.volume(&mut v, 4_000).unwrap();
+        v.0.push(gone);
+        q.end(&mut v).unwrap();
+        assert_eq!(v.levels(), [4_000]);
+        assert!(d.clean());
+    }
+
     #[test]
     fn a_new_output_is_lowered_and_a_removed_one_comes_back_later() {
         let (d, mut v) = (Dir::new(), Fake::of(&[10_000]));
@@ -610,6 +639,30 @@ mod tests {
                 q.end(&mut v).unwrap();
                 assert_eq!(v.levels(), [10_000, 5_000], "scene {scene}, stopped after {stop}");
                 assert!(d.clean(), "scene {scene}, stopped after {stop}");
+            }
+        }
+    }
+
+    /// The slider, stopped or killed at any step: the old levels or the player's, never the low ones.
+    #[test]
+    fn a_slider_cut_short_never_leaves_it_low() {
+        for killed in [false, true] {
+            for stop in 0..8 {
+                let (d, mut v) = (Dir::new(), Fake::of(&[10_000, 5_000]));
+                let mut q = d.quiet();
+                q.on(&mut v).unwrap();
+                q.die_after = Some(stop);
+                let _ = q.volume(&mut v, 4_000);
+                q.die_after = None;
+                if killed {
+                    q = d.quiet();
+                    q.tick(&mut v).unwrap();
+                } else {
+                    q.end(&mut v).unwrap();
+                }
+                let want = if stop == 0 { [10_000, 5_000] } else { [4_000, 4_000] };
+                assert_eq!(v.levels(), want, "stopped after {stop}, killed {killed}");
+                assert!(d.clean(), "stopped after {stop}, killed {killed}");
             }
         }
     }
