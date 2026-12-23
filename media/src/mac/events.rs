@@ -122,7 +122,8 @@ impl Spotify {
     pub fn find() -> Option<Spotify> {
         #[cfg(feature = "stand-in")]
         if super::stand_in::INSTALLED.load(std::sync::atomic::Ordering::Relaxed) {
-            return Spotify::at(std::process::id() as c_int);
+            let closed = super::stand_in::STATE.lock().unwrap().closed;
+            return if closed { None } else { Spotify::at(std::process::id() as c_int) };
         }
         Spotify::at(cf::running_app(BUNDLE_ID)?)
     }
@@ -142,6 +143,19 @@ impl Spotify {
     pub fn permission(&self, ask: bool) -> i32 {
         if !own::is_own() {
             return NOT_OWN;
+        }
+        #[cfg(feature = "stand-in")]
+        {
+            let mut s = super::stand_in::STATE.lock().unwrap();
+            if s.permission != 0 {
+                let said = s.permission;
+                if ask {
+                    s.asked += 1;
+                    s.permission = 0;
+                    return 0;
+                }
+                return said;
+            }
         }
         unsafe { AEDeterminePermissionToAutomateTarget(&self.target.0, ANY, ANY, ask.into()) }
     }
@@ -322,13 +336,10 @@ mod tests {
         assert_eq!({ p.0.kind }, TYPE_OBJECT);
     }
 
-    /// `cargo test` runs under a terminal or an agent, so the test process is not its own responsible process unless
-    /// something above it made it so: then there is nothing to show here.
+    /// `cargo test` was never restarted by [`own::begin`].
     #[test]
     fn nothing_is_sent_or_asked_by_a_process_that_is_not_its_own() {
-        if own::is_own() {
-            return;
-        }
+        assert!(!own::is_own());
         let me = Spotify::at(std::process::id() as c_int).unwrap();
         assert_eq!(me.permission(true), NOT_OWN);
         assert_eq!(me.next(), Err(NOT_OWN));

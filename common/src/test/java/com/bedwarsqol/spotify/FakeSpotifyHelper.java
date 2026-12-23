@@ -13,6 +13,11 @@ public final class FakeSpotifyHelper {
 
     static final String TITLE = "Marker title 7391";
 
+    /** The Mac before the player answered: the song from Spotify's broadcast, and nothing to control. */
+    static final String UNDECIDED = "{\"state\":\"playing\",\"title\":\"" + TITLE + "\",\"artist\":\"Marker artist\","
+            + "\"position\":1000,\"duration\":60000,\"volume\":-1,\"quiet\":false,\"previous\":false,\"toggle\":false,"
+            + "\"next\":false,\"permission\":\"undecided\",\"art\":\"\"}";
+
     private FakeSpotifyHelper() {}
 
     static String song(String state, int volume, boolean quiet) {
@@ -55,10 +60,14 @@ public final class FakeSpotifyHelper {
             say("[]");
             say("\u0000\u00ff\ufffd");
         }
-        say(song("playing", 70, false));
+        boolean undecided = mode.equals("undecided");
+        say(undecided ? UNDECIDED : song("playing", 70, false));
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
         for (String line; (line = in.readLine()) != null; ) {
             note(log, line);
+            if (undecided && line.equals("ask")) {
+                say(song("playing", 70, false));
+            }
             if (line.startsWith("quiet ")) {
                 say(song("playing", line.endsWith("on") ? 14 : 70, line.endsWith("on")));
             }

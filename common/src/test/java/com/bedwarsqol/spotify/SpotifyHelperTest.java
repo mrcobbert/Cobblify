@@ -96,7 +96,7 @@ public class SpotifyHelperTest {
     public void aSongAndTheCommands() throws Exception {
         SpotifyHelper h = with("good");
         assertFalse(h.song().visible());
-        h.start(false, System.nanoTime());
+        h.start(System.nanoTime());
         until("the song", () -> h.song().visible());
         assertEquals(FakeSpotifyHelper.TITLE, h.song().title);
         assertEquals(70, h.song().volume);
@@ -114,7 +114,7 @@ public class SpotifyHelperTest {
     public void junkIsNothing() throws Exception {
         for (String mode : new String[]{"junk", "flood"}) {
             SpotifyHelper h = with(mode);
-            h.start(false, System.nanoTime());
+            h.start(System.nanoTime());
             until(mode, () -> h.song().visible());
             h.stop();
         }
@@ -124,7 +124,7 @@ public class SpotifyHelperTest {
     public void threeRestartsAndNoMore() throws Exception {
         SpotifyHelper h = with("crash");
         long now = System.nanoTime();
-        h.start(false, now);
+        h.start(now);
         for (long wait : new long[]{2, 10, 30}) {
             until("started", () -> !processes.isEmpty());
             int n = processes.size();
@@ -149,7 +149,7 @@ public class SpotifyHelperTest {
     public void aSilentOneIsKilled() throws Exception {
         SpotifyHelper h = with("silent");
         long now = System.nanoTime();
-        h.start(false, now);
+        h.start(now);
         until("started", () -> !processes.isEmpty());
         for (int s = 1; s <= 14; s++) {
             h.tick(now + s * SECOND);
@@ -164,7 +164,7 @@ public class SpotifyHelperTest {
     public void aComputerThatSleptIsNotASilentHelper() throws Exception {
         SpotifyHelper h = with("silent");
         long now = System.nanoTime();
-        h.start(false, now);
+        h.start(now);
         until("started", () -> !processes.isEmpty());
         h.tick(now + SECOND);
         now += 8 * 3600 * SECOND;
@@ -180,7 +180,7 @@ public class SpotifyHelperTest {
     @Test
     public void oneThatDoesNotGoIsKilled() throws Exception {
         SpotifyHelper h = with("stays");
-        h.start(false, System.nanoTime());
+        h.start(System.nanoTime());
         until("the song", () -> h.song().visible());
         long start = System.nanoTime();
         h.stop();
@@ -192,7 +192,7 @@ public class SpotifyHelperTest {
     public void anotherVersionIsNotStartedAgain() throws Exception {
         SpotifyHelper h = with("other");
         long now = System.nanoTime();
-        h.start(false, now);
+        h.start(now);
         until("started", () -> !processes.isEmpty());
         untilOver();
         h.tick(now);
@@ -210,7 +210,7 @@ public class SpotifyHelperTest {
         }, command -> {
             throw new AssertionError("nothing to start");
         });
-        none.start(false, 0);
+        none.start(0);
         until("asked", () -> {
             none.tick(0);
             return !none.active();
@@ -221,7 +221,7 @@ public class SpotifyHelperTest {
         SpotifyHelper blocked = new SpotifyHelper(() -> Collections.singletonList("x"), command -> {
             throw new IOException("access denied " + FakeSpotifyHelper.TITLE);
         });
-        blocked.start(false, 0);
+        blocked.start(0);
         blocked.send(SpotifyProtocol.NEXT);
         assertFalse(blocked.song().visible());
         assertNull(blocked.takeCover());
@@ -231,8 +231,8 @@ public class SpotifyHelperTest {
     @Test
     public void itsArguments() throws Exception {
         SpotifyHelper h = with("good");
-        h.start(true, 0);
-        until("asks", () -> log().contains("start [--ask]"));
+        h.start(0);
+        until("starts", () -> log().contains("start []"));
         h.stop();
         h.restore(0);
         until("restores", () -> log().contains("start [--restore]"));

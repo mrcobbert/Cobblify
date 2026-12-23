@@ -35,7 +35,7 @@ public final class SpotifyHelper {
         Process start(List<String> command) throws IOException;
     }
 
-    private enum Kind { NORMAL, ASK, RESTORE }
+    private enum Kind { NORMAL, RESTORE }
 
     static final int LINE = 4096;
     private static final long SILENCE = 15_000_000_000L;
@@ -87,13 +87,13 @@ public final class SpotifyHelper {
         return out;
     }
 
-    /** Starts it, or starts it anew. {@code ask}: on macOS it may put the system's question on screen, once. */
-    public void start(boolean ask, long now) {
+    /** Starts it, or starts it anew. */
+    public void start(long now) {
         end();
         wanted = true;
         startAt = now;
         tickedAt = now;
-        run = new Run(ask ? Kind.ASK : Kind.NORMAL, now);
+        run = new Run(Kind.NORMAL, now);
     }
 
     /** Only puts back what a killed helper left of quiet, then goes by itself. */
@@ -187,9 +187,7 @@ public final class SpotifyHelper {
                     return;
                 }
                 command = new ArrayList<String>(command);
-                if (kind == Kind.ASK) {
-                    command.add("--ask");
-                } else if (kind == Kind.RESTORE) {
+                if (kind == Kind.RESTORE) {
                     command.add("--restore");
                 }
                 final Process p;

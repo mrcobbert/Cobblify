@@ -3,6 +3,7 @@ package com.bedwarsqol.spotify;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.settings.KeyBinding;
 import org.junit.After;
@@ -80,13 +81,17 @@ public class SpotifyTest {
     }
 
     private void make(String os) throws Exception {
+        make(os, "good");
+    }
+
+    private void make(String os, final String mode) throws Exception {
         spotify = new Spotify(os, tmp.getRoot());
         final String java = new File(System.getProperty("java.home"), "bin/java").getAbsolutePath();
         Field helper = Spotify.class.getDeclaredField("helper");
         helper.setAccessible(true);
         helper.set(spotify, new SpotifyHelper(
                 () -> Arrays.asList(java, "-Xshare:auto", "-cp", System.getProperty("java.class.path"),
-                        FakeSpotifyHelper.class.getName(), "good", log.getAbsolutePath()),
+                        FakeSpotifyHelper.class.getName(), mode, log.getAbsolutePath()),
                 command -> {
                     starts.add(new ArrayList<String>(command.subList(7, command.size())));
                     Process p = new ProcessBuilder(command).start();
@@ -164,20 +169,33 @@ public class SpotifyTest {
     }
 
     @Test
-    public void switchedOnItStartsAtOnceAndOnlyTheMacMayAsk() throws Exception {
-        tick();
-        BedwarsQol.config.spotifyEnabled = true;
-        until("started", () -> !starts.isEmpty());
-        assertEquals(Collections.singletonList("--ask"), starts.get(0));
-
-        starts.clear();
-        BedwarsQol.config.spotifyEnabled = false;
-        tick();
-        make("windows 11");
-        tick();
-        BedwarsQol.config.spotifyEnabled = true;
-        until("started", () -> !starts.isEmpty());
-        assertEquals(Collections.<String>emptyList(), starts.get(0));
+    public void switchedOnItStartsAtOnceAndOnlyTheMacAsksInAMenuWithoutLosingTheSong() throws Exception {
+        for (String os : new String[] {"mac os x", "windows 11"}) {
+            starts.clear();
+            make(os, "undecided");
+            tick();
+            BedwarsQol.config.spotifyEnabled = true;
+            mc.currentScreen = null;
+            until("the song", () -> spotify.song().visible());
+            for (int i = 0; i < 20; i++) {
+                tick();
+                Thread.sleep(2);
+            }
+            assertEquals("not in play", Collections.emptyList(), commands());
+            mc.currentScreen = new GuiIngameMenu();
+            boolean mac = os.startsWith("mac");
+            if (mac) until("the buttons", () -> spotify.song().controls());
+            for (int i = 0; i < 20; i++) {
+                assertTrue("the song stays", spotify.song().visible());
+                tick();
+                Thread.sleep(2);
+            }
+            assertEquals(mac ? Collections.singletonList("ask") : Collections.emptyList(), commands());
+            assertEquals("never started again", Collections.singletonList(Collections.<String>emptyList()), starts);
+            BedwarsQol.config.spotifyEnabled = false;
+            until("it ends", () -> commands().contains("end"));
+            assertTrue(log.delete());
+        }
     }
 
     @Test

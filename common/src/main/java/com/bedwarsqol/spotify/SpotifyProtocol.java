@@ -26,6 +26,8 @@ public final class SpotifyProtocol {
     public static final String PREVIOUS = "previous";
     public static final String TOGGLE = "toggle";
     public static final String NEXT = "next";
+    /** macOS may put its permission question now, if it is still open. */
+    public static final String ASK = "ask";
 
     /** One understood line. */
     public static final class Line {
