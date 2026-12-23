@@ -5,11 +5,19 @@
 #
 # The Mac program must have the same bytes in every release: macOS ties the player's permission to them. So it is built with
 # rustc alone (it uses no crates), a pinned compiler and SDK, and linker flags that keep the build folder out of the result.
+# The result must match mac-helper.sha256. After a wanted change of the source: bash media/build.sh --update-pin
 # COBBLIFY_MEDIA_BUNDLE_ID gives a test copy its own identity, so a test never touches the real helper's permission.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 dist="$here/dist"
+pin="$here/mac-helper.sha256"
+update_pin=""
+case "${1:-}" in
+  "") ;;
+  --update-pin) update_pin=1 ;;
+  *) echo "usage: build.sh [--update-pin]" >&2; exit 2 ;;
+esac
 pinned_rustc="1.98.1"
 pinned_sdk="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
 
@@ -42,6 +50,15 @@ case "$(uname -s)" in
     lipo -create -output "$app/Contents/MacOS/cobblify-media" "$work/aarch64/cobblify-media" "$work/x86_64/cobblify-media"
     codesign --force --sign - --options runtime --timestamp=none --entitlements bundle/entitlements.plist "$app"
     codesign --verify --strict "$app"
+    if [ -z "${COBBLIFY_MEDIA_BUNDLE_ID:-}" ]; then
+      # The program's signature seals Info.plist, the entitlements and the resources, so its digest stands for the whole bundle.
+      sum="$(shasum -a 256 "$app/Contents/MacOS/cobblify-media" | cut -d' ' -f1)"
+      [ -z "$update_pin" ] || echo "$sum" > "$pin"
+      if [ "$sum" != "$(cat "$pin")" ]; then
+        echo "build.sh: the Mac helper is $sum, but mac-helper.sha256 says $(cat "$pin")" >&2
+        exit 1
+      fi
+    fi
     mkdir -p "$dist"
     rm -rf "$dist/Cobblify Music Helper.app"
     mv "$app" "$dist/"

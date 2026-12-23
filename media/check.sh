@@ -4,6 +4,7 @@
 #      on macOS nothing but this folder
 #   2. no way to the network, and no other program is started, anywhere in the source
 #   3. the test-only stand-in for Spotify is in no release build
+#   4. the built Mac helper is the pinned one, properly signed, with one entitlement: Apple events
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -49,6 +50,16 @@ for program in "$here/dist/cobblify-media.exe" "$here/dist/Cobblify Music Helper
   [ -f "$program" ] || continue
   if LC_ALL=C grep -aq 'COBBLIFY_FAKE_SPOTIFY' "$program"; then bad "$program holds the stand-in"; fi
 done
+
+# --- 4. the Mac helper ---
+app="$here/dist/Cobblify Music Helper.app"
+if [ -d "$app" ]; then
+  [ "$(shasum -a 256 "$app/Contents/MacOS/cobblify-media" | cut -d' ' -f1)" = "$(cat "$here/mac-helper.sha256")" ] \
+    || bad "the Mac helper in dist/ is not the one in mac-helper.sha256"
+  codesign --verify --strict "$app" || bad "the Mac helper's signature"
+  keys="$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -o - - | tr -d ' \n')"
+  [ "$keys" = '{"com.apple.security.automation.apple-events":true}' ] || bad "the Mac helper's entitlements: $keys"
+fi
 
 [ "$fail" = 0 ] || exit 1
 echo "check.sh: ok ($(locked "$here/Cargo.lock" | wc -l | tr -d ' ') locked libraries, all of them also in the encoder's)"
