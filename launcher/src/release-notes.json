@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.20.0-dev.141",
+    "channel": "dev",
+    "date": "2026-12-22",
+    "sections": [
+      ["New", [
+        "Rewind: choose how many games are saved. Games Kept, in Rewind's settings, goes from 10 to 100, then Unlimited. A game is about 3 MB."
+      ]],
+      ["Changes", [
+        "Rewind now saves your 50 newest games instead of 10, unless you pick another number. Starred games are still kept forever and do not count."
+      ]],
+      ["Good to know", [
+        "If you lower the number, the extra older games are deleted when your next game ends, or the next time you start Minecraft and join a server."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.140",
     "channel": "dev",
     "date": "2026-12-21",
