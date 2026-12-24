@@ -59,6 +59,10 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     /** The world's meshes are up since the last rebuild. */
     private boolean terrain = true;
     private long terrainMs = -1;
+    private long rebuildMs;
+    /** The last rebuild's numbers (the log's line, also read by cobdev). */
+    private String report = "";
+    private boolean reported = true;
 
     private ScrubPictures() {
     }
@@ -120,6 +124,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
             rebuilds = s.rebuilds();
             terrain = false;
             terrainMs = -1;
+            rebuildMs = seenMs;
+            reported = false;
         }
         hold(s.holding());
         if (!on && !held && terrain) {
@@ -152,6 +158,12 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
             }
             cover(tick);
             return;
+        }
+        if (!reported) {
+            reported = true;
+            report = "ms=" + (nowMs() - rebuildMs) + " firstDrawnMs=" + (terrainMs - rebuildMs) + " stills="
+                    + index.size() + " tick=" + run;
+            com.bedwarsqol.feature.DiagLog.log("rewind-watch: rebuilt in view " + report);
         }
         if (s.renderTimeUs() != lastUs) {
             lastUs = s.renderTimeUs();

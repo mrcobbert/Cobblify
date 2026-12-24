@@ -7595,7 +7595,7 @@ def smoke_rewind_export_ui(s, cfg, mode):
         time.sleep(0.6)
         ui = rwu_until(s, lambda u: u.get("handle1") and u.get("panel"))
 
-        # U3: a drag of the end handle moves it and never seeks
+        # U3: a drag of the end handle moves it, and the picture is the range's last frame
         h0, h1 = ui["handle0"], ui["handle1"]
         before = ui.get("range")
         x0, x1, y = h0[0] + h0[2] / 2, h1[0] + h1[2] / 2, int(h1[1] + h1[3] / 2)
@@ -7607,9 +7607,9 @@ def smoke_rewind_export_ui(s, cfg, mode):
         time.sleep(0.4)
         ui = rwu_until(s, lambda u: u.get("range") and u["range"][1] < before[1])
         after = ui.get("range") or before
-        s.check("U3 dragging the end handle moves the end only, at least 1 s after the start, and does not seek",
+        s.check("U3 dragging the end handle moves the end only, at least 1 s after the start, and shows its last frame",
                 after[0] == before[0] and before[1] > after[1] >= after[0] + 1000000
-                and ui.get("playheadUs") == playhead and ui.get("paused") is True,
+                and after[1] - 100000 <= ui.get("playheadUs", -1) < after[1] and ui.get("paused") is True,
                 {"before": before, "after": after, "playheadUs": [playhead, ui.get("playheadUs")]})
         rwu_shot(s, "handle-drag")
 
