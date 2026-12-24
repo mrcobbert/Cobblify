@@ -1421,20 +1421,45 @@ public class PlaybackSessionTest {
         final StillIndex index = new StillIndex(100);
         final List<Long> taken = new ArrayList<Long>();
         long from;
+        boolean covering;
 
         @Override
         public boolean wants(long ticksRun) {
             return ticksRun >= from && index.wants(ticksRun);
         }
 
+        @Override
+        public boolean covering() {
+            return covering;
+        }
+
         void frame() {
             loop.frame(0);
-            if (session.holding() && !session.skipWorldDraw() && wants(session.ticks().ticksRun())) {
+            if (session.state() == PlaybackSession.State.CATCHING_UP && !session.skipWorldDraw()
+                    && wants(session.ticks().ticksRun())) {
                 long t = session.ticks().ticksRun();
                 index.put(t, t);
                 taken.add(t);
             }
         }
+    }
+
+    @Test
+    public void playWaitsWhileTheRebuiltWorldIsStillCovered() {
+        watching();
+        Viewer v = new Viewer();
+        v.from = Long.MAX_VALUE;
+        session.rebuildInView(v);
+        seekAndSettle(100);
+        session.setPaused(false);
+        v.covering = true;
+        for (int i = 0; i < 20; i++) loop.frame(1);
+        assertEquals("nothing goes by unseen", 100, session.ticks().ticksRun());
+        assertFalse("play stays pressed", session.ticks().paused());
+        v.covering = false;
+        for (int i = 0; i < 20; i++) loop.frame(1);
+        assertTrue(session.ticks().ticksRun() > 110);
+        assertTrue("and none of the wait is caught up", session.ticks().ticksRun() < 125);
     }
 
     @Test
@@ -1461,7 +1486,7 @@ public class PlaybackSessionTest {
         for (long t = 60; t < 100; t += StillIndex.EVERY) want.add(t);
         assertEquals(want, v.taken);
 
-        // over what has stills it runs straight through; forward it plays in view as ever
+        // over what has stills it runs straight through; forward it stops for them too, without a rebuild
         v.taken.clear();
         session.seekTo(80);
         v.frame();
@@ -1469,8 +1494,12 @@ public class PlaybackSessionTest {
         assertEquals(80, session.ticks().ticksRun());
         assertTrue(v.taken.isEmpty());
         int before = session.rebuilds();
-        seekAndSettle(120);
+        session.seekTo(120);
+        v.frame();
+        for (int i = 0; i < 200 && session.state() != PlaybackSession.State.WATCHING; i++) v.frame();
+        assertEquals(120, session.ticks().ticksRun());
         assertEquals(before, session.rebuilds());
+        assertEquals(java.util.Arrays.asList(100L, 105L, 110L, 115L), v.taken);
 
         // asked to, it rebuilds although the target is not behind
         session.rebuildTo(120);

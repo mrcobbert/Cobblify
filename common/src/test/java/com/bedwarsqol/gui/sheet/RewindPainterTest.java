@@ -185,6 +185,23 @@ public class RewindPainterTest {
     }
 
     @Test
+    public void thePlayKeyFillsWhileTheWorldIsRebuilt() {
+        SheetFixtures.Recorder r = new SheetFixtures.Recorder();
+        ViewerLayout l = viewer(r);
+        RewindPainter.BarState s = state(0);
+        s.playing = true;
+        RewindPainter.bar(r, l, s);
+        SheetFixtures.Recorder none = new SheetFixtures.Recorder();
+        s.loading = 0f;
+        RewindPainter.bar(none, l, s);
+        assertEquals("sunk, not lit yet", count(r, ACC.base), count(none, ACC.base));
+        SheetFixtures.Recorder half = new SheetFixtures.Recorder();
+        s.loading = 0.5f;
+        RewindPainter.bar(half, l, s);
+        assertTrue("lit as far as it is", count(half, ACC.base) > count(none, ACC.base));
+    }
+
+    @Test
     public void theCursorMarkerIsHighlighted() {
         SheetFixtures.Recorder plain = new SheetFixtures.Recorder();
         ViewerLayout l = viewer(plain);

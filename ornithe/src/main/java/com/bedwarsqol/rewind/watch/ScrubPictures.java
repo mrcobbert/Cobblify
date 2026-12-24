@@ -26,13 +26,15 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
 
     static final ScrubPictures INSTANCE = new ScrubPictures();
 
-    /** Stills kept, 40 s of game at one every 5 ticks; 640 x 360 at 16 bits each: 74 MB. */
-    private static final int PLACES = 160;
-    private static final int STILL_HEIGHT = 360;
+    /** Stills kept, 32 s of game at one every 5 ticks; 960 x 540 at 16 bits each: 133 MB while export mode is open. */
+    private static final int PLACES = 128;
+    private static final int STILL_HEIGHT = 540;
     /** A rebuilt world's terrain is shown once its meshes are built, or after this long. */
     private static final long TERRAIN_CAP_MS = 1500;
     /** The same for a renderer that does not say when it is done. */
     private static final long TERRAIN_BLIND_MS = 400;
+    /** A still waits this long for terrain that came into view since the last one, all stills of a rebuild together. */
+    private static final long STILL_WAIT_MS = 60, STILLS_WAIT_MS = 1000;
     /** No screen drew these pictures for this long: no rebuild waits for a still. */
     private static final long SEEN_MS = 500;
 
@@ -47,6 +49,7 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     private boolean on;
     private boolean failed;
     private long fromTick;
+    private boolean dragging;
     private long seenMs;
     private long view;
     /** Playback time {@link #last} shows, or -1. */
@@ -60,6 +63,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     private boolean terrain = true;
     private long terrainMs = -1;
     private long rebuildMs;
+    private long stillAskedMs = -1;
+    private long stillsWaitedMs;
     /** The last rebuild's numbers (the log's line, also read by cobdev). */
     private String report = "";
     private boolean reported = true;
@@ -91,6 +96,11 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         fromTick = tick;
     }
 
+    /** A handle is held: a seek forward takes stills too, as the handle may come back over it. */
+    void dragging(boolean now) {
+        dragging = now;
+    }
+
     /** A still near enough to {@code tick} to show for it. */
     boolean near(long tick) {
         return on && index.nearest(tick) >= 0;
@@ -98,7 +108,13 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
 
     @Override
     public boolean wants(long ticksRun) {
-        return on && !failed && ticksRun >= fromTick && nowMs() - seenMs < SEEN_MS && index.wants(ticksRun);
+        return on && !failed && (dragging || RewindPlayback.holding()) && ticksRun >= fromTick
+                && nowMs() - seenMs < SEEN_MS && index.wants(ticksRun);
+    }
+
+    @Override
+    public boolean covering() {
+        return nowMs() - seenMs < SEEN_MS && !failed && (!terrain || rebuilds != RewindPlayback.session().rebuilds());
     }
 
     @Override
@@ -125,6 +141,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
             terrain = false;
             terrainMs = -1;
             rebuildMs = seenMs;
+            stillAskedMs = -1;
+            stillsWaitedMs = 0;
             reported = false;
         }
         hold(s.holding());
@@ -152,7 +170,7 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         if (drawn && !terrain) terrain = terrainUp();
         long run = s.ticks().ticksRun();
         if (held || !terrain) {
-            if (drawn && terrain && wants(run)) {
+            if (drawn && terrain && wants(run) && stillReady()) {
                 copy(work);
                 keep(work, index.put(run, tick));
             }
@@ -161,8 +179,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         }
         if (!reported) {
             reported = true;
-            report = "ms=" + (nowMs() - rebuildMs) + " firstDrawnMs=" + (terrainMs - rebuildMs) + " stills="
-                    + index.size() + " tick=" + run;
+            report = "ms=" + (nowMs() - rebuildMs) + " firstDrawnMs=" + (terrainMs - rebuildMs) + " stillsWaitedMs="
+                    + stillsWaitedMs + " stills=" + index.size() + " tick=" + run;
             com.bedwarsqol.feature.DiagLog.log("rewind-watch: rebuilt in view " + report);
         }
         if (s.renderTimeUs() != lastUs) {
@@ -204,6 +222,20 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         }
         Boolean ready = RewindExport.terrainReady();
         return ready == null ? now - terrainMs >= TERRAIN_BLIND_MS : ready || now - terrainMs >= TERRAIN_CAP_MS;
+    }
+
+    /** The terrain in this picture is complete, or it was waited for long enough. */
+    private boolean stillReady() {
+        long now = nowMs();
+        if (stillAskedMs < 0) stillAskedMs = now;
+        long waited = now - stillAskedMs;
+        if (Boolean.FALSE.equals(RewindExport.terrainReady()) && waited < STILL_WAIT_MS
+                && stillsWaitedMs + waited < STILLS_WAIT_MS) {
+            return false;
+        }
+        stillsWaitedMs += waited;
+        stillAskedMs = -1;
+        return true;
     }
 
     /** What else than the time decides the picture: the camera chosen (not the recorded F5) and the window. */

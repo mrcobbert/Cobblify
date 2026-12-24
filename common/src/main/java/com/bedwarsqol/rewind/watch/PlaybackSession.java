@@ -493,7 +493,8 @@ public final class PlaybackSession {
 
     /** A still is to be taken of the picture as it stands: no tick runs until it was. */
     private boolean stillWanted() {
-        return inView && stills != null && state == State.CATCHING_UP && stills.wants(ticks.ticksRun());
+        return stills != null && export == null && (inView || !behindCard) && state == State.CATCHING_UP
+                && stills.wants(ticks.ticksRun());
     }
 
     private void control() {
@@ -506,7 +507,7 @@ public final class PlaybackSession {
         } else if (export != null) {
             exportControl();
         } else {
-            boolean paused = ticks.paused();
+            boolean paused = ticks.paused() || stills != null && stills.covering();
             clock.advance(ops.nanoTime(), ticks.speed(), paused);
             int due = paused ? 0 : clock.due(ticks.ticksRun(), ticks.ticksToNextStop());
             ops.setTimerSpeed(1f);
@@ -691,10 +692,13 @@ public final class PlaybackSession {
         parkUs = Long.MIN_VALUE; // the viewer's own seek replaces a park not landed yet
     }
 
-    /** What the viewer keeps of the pictures a rebuild in view plays through. */
+    /** What the viewer keeps of the pictures a rebuild in view, or a seek forward, plays through. */
     public interface Stills {
         /** A still of the picture once {@code ticksRun} ticks have run is missing; false as soon as it was taken. */
         boolean wants(long ticksRun);
+
+        /** The rebuilt world is still covered: play waits, so none of it goes by unseen. */
+        boolean covering();
     }
 
     /**

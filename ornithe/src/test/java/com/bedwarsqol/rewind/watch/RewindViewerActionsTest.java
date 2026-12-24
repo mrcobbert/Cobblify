@@ -705,6 +705,46 @@ public class RewindViewerActionsTest {
     }
 
     @Test
+    public void exportPressedWhileTheWorldIsRebuiltStartsOnceThatIsDone() {
+        session.setPaused(true);
+        session.seekTo(900);
+        settle();
+        controls.openExport();
+        exporter.calls.clear();
+        ExportPanelModel p = controls.panel();
+        p.probe(matrix());
+        p.route(RenderRoute.Route.OWN, 1280, 720);
+
+        session.seekTo(700); // a handle let go: the world is still to be rebuilt
+        pressKey(p);
+        assertEquals("not yet", 0, exporter.calls.size());
+        assertEquals(ExportPanelModel.KeyState.FILLING, p.keyState());
+        assertTrue("and nothing else is pressed meanwhile", controls.exportBusy());
+        controls.syncExport();
+        assertEquals(0, exporter.calls.size());
+        settle();
+        controls.syncExport();
+        assertEquals(Arrays.asList("start"), exporter.calls);
+        assertEquals(session.timeline().gameStartUs() + controls.range().startUs(), exporter.startUs);
+        assertTrue("it stands before the export's first moment",
+                session.timeline().timeOfTick(session.playheadTick()) <= exporter.startUs);
+        exporter.end(ExportJob.State.CANCELLED);
+        controls.syncExport();
+
+        // Esc while it waits: no export, and export mode stays
+        exporter.calls.clear();
+        session.seekTo(600);
+        pressKey(p);
+        key(ViewerKeys.KEY_ESCAPE, false);
+        assertFalse(controls.exportBusy());
+        assertEquals(ExportPanelModel.KeyState.EXPORT, p.keyState());
+        settle();
+        controls.syncExport();
+        assertEquals(0, exporter.calls.size());
+        assertTrue(controls.exportMode());
+    }
+
+    @Test
     public void aRangeFromTheGameStartBeginsAtTheFirstRecordedTick() throws Exception {
         // a game whose start lies 25 ms before its first tick (the export cannot start before that tick)
         File cbr = writeRecording(h.tmp.newFolder("offtick"), -25_000L);
@@ -891,6 +931,11 @@ public class RewindViewerActionsTest {
         long last = session.playheadTick();
         assertEquals("the last frame", controls.range().endUs() - TICK, fromStart(last), TICK);
         assertTrue("not the one after it", fromStart(last) < controls.range().endUs());
+
+        // let go further on than at the last frame: the picture goes there too
+        letGo(600, 11_100);
+        assertEquals(controls.range().endUs() - TICK, fromStart(session.playheadTick()), TICK);
+        assertEquals(600, session.playheadTick(), 2);
     }
 
     @Test
@@ -900,6 +945,7 @@ public class RewindViewerActionsTest {
         long now = 10_000;
         drag(0, 400, now);
         assertEquals("the still at once", 400, controls.pictureTick(), 1);
+        assertEquals("and its time", fromStart(controls.pictureTick()), controls.pictureUs());
         long asked = session.playheadTick();
         controls.frame(now + 2);
         assertEquals("and no rebuild while it moves", asked, session.playheadTick());

@@ -99,6 +99,8 @@ public final class RewindPainter {
     /** What the bar shows this frame. */
     public static final class BarState {
         public boolean playing;
+        /** Play was pressed and the world is still being rebuilt: how far it is, 0 to 1; -1 when it is not. */
+        public float loading = -1f;
         /** The playhead from the game start (the drag preview while dragging). */
         public long timeUs;
         public float speed = 1f;
@@ -138,7 +140,17 @@ public final class RewindPainter {
         // play / pause
         String[] icon = s.playing ? ART_PAUSE : ART_PLAY;
         boolean playHover = is(s.hover, ViewerLayout.Part.PLAY, -1);
-        if (is(s.pressed, ViewerLayout.Part.PLAY, -1) && playHover) {
+        if (s.loading >= 0f) { // fills like the Export key until it plays
+            float px = l.play[0], fx = Math.round(16 * Math.min(1f, s.loading));
+            pressedBox(c, px, by + 7, 16, 14, FACE, SH, SH2);
+            pix(c, icon, TEXT_HI, px + 6, by + 7 + 3, false);
+            if (fx > 0) {
+                c.pushClip(px, by + 7, fx, 14);
+                pressedBox(c, px, by + 7, 16, 14, acc.base, acc.sh, acc.sh2);
+                pix(c, icon, acc.on, px + 6, by + 7 + 3, false);
+                c.popClip();
+            }
+        } else if (is(s.pressed, ViewerLayout.Part.PLAY, -1) && playHover) {
             pressedBox(c, l.play[0], by + 7, 16, 14, FACE_HOVER, SH, SH2);
             pix(c, icon, TEXT_HI, l.play[0] + 6, by + 7 + 3, false);
         } else {

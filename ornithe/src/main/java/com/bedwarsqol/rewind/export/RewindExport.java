@@ -540,7 +540,8 @@ public final class RewindExport {
 
     /** The world's meshes are built (true), being built (false), or the renderer does not say (null). */
     public static Boolean terrainReady() {
-        return VanillaChunkQueues.vanillaRenderer() ? VanillaChunkQueues.ready(Minecraft.getMinecraft()) : null;
+        return VanillaChunkQueues.vanillaRenderer() ? VanillaChunkQueues.ready(Minecraft.getMinecraft())
+                : ArgentumTerrain.ready();
     }
 
     /**
@@ -1078,7 +1079,8 @@ public final class RewindExport {
 
         @Override
         public Boolean queueReady() {
-            return terrainReady();
+            Minecraft mc = Minecraft.getMinecraft(); // Argentum's signal is not part of an export's proven rule
+            return VanillaChunkQueues.vanillaRenderer() ? VanillaChunkQueues.ready(mc) : null;
         }
 
         @Override
