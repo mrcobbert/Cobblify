@@ -77,10 +77,10 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
 
     // ------------------------------------------------------------------ export mode
 
-    /** Export mode opened. */
-    void open() {
+    /** Export mode opened on a game that can be watched from {@code first} on. */
+    void open(long first) {
         on = true;
-        index.clear();
+        index.open(first);
         shown = -1;
     }
 
@@ -114,6 +114,11 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         boolean back = RewindPlayback.holding();
         return on && !failed && (back || dragging && nearTick - ticksRun <= FORWARD_TICKS)
                 && nowMs() - seenMs < SEEN_MS && index.wants(ticksRun, nearTick);
+    }
+
+    @Override
+    public boolean shows(long tick) {
+        return !failed && near(tick);
     }
 
     @Override
@@ -202,8 +207,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
                 quad(last, 0, 0, width, height);
             }
         }
-        // the world as it is, unless it is not drawn or is about to go back
-        if (drawn && tick == s.playheadTick() && tick >= run) shown = -1;
+        // the world as it is, unless it is not drawn, is about to go back, or runs forward to a moment that has a still
+        if (drawn && tick == s.playheadTick() && (tick == run || tick > run && index.nearest(tick) < 0)) shown = -1;
         else cover(tick);
     }
 

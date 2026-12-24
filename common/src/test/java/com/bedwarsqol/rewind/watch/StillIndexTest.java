@@ -26,6 +26,19 @@ public class StillIndexTest {
         return taken;
     }
 
+    /** The recording begins before the game does: a still from there showed the last picture of another moment. */
+    @Test
+    public void noStillIsTakenBeforeTheGameStarts() {
+        StillIndex x = new StillIndex(PLACES);
+        x.open(20);
+        pass(x, 400);
+        assertFalse(x.wants(19, 0));
+        assertEquals("the first is at the start", 0, x.nearest(20));
+        x.clear();
+        assertFalse("still so after another camera", x.wants(0, 0));
+        assertTrue(x.wants(20, 0));
+    }
+
     /** 29 minutes on 955 px and on 3,840 px: no position of a handle dragged back is without a picture. */
     @Test
     public void onePassLeavesNoPartOfTheGameWithoutAPicture() {

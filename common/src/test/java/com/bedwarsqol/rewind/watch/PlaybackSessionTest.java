@@ -1433,6 +1433,11 @@ public class PlaybackSessionTest {
             return covering;
         }
 
+        @Override
+        public boolean shows(long tick) {
+            return index.nearest(tick) >= 0;
+        }
+
         void frame() {
             loop.frame(0);
             if (session.state() == PlaybackSession.State.CATCHING_UP && !session.skipWorldDraw()
@@ -1458,6 +1463,38 @@ public class PlaybackSessionTest {
         seekAndSettle(end);
         session.togglePlay();
         assertEquals("without one it starts over", session.timeline().startTick(), session.playheadTick());
+    }
+
+    @Test
+    public void aLongSeekForwardToAStillRunsBehindIt() throws Exception {
+        ops.loadCbr = recording(tmp.newFolder("long"), 900);
+        ops.loadJson = new File(ops.loadCbr.getParentFile(), ID + ".json");
+        watching();
+        long start = session.timeline().startTick(), end = session.timeline().endTick();
+        Viewer v = new Viewer();
+        v.from = Long.MAX_VALUE;
+        session.rebuildInView(v);
+        session.setPaused(true);
+        seekAndSettle(start);
+        ops.tickCostNs = 60_000_000L; // one tick a frame
+        session.seekTo(end - 10);
+        loop.frame(0);
+        assertFalse("no still of it: it plays forward in view", session.holding());
+        ops.tickCostNs = 0;
+        seekAndSettle(end - 10);
+        seekAndSettle(start);
+        int rebuilds = session.rebuilds();
+        v.index.put(end - 10, end - 10);
+        session.seekTo(end - 10);
+        ops.tickCostNs = 60_000_000L;
+        loop.frame(0);
+        assertTrue(session.holding());
+        assertTrue("the world under it is not drawn", session.skipWorldDraw());
+        assertEquals(rebuilds + 1, session.rebuilds());
+        ops.tickCostNs = 0;
+        seekAndSettle(end - 10);
+        assertFalse(session.holding());
+        assertEquals(end - 10, session.ticks().ticksRun());
     }
 
     @Test

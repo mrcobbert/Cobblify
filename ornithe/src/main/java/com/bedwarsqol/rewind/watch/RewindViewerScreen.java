@@ -709,7 +709,7 @@ public final class RewindViewerScreen extends RewindScreen {
             stillsMs = now + STILLS_MS;
             held = -1;
             restTick = -1;
-            ScrubPictures.INSTANCE.open();
+            ScrubPictures.INSTANCE.open(timeline.startTick());
             session.rebuildInView(ScrubPictures.INSTANCE);
         }
 

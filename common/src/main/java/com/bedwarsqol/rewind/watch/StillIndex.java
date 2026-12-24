@@ -21,9 +21,16 @@ public final class StillIndex {
     /** The moment the stills were last taken around. */
     private long home;
     private int every = EVERY;
+    private long first;
 
     public StillIndex(int places) {
         this.places = places;
+    }
+
+    /** Starts empty, for a game that can be watched from {@code first} on: before it there is no world to picture. */
+    public void open(long first) {
+        this.first = first;
+        clear();
     }
 
     /** What one step of a dragged handle covers: closer stills than that are of no use. */
@@ -37,6 +44,7 @@ public final class StillIndex {
 
     /** A still of {@code tick} is worth taking for a player who looks at {@code near}. */
     public boolean wants(long tick, long near) {
+        if (tick < first) return false;
         Long a = byTick.floorKey(tick), b = byTick.ceilingKey(tick);
         long gap = gap(tick, near);
         if (a != null && tick - a < gap || b != null && b - tick < gap) return false;

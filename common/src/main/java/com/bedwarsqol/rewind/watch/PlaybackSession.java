@@ -65,6 +65,9 @@ public final class PlaybackSession {
     /** A frame's catch-up budget in view (a forward seek). */
     public static final long VIEW_BUDGET_NS = 8_000_000L;
 
+    /** A seek forward longer than this runs behind the picture when there is one of its target (export mode). */
+    private static final int HOLD_TICKS = 400;
+
     public enum State { IDLE, DISCONNECTING, ENTERING_GATE, LOADING_FILE, CATCHING_UP, WATCHING, REBUILDING, EXITING }
 
     /** Where a session ends. */
@@ -403,6 +406,12 @@ public final class PlaybackSession {
             // review code-2 O10: a target already reached (a click inside the current interval, a short seekBy, a
             // marker there) runs no tick, so playback time and the timed cursor stay where straight play has them
             seekInPlace = state == State.WATCHING && plan.catchUpTicks == 0;
+            if (stills != null && export == null && !behindCard && plan.catchUpTicks > HOLD_TICKS
+                    && stills.shows(seekTarget)) { // behind that still, as a rebuild: three times as fast
+                behindCard = true;
+                inView = true;
+                rebuilds++;
+            }
             startCatchUp(false);
             ticks.seek(plan);
             afterSeek();
@@ -698,6 +707,9 @@ public final class PlaybackSession {
         /** A still of the picture once {@code ticksRun} ticks have run is missing; false as soon as it was taken. */
         boolean wants(long ticksRun);
 
+        /** There is a still to show for {@code tick} until the world is there. */
+        boolean shows(long tick);
+
         /** The rebuilt world is still covered: play waits, so none of it goes by unseen. */
         boolean covering();
     }
@@ -723,7 +735,7 @@ public final class PlaybackSession {
         }
     }
 
-    /** How many rebuilds in view have begun, ever. */
+    /** How many rebuilds in view (or long seeks forward behind the picture) have begun, ever. */
     public int rebuilds() {
         return rebuilds;
     }
