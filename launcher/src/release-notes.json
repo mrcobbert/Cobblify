@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.20.0-dev.146",
+    "channel": "dev",
+    "date": "2026-12-24",
+    "sections": [
+      ["Changes", [
+        "Rewind Export: drag Start or End and the picture shows the exact frame your video will begin or end on, with its time above the handle.",
+        "Rewind Export: the timeline zooms in around your clip, so small moves are easy. Hold a handle against the edge to reach further.",
+        "Rewind Export: Play stops at the end of your clip, and pressing it again there starts the clip over.",
+        "Rewind Export: two new keys. I starts the clip at the moment you are watching, O ends it there. The Export button shows how long the clip is."
+      ]],
+      ["Good to know", [
+        "Going back needs a moment, longer late in a long game. A slightly soft picture shows at once and turns sharp when it is ready."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.145",
     "channel": "dev",
     "date": "2026-12-23",
