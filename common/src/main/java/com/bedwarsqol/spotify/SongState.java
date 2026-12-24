@@ -48,9 +48,21 @@ public final class SongState {
         this.nanos = nanos;
     }
 
-    /** D4: paused stays on screen; no song, or a song without a name, is no card. */
+    /**
+     * D4: paused stays on screen; no song, or a song without a name, is no card. Except where macOS keeps the song from
+     * us: then the card says that, because an empty screen looks broken.
+     */
     public boolean visible() {
+        return known() || blocked();
+    }
+
+    private boolean known() {
         return play != Play.NONE && !title.isEmpty();
+    }
+
+    /** Spotify runs, but macOS has not allowed reading it, and no change of song was heard yet. */
+    public boolean blocked() {
+        return !known() && (permission == Permission.UNDECIDED || permission == Permission.DENIED);
     }
 
     /** Anything on the card can be used. */

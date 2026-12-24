@@ -92,6 +92,29 @@ public class SpotifyCardTest {
     }
 
     @Test
+    public void aCardWithoutThePermissionSaysSo() {
+        SongState asked = SpotifyProtocol.parse(FakeSpotifyHelper.BLOCKED, 0).song;
+        SongState refused = SpotifyProtocol.parse(FakeSpotifyHelper.BLOCKED.replace("undecided", "denied"), 0).song;
+        for (SongState s : new SongState[] {asked, refused}) {
+            assertTrue(s.blocked());
+            assertTrue("never an empty screen", s.visible());
+            assertFalse(s.controls());
+            assertEquals("Allow Spotify", SpotifyCard.title(s));
+        }
+        assertEquals("in the macOS pop-up", SpotifyCard.artist(asked));
+        assertEquals("in System Settings", SpotifyCard.artist(refused));
+        for (String p : new String[] {"granted", "none-needed", "unavailable"}) {
+            assertFalse("no song, or no Spotify: " + p,
+                    SpotifyProtocol.parse(FakeSpotifyHelper.BLOCKED.replace("undecided", p), 0).song.visible());
+        }
+        SongState heard = SpotifyProtocol.parse(FakeSpotifyHelper.UNDECIDED, 0).song;
+        assertFalse("a song that is known shows", heard.blocked());
+        assertEquals(FakeSpotifyHelper.TITLE, SpotifyCard.title(heard));
+        assertEquals("Marker artist", SpotifyCard.artist(heard));
+        assertFalse(SongState.NOTHING.visible());
+    }
+
+    @Test
     public void theQuestionIsPutInCalmMomentsOnly() {
         SpotifyAsk a = new SpotifyAsk();
         assertFalse("in play", a.due(SongState.Permission.UNDECIDED, false, 0));
