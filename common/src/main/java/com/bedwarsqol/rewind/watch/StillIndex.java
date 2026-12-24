@@ -5,60 +5,91 @@ import java.util.TreeMap;
 
 /**
  * Which moments of the game have a small still, and in which of a fixed number of places it is kept. Going back in a
- * recording means playing it again from the start, so while the export range is trimmed the viewer keeps a still every
- * {@value #EVERY} ticks of what it plays through and shows those at once ({@link PlaybackSession#rebuildInView}). Pure.
+ * recording means playing it again from the start, so while the export range is trimmed the viewer keeps stills of what
+ * it plays through and shows those at once ({@link PlaybackSession#rebuildInView}). They lie close together around the
+ * moment looked at and farther apart the farther they are from it, so a fixed number spans the whole game. Pure.
  */
 public final class StillIndex {
 
-    /** Ticks between stills: a quarter second. */
+    /** The least ticks between stills: a quarter second. */
     public static final int EVERY = 5;
+    /** Two stills lie this share of their distance to the moment looked at apart. */
+    private static final int SHARE = 18;
 
     private final int places;
     private final TreeMap<Long, Integer> byTick = new TreeMap<Long, Integer>();
+    /** The moment the stills were last taken around. */
+    private long home;
+    private int every = EVERY;
 
     public StillIndex(int places) {
         this.places = places;
     }
 
-    /**
-     * A still of {@code tick} is worth taking for a player who looks at {@code near}: none is close to it yet, it is
-     * within what all places together span, and it would not push out one nearer to {@code near}.
-     */
-    public boolean wants(long tick, long near) {
-        long d = Math.abs(tick - near);
-        Long n = nearestTick(tick);
-        if (n == null) return d <= (long) places * EVERY;
-        if (Math.abs(n - tick) < EVERY || d > (long) places * EVERY) return false;
-        return byTick.size() < places
-                || d < Math.max(Math.abs(byTick.firstKey() - near), Math.abs(byTick.lastKey() - near));
+    /** What one step of a dragged handle covers: closer stills than that are of no use. */
+    public void step(long ticks) {
+        every = (int) Math.max(EVERY, Math.min(ticks, 100_000));
     }
 
-    /**
-     * The place to keep a still of {@code tick} in: a free one, else that of the still farthest from {@code near} (what
-     * the player looks at).
-     */
+    private long gap(long tick, long near) {
+        return Math.max(every, Math.abs(tick - near) / SHARE);
+    }
+
+    /** A still of {@code tick} is worth taking for a player who looks at {@code near}. */
+    public boolean wants(long tick, long near) {
+        Long a = byTick.floorKey(tick), b = byTick.ceilingKey(tick);
+        long gap = gap(tick, near);
+        if (a != null && tick - a < gap || b != null && b - tick < gap) return false;
+        return byTick.size() < places || spare(near) != null;
+    }
+
+    /** The still that is missed least: the closest to its neighbours for where it lies; null when none is too close. */
+    private Long spare(long near) {
+        Long found = null, before = null, at = null;
+        double least = 0.75;
+        for (Long after : byTick.keySet()) {
+            if (at != null) {
+                double use = use(before, at, after, near);
+                if (use < least) {
+                    least = use;
+                    found = at;
+                }
+            }
+            before = at;
+            at = after;
+        }
+        return at != null && use(before, at, null, near) < least ? at : found;
+    }
+
+    private double use(Long before, long at, Long after, long near) {
+        if (before == null && after == null) return 1;
+        long l = before == null ? after - at : at - before, r = after == null ? at - before : after - at;
+        return (l + r) / 2.0 / gap(at, near);
+    }
+
+    /** The place to keep a still of {@code tick} in: a free one, else that of the one missed least. */
     public int put(long tick, long near) {
+        home = near;
         Integer had = byTick.get(tick);
         if (had != null) return had;
         int place = byTick.size();
         if (place >= places) {
-            long first = byTick.firstKey(), last = byTick.lastKey();
-            place = byTick.remove(Math.abs(first - near) > Math.abs(last - near) ? first : last);
+            Long spare = spare(near);
+            if (spare == null) {
+                long first = byTick.firstKey(), last = byTick.lastKey();
+                spare = Math.abs(first - near) > Math.abs(last - near) ? first : last;
+            }
+            place = byTick.remove(spare);
         }
         byTick.put(tick, place);
         return place;
     }
 
-    /** The place of the still nearest to {@code tick}, or -1 when none is within {@value #EVERY} ticks. */
+    /** The place of the nearest still to {@code tick}; -1 when none is as near as stills are to lie there. */
     public int nearest(long tick) {
-        Long n = nearestTick(tick);
-        return n == null || Math.abs(n - tick) > EVERY ? -1 : byTick.get(n);
-    }
-
-    private Long nearestTick(long tick) {
         Map.Entry<Long, Integer> a = byTick.floorEntry(tick), b = byTick.ceilingEntry(tick);
-        if (a == null) return b == null ? null : b.getKey();
-        return b == null || tick - a.getKey() <= b.getKey() - tick ? a.getKey() : b.getKey();
+        if (a == null || b != null && b.getKey() - tick < tick - a.getKey()) a = b;
+        return a == null || Math.abs(a.getKey() - tick) > gap(tick, home) ? -1 : a.getValue();
     }
 
     public int size() {

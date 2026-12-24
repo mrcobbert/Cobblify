@@ -188,17 +188,16 @@ public final class RewindPainter {
         float xt = l.xOf(s.timeUs), played = xt - sx - 1;
         boolean export = l.exportMode();
         float xa = 0, xb = 0;
-        if (export) { // only the range is lit: what is outside it is not exported
-            xa = l.xOf(l.range().startUs());
-            xb = l.xOf(l.range().endUs());
-            c.fill(xa, sy + 1, xb - xa, sh - 2, acc.dp);
-            c.fill(xa, sy + 1, xb - xa, 1, acc.base);
-        } else if (played > 0) {
+        if (played > 0) {
             c.fill(sx + 1, sy + 1, played, sh - 2, acc.dp);
             c.fill(sx + 1, sy + 1, played, 1, acc.base);
         }
+        if (export) { // the range is brighter than what was played
+            xa = l.xOf(l.range().startUs());
+            xb = l.xOf(l.range().endUs());
+            c.fill(xa, sy + 1, xb - xa, sh - 2, acc.base);
+        }
         for (int i = 0; i < l.markerCount(); i++) {
-            if (!l.markerShown(i)) continue;
             float[] ic = l.markerIcon(i);
             if (i == s.cursorMarker) c.fill(ic[0] - 1, sy, ic[2] + 2, sh, acc.base);
             else if (is(s.hover, ViewerLayout.Part.MARKER, i)) c.fill(ic[0] - 1, sy, ic[2] + 2, sh, FACE_HOVER);
@@ -228,8 +227,7 @@ public final class RewindPainter {
 
     /**
      * Export mode's range: a line above and below it from handle to handle, the playhead as a thin line (none while a
-     * handle is dragged: the picture is the handle's), the handles, and the held or hovered handle's time over it. An
-     * end outside the stretch shown has no handle.
+     * handle is dragged: the picture is the handle's), the handles, and the held or hovered handle's time over it.
      */
     private static void exportEnds(Canvas c, ViewerLayout l, BarState s, float xa, float xb, float xt,
                                    SheetColors.Shades acc) {
@@ -238,15 +236,15 @@ public final class RewindPainter {
         c.fill(xa, sy + sh + 1, xb - xa, 3, BLACK);
         c.fill(xa, sy - 3, xb - xa, 1, acc.base);
         c.fill(xa, sy + sh + 2, xb - xa, 1, acc.base);
-        if (s.dragHandle < 0 && l.shows(s.timeUs)) {
+        if (s.dragHandle < 0) {
             c.fill(xt - 2, sy - 3, 4, sh + 6, BLACK);
             c.fill(xt - 1, sy - 2, 2, sh + 4, TEXT_HI);
         }
         int lit = s.dragHandle >= 0 ? s.dragHandle
                 : !s.dragging && s.hover != null && s.hover.part == ViewerLayout.Part.HANDLE ? s.hover.index : -1;
-        if (l.handleShown(0)) handle(c, xa, sy, sh, true, lit == 0 ? TEXT_HI : acc.base);
-        if (l.handleShown(1)) handle(c, xb, sy, sh, false, lit == 1 ? TEXT_HI : acc.base);
-        if (lit >= 0 && l.handleShown(lit)) {
+        handle(c, xa, sy, sh, true, lit == 0 ? TEXT_HI : acc.base);
+        handle(c, xb, sy, sh, false, lit == 1 ? TEXT_HI : acc.base);
+        if (lit >= 0) {
             String t = DateLabels.tenths(lit == 0 ? l.range().startUs() : l.range().endUs());
             float[] r = l.handleTag(lit, c.width(t, ViewerLayout.FONT));
             card(c, r[0], r[1], r[2], r[3]);

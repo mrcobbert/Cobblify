@@ -11,21 +11,65 @@ import static org.junit.Assert.assertTrue;
 
 public class StillIndexTest {
 
-    /** A pass that stops where a still is wanted leaves none of what it passed without one. */
-    @Test
-    public void aPassCoversEveryTickOfWhatItPlaysThrough() {
-        StillIndex x = new StillIndex(100);
-        x.put(1013, 1013); // one the player happened to look at
-        for (long t = 1000; t <= 1200; t++) {
-            if (x.wants(t, 1200)) x.put(t, 1200);
+    private static final int PLACES = 128;
+
+    /** A rebuild from the start to {@code to}: the ticks it stopped at for a still. */
+    private static int pass(StillIndex x, long to) {
+        int taken = 0;
+        for (long t = 0; t <= to; t++) {
+            if (x.wants(t, to)) {
+                x.put(t, to);
+                taken++;
+            }
+            assertFalse("a still taken is not asked for again", x.wants(t, to));
         }
-        assertTrue("about one in five: " + x.size(), x.size() <= 43);
-        for (long t = 1000; t <= 1200; t++) assertTrue("tick " + t, x.nearest(t) >= 0);
-        assertEquals(-1, x.nearest(990));
-        assertEquals(-1, x.nearest(1210));
-        x.clear();
-        assertEquals(-1, x.nearest(1100));
-        assertTrue(x.wants(1100, 1200));
+        return taken;
+    }
+
+    /** 29 minutes on 955 px and on 3,840 px: no position of a handle dragged back is without a picture. */
+    @Test
+    public void onePassLeavesNoPartOfTheGameWithoutAPicture() {
+        for (int px : new int[]{955, 1900, 3840}) {
+            long end = 35_000;
+            StillIndex x = new StillIndex(PLACES);
+            x.step(end / px);
+            int taken = pass(x, end);
+            assertTrue(px + " px: " + taken, taken <= PLACES);
+            for (long t = 0; t <= end; t++) assertTrue(px + " px, tick " + t, x.nearest(t) >= 0);
+            assertEquals("and the next one stops for none", 0, pass(x, end));
+        }
+    }
+
+    /** Near the moment looked at the picture shown is close to exact; far from it, close for the distance. */
+    @Test
+    public void stillsLieCloserTheNearerTheyAre() {
+        StillIndex x = new StillIndex(PLACES);
+        x.step(19);
+        long[] tickOf = new long[PLACES];
+        for (long t = 0; t <= 18_000; t++) {
+            if (x.wants(t, 18_000)) tickOf[x.put(t, 18_000)] = t;
+        }
+        for (long t = 0; t <= 18_000; t++) {
+            long off = Math.abs(tickOf[x.nearest(t)] - t);
+            assertTrue("tick " + t + " shows one " + off + " off", off <= Math.max(19, (18_000 - t) / 18 + 1));
+        }
+    }
+
+    /** Handles let go here and there: each rebuild takes few new stills and every place still has a picture. */
+    @Test
+    public void anotherMomentTakesOnlyWhatIsMissingAroundIt() {
+        StillIndex x = new StillIndex(PLACES);
+        x.step(19);
+        pass(x, 18_000);
+        for (long to : new long[]{17_800, 12_000, 12_300, 4_000, 17_000, 900, 17_900}) {
+            int taken = pass(x, to);
+            assertTrue(to + ": " + taken, taken <= 70);
+            assertTrue(x.size() <= PLACES);
+            for (long t = Math.max(0, to - 400); t <= to; t++) assertTrue(to + ", tick " + t, x.nearest(t) >= 0);
+            int without = 0;
+            for (long t = 0; t <= to; t++) if (x.nearest(t) < 0) without++;
+            assertTrue(to + ": " + without + " ticks without a picture", without <= to / 50);
+        }
     }
 
     @Test
@@ -38,41 +82,23 @@ public class StillIndexTest {
         assertEquals(-1, x.nearest(111));
         assertFalse(x.wants(109, 110));
         assertTrue(x.wants(110, 110));
-    }
-
-    /** A long clip: only what the places can hold around the picture is stopped for, each time. */
-    @Test
-    public void aLongPassTakesOnlyWhatItCanKeep() {
-        StillIndex x = new StillIndex(20);
-        for (int pass = 0; pass < 2; pass++) {
-            int taken = 0;
-            for (long t = 0; t <= 5000; t++) {
-                if (x.wants(t, 5000)) {
-                    x.put(t, 5000);
-                    taken++;
-                }
-            }
-            assertTrue("pass " + pass + ": " + taken, taken <= (pass == 0 ? 21 : 0));
-        }
-        assertTrue(x.nearest(5000) >= 0);
-        assertTrue(x.nearest(4910) >= 0);
-        assertFalse("full of nearer ones", x.wants(4900, 5000));
-        assertTrue("the picture moved there", x.wants(4900, 4890));
+        x.clear();
+        assertEquals(-1, x.nearest(100));
+        assertTrue(x.wants(100, 100));
     }
 
     @Test
-    public void whenFullTheFarthestFromThePictureGoes() {
+    public void whenFullTheOneMissedLeastGoes() {
         StillIndex x = new StillIndex(4);
         Set<Integer> places = new HashSet<Integer>();
-        for (long t = 0; t < 40; t += 10) places.add(x.put(t, 0));
+        for (long t : new long[]{1000, 1005, 1010, 0}) places.add(x.put(t, 1000));
         assertEquals(4, places.size());
-        int freed = x.nearest(0);
-        assertEquals("its place is used again", freed, x.put(40, 40));
-        assertEquals(-1, x.nearest(0));
+        int kept = x.nearest(0), added = x.put(500, 0);
+        assertTrue("one of the three close together, far from the picture", added != kept);
+        assertEquals(kept, x.nearest(0));
+        assertTrue("which the other two make up for", x.nearest(1005) >= 0);
         assertEquals(4, x.size());
-        x.put(5, 5);
-        assertEquals("now the late end is the far one", -1, x.nearest(40));
-        assertEquals("the same tick keeps its place", x.nearest(5), x.put(5, 5));
+        assertEquals("the same tick keeps its place", x.nearest(500), x.put(500, 0));
         assertEquals(4, x.size());
     }
 }

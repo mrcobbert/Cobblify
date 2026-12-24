@@ -893,7 +893,7 @@ public class RewindViewerActionsTest {
     }
 
     private ViewerLayout wide() { // wide enough that a pixel is less than a tick
-        return ViewerLayout.of(4000, 540, MC, session.timeline()).export(controls.playheadUs(), controls.range(), null);
+        return ViewerLayout.of(4000, 540, MC, session.timeline()).export(controls.playheadUs(), controls.range());
     }
 
     /** Takes hold of a handle and drags it to tick {@code k}, a frame before and after. */
@@ -957,6 +957,20 @@ public class RewindViewerActionsTest {
         assertEquals("or when it is let go", controls.pictureTick(), session.playheadTick());
     }
 
+    /** The bar is the whole game: a handle may jump minutes ahead, over stills taken before. */
+    @Test
+    public void aStillStandsInFarAheadToo() {
+        trimAround(100);
+        StillIndex stills = ScrubPictures.INSTANCE.index();
+        stills.put(700, 700);
+        drag(1, 701, 10_000);
+        assertEquals("the still; it stands where it was taken hold of", 199, session.playheadTick(), 1);
+        assertEquals(700, controls.pictureTick(), 1);
+        controls.frame(10_001 + RewindViewerScreen.Controls.REST_MS);
+        assertEquals("the moment itself once it rests", 700, session.playheadTick(), 1);
+        letGo(701, 10_400);
+    }
+
     @Test
     public void playFromInsideTheRangeStopsAtItsEndAndThereStartsOver() {
         trimAround(500);
@@ -999,17 +1013,16 @@ public class RewindViewerActionsTest {
         controls.leaveExport();
         key(ViewerKeys.KEY_I, false);
         assertNull(controls.range());
-        assertNull("no timeline of its own outside export mode", controls.frame(20_000));
     }
 
     @Test
-    public void theStillsAroundTheRangeAreTakenOnceTheTimelineHasZoomedIn() {
+    public void theStillsAreTakenOnceAPictureIsThereToHold() {
         trimAround(500);
         int rebuilds = session.rebuilds();
         long now = System.nanoTime() / 1_000_000L;
         controls.frame(now);
         h.loop.frame(1);
-        assertEquals("not while it moves", rebuilds, session.rebuilds());
+        assertEquals("not yet", rebuilds, session.rebuilds());
         controls.frame(now + 2000);
         h.loop.frame(1);
         assertEquals(rebuilds + 1, session.rebuilds());
