@@ -26,7 +26,7 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
 
     static final ScrubPictures INSTANCE = new ScrubPictures();
 
-    /** Stills kept, 32 s of game at one every 5 ticks; 960 x 540 at 16 bits each: 133 MB while export mode is open. */
+    /** Stills kept; 960 x 540 at 16 bits each: 133 MB while export mode is open. */
     private static final int PLACES = 128;
     private static final int STILL_HEIGHT = 540;
     /** A rebuilt world's terrain is shown once its meshes are built, or after this long. */
@@ -50,7 +50,6 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     private int stillHeight;
     private boolean on;
     private boolean failed;
-    private long fromTick;
     private boolean dragging;
     /** The tick asked for at the last frame. */
     private long nearTick;
@@ -78,10 +77,10 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
 
     // ------------------------------------------------------------------ export mode
 
-    /** Export mode opened. */
-    void open() {
+    /** Export mode opened on a game that can be watched from {@code first} on. */
+    void open(long first) {
         on = true;
-        index.clear();
+        index.open(first);
         shown = -1;
     }
 
@@ -95,9 +94,9 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         return index;
     }
 
-    /** Stills are taken from this tick on: the start of what the timeline shows. */
-    void from(long tick) {
-        fromTick = tick;
+    /** What one step of a dragged handle covers, in ticks. */
+    void step(long ticks) {
+        index.step(ticks);
     }
 
     /** A handle is held: a seek forward takes stills too, as the handle may come back over it. */
@@ -113,8 +112,13 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     @Override
     public boolean wants(long ticksRun) {
         boolean back = RewindPlayback.holding();
-        return on && !failed && (back || dragging && nearTick - ticksRun <= FORWARD_TICKS) && ticksRun >= fromTick
+        return on && !failed && (back || dragging && nearTick - ticksRun <= FORWARD_TICKS)
                 && nowMs() - seenMs < SEEN_MS && index.wants(ticksRun, nearTick);
+    }
+
+    @Override
+    public boolean shows(long tick) {
+        return !failed && near(tick);
     }
 
     @Override
@@ -203,8 +207,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
                 quad(last, 0, 0, width, height);
             }
         }
-        // the world as it is, unless it is not drawn or is about to go back
-        if (drawn && tick == s.playheadTick() && tick >= run) shown = -1;
+        // the world as it is, unless it is not drawn, is about to go back, or runs forward to a moment that has a still
+        if (drawn && tick == s.playheadTick() && (tick == run || tick > run && index.nearest(tick) < 0)) shown = -1;
         else cover(tick);
     }
 

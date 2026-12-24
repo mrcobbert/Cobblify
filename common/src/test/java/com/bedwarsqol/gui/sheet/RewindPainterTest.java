@@ -358,17 +358,17 @@ public class RewindPainterTest {
     private static ViewerLayout exporting(TextMetrics m, long playhead) {
         com.bedwarsqol.rewind.export.ExportRange r =
                 new com.bedwarsqol.rewind.export.ExportRange(LEN, 190_000_000L, 205_000_000L);
-        return viewer(m).export(playhead, r, com.bedwarsqol.rewind.export.ExportWindow.fit(r));
+        return viewer(m).export(playhead, r);
     }
 
     @Test
-    public void inExportModeOnlyTheRangeIsLit() {
+    public void inExportModeTheRangeIsTheBrightPartOfTheTimeline() {
         SheetFixtures.Recorder r = new SheetFixtures.Recorder();
         ViewerLayout l = exporting(r, 200_000_000L);
         RewindPainter.bar(r, l, state(200_000_000L));
         float xa = l.xOf(190_000_000L), xb = l.xOf(205_000_000L), xt = l.xOf(200_000_000L);
-        assertTrue(hasFill(r, xa, l.stripY + 1, xb - xa, l.stripH - 2, ACC.dp));
-        assertFalse("nothing for what was watched",
+        assertTrue(hasFill(r, xa, l.stripY + 1, xb - xa, l.stripH - 2, ACC.base));
+        assertTrue("what was played, as ever",
                 hasFill(r, l.stripX + 1, l.stripY + 1, xt - l.stripX - 1, l.stripH - 2, ACC.dp));
         assertTrue("joined above", hasFill(r, xa, l.stripY - 3, xb - xa, 1, ACC.base));
         assertTrue("and below", hasFill(r, xa, l.stripY + l.stripH + 2, xb - xa, 1, ACC.base));
