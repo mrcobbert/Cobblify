@@ -335,4 +335,14 @@ public class ExportPanelModelTest {
             assertSame(ExportPanelModel.Hit.Part.NONE, l.hit(l.x - 2, l.y + 2).part);
         }
     }
+
+    @Test
+    public void theKeySaysHowLongTheExportIs() {
+        ExportPanelModel m = new ExportPanelModel(ExportSettings.defaults());
+        org.junit.Assert.assertEquals("Export", m.exportLabel());
+        m.range(15_000_000L);
+        org.junit.Assert.assertEquals("Export 0:15", m.exportLabel());
+        m.range(75_600_000L);
+        org.junit.Assert.assertEquals("Export 1:16", m.exportLabel());
+    }
 }

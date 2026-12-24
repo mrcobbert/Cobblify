@@ -108,6 +108,7 @@ public final class RewindEscScreen extends RewindScreen {
 
     @Override
     protected void drawRewind(int mouseX, int mouseY, float partialTicks) {
+        ScrubPictures.INSTANCE.draw(session.playheadTick(), null);
         drawDefaultBackground();
         scale = new ScaledResolution(mc).getScaleFactor();
         float sw = mc.displayWidth / (float) scale, sh = mc.displayHeight / (float) scale;

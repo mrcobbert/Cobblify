@@ -335,4 +335,45 @@ public class RewindPainterTest {
         assertEquals(3, r.disabled.size());
         assertEquals(Arrays.asList("Watch", "Export", "Delete", "Done"), texts(r.rec));
     }
+
+    // ------------------------------------------------------------------ export mode
+
+    private static ViewerLayout exporting(TextMetrics m, long playhead) {
+        com.bedwarsqol.rewind.export.ExportRange r =
+                new com.bedwarsqol.rewind.export.ExportRange(LEN, 190_000_000L, 205_000_000L);
+        return viewer(m).export(playhead, r, com.bedwarsqol.rewind.export.ExportWindow.fit(r));
+    }
+
+    @Test
+    public void inExportModeOnlyTheRangeIsLit() {
+        SheetFixtures.Recorder r = new SheetFixtures.Recorder();
+        ViewerLayout l = exporting(r, 200_000_000L);
+        RewindPainter.bar(r, l, state(200_000_000L));
+        float xa = l.xOf(190_000_000L), xb = l.xOf(205_000_000L), xt = l.xOf(200_000_000L);
+        assertTrue(hasFill(r, xa, l.stripY + 1, xb - xa, l.stripH - 2, ACC.dp));
+        assertFalse("nothing for what was watched",
+                hasFill(r, l.stripX + 1, l.stripY + 1, xt - l.stripX - 1, l.stripH - 2, ACC.dp));
+        assertTrue("joined above", hasFill(r, xa, l.stripY - 3, xb - xa, 1, ACC.base));
+        assertTrue("and below", hasFill(r, xa, l.stripY + l.stripH + 2, xb - xa, 1, ACC.base));
+        assertTrue("a thin playhead", hasFill(r, xt - 1, l.stripY - 2, 2, l.stripH + 4, SheetColors.TEXT_HI));
+        assertEquals("no time over the handles yet", 4, r.texts.size());
+    }
+
+    @Test
+    public void aHeldOrHoveredHandleSaysItsExactTimeAndAHeldOneHidesThePlayhead() {
+        SheetFixtures.Recorder r = new SheetFixtures.Recorder();
+        ViewerLayout l = exporting(r, 190_000_000L);
+        RewindPainter.BarState s = state(190_000_000L);
+        s.dragHandle = 0;
+        RewindPainter.bar(r, l, s);
+        assertTrue(texts(r).toString(), texts(r).contains("3:10.0"));
+        float xt = l.xOf(190_000_000L);
+        assertFalse(hasFill(r, xt - 1, l.stripY - 2, 2, l.stripH + 4, SheetColors.TEXT_HI));
+
+        SheetFixtures.Recorder hover = new SheetFixtures.Recorder();
+        s = state(200_000_000L);
+        s.hover = l.hit(l.handle(1)[0] + 5, l.stripY + 5, false);
+        RewindPainter.bar(hover, exporting(hover, 200_000_000L), s);
+        assertTrue(texts(hover).toString(), texts(hover).contains("3:25.0"));
+    }
 }

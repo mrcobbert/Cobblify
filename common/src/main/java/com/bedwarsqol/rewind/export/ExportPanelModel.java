@@ -2,6 +2,7 @@ package com.bedwarsqol.rewind.export;
 
 import com.bedwarsqol.gui.sheet.SheetFont;
 import com.bedwarsqol.gui.sheet.TextMetrics;
+import com.bedwarsqol.rewind.watch.DateLabels;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,7 +23,7 @@ import java.util.List;
  *       rounded down to even, whatever it is, with the rates the probe listed for it; the stored resolution is kept
  *       for when off-screen rendering works.</li>
  *   <li>When nothing can be encoded at the export size the Export key is disabled and does nothing.</li>
- *   <li>The key: Export, then filling with the share of frames done, then Open Folder, or Failed in red (another
+ *   <li>The key: Export with the range's length, then filling with the share of frames done, then Open Folder, or Failed in red (another
  *       export can be started from it). While it fills nothing but Esc does anything; Esc cancels. Otherwise Esc
  *       leaves export mode. A changed row makes the key read Export again.</li>
  * </ul>
@@ -267,6 +268,7 @@ public final class ExportPanelModel {
     private int windowW, windowH;
     private KeyState state = KeyState.EXPORT;
     private float fill;
+    private long rangeUs;
     private Hit pressed;
 
     public ExportPanelModel(ExportSettings stored) {
@@ -455,6 +457,16 @@ public final class ExportPanelModel {
     }
 
     // ------------------------------------------------------------------ the key
+
+    /** The length of the range the key would export. */
+    public void range(long us) {
+        rangeUs = us;
+    }
+
+    /** The key's label for an export: "Export 0:15", the length to the nearest second. */
+    public String exportLabel() {
+        return rangeUs <= 0 ? "Export" : "Export " + DateLabels.length(rangeUs);
+    }
 
     public KeyState keyState() {
         if (state == KeyState.FILLING) return state;

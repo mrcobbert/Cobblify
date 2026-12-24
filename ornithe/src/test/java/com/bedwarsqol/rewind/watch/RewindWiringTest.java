@@ -75,13 +75,13 @@ public class RewindWiringTest {
             for (PlaybackPart p : RewindPlayback.parts()) {
                 got.add(p.getClass().getSimpleName());
             }
-            assertEquals(Arrays.asList("CameraStatePart", "PuppetSounds", "StepSoundPart", "RecordedScreens",
-                    "DigPart", "BlockPart", "SoundPart", "ContainerPart", "ViewPart", "FovPart", "HandV2Part",
+            assertEquals(Arrays.asList("ScrubPictures", "CameraStatePart", "PuppetSounds", "StepSoundPart",
+                    "RecordedScreens", "DigPart", "BlockPart", "SoundPart", "ContainerPart", "ViewPart", "FovPart", "HandV2Part",
                     "RiddenView", "Identity", "HudPlayback"), got);
             assertTrue("the recorded screens hold the camera's windows",
                     RewindCamera.screenHolder() instanceof RecordedScreens);
-            assertSame(StepSoundPart.instance(), RewindPlayback.parts().get(2));
-            assertSame(PuppetSounds.instance(), RewindPlayback.parts().get(1));
+            assertSame(StepSoundPart.instance(), RewindPlayback.parts().get(3));
+            assertSame(PuppetSounds.instance(), RewindPlayback.parts().get(2));
         } finally {
             registry.clear();
             registry.addAll(saved);

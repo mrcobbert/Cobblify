@@ -45,6 +45,12 @@ public final class DateLabels {
         return us >= lengthUs ? length(lengthUs) : clock(us);
     }
 
+    /** A range end while it is dragged: m:ss.t, to the nearest tenth. */
+    public static String tenths(long us) {
+        long t = Math.max(0L, (us + 50_000L) / 100_000L);
+        return mss(t / 10) + "." + t % 10;
+    }
+
     private static String mss(long seconds) {
         return (seconds / 60) + ":" + two((int) (seconds % 60));
     }
