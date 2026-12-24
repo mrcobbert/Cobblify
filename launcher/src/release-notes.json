@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.20.0-dev.147",
+    "channel": "dev",
+    "date": "2026-12-24",
+    "sections": [
+      ["Changes", [
+        "Rewind Export: the timeline always shows the whole game again, at full width. It no longer zooms in on your clip.",
+        "Rewind Export: drag Start or End anywhere in the game and a picture of that moment shows at once, then turns sharp."
+      ]],
+      ["Good to know", [
+        "For an exact frame, pause on it and press I to start the clip there or O to end it there."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.146",
     "channel": "dev",
     "date": "2026-12-24",
