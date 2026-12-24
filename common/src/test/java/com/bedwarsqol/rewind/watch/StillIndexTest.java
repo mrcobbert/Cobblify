@@ -17,7 +17,7 @@ public class StillIndexTest {
         StillIndex x = new StillIndex(100);
         x.put(1013, 1013); // one the player happened to look at
         for (long t = 1000; t <= 1200; t++) {
-            if (x.wants(t)) x.put(t, 1200);
+            if (x.wants(t, 1200)) x.put(t, 1200);
         }
         assertTrue("about one in five: " + x.size(), x.size() <= 43);
         for (long t = 1000; t <= 1200; t++) assertTrue("tick " + t, x.nearest(t) >= 0);
@@ -25,7 +25,7 @@ public class StillIndexTest {
         assertEquals(-1, x.nearest(1210));
         x.clear();
         assertEquals(-1, x.nearest(1100));
-        assertTrue(x.wants(1100));
+        assertTrue(x.wants(1100, 1200));
     }
 
     @Test
@@ -36,8 +36,28 @@ public class StillIndexTest {
         assertEquals(b, x.nearest(104));
         assertEquals(b, x.nearest(110));
         assertEquals(-1, x.nearest(111));
-        assertFalse(x.wants(109));
-        assertTrue(x.wants(110));
+        assertFalse(x.wants(109, 110));
+        assertTrue(x.wants(110, 110));
+    }
+
+    /** A long clip: only what the places can hold around the picture is stopped for, each time. */
+    @Test
+    public void aLongPassTakesOnlyWhatItCanKeep() {
+        StillIndex x = new StillIndex(20);
+        for (int pass = 0; pass < 2; pass++) {
+            int taken = 0;
+            for (long t = 0; t <= 5000; t++) {
+                if (x.wants(t, 5000)) {
+                    x.put(t, 5000);
+                    taken++;
+                }
+            }
+            assertTrue("pass " + pass + ": " + taken, taken <= (pass == 0 ? 21 : 0));
+        }
+        assertTrue(x.nearest(5000) >= 0);
+        assertTrue(x.nearest(4910) >= 0);
+        assertFalse("full of nearer ones", x.wants(4900, 5000));
+        assertTrue("the picture moved there", x.wants(4900, 4890));
     }
 
     @Test

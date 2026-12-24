@@ -20,10 +20,17 @@ public final class StillIndex {
         this.places = places;
     }
 
-    /** No still is near enough to {@code tick} to leave it out. */
-    public boolean wants(long tick) {
+    /**
+     * A still of {@code tick} is worth taking for a player who looks at {@code near}: none is close to it yet, it is
+     * within what all places together span, and it would not push out one nearer to {@code near}.
+     */
+    public boolean wants(long tick, long near) {
+        long d = Math.abs(tick - near);
         Long n = nearestTick(tick);
-        return n == null || Math.abs(n - tick) >= EVERY;
+        if (n == null) return d <= (long) places * EVERY;
+        if (Math.abs(n - tick) < EVERY || d > (long) places * EVERY) return false;
+        return byTick.size() < places
+                || d < Math.max(Math.abs(byTick.firstKey() - near), Math.abs(byTick.lastKey() - near));
     }
 
     /**

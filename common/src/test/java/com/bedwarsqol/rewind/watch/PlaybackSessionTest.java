@@ -1425,7 +1425,7 @@ public class PlaybackSessionTest {
 
         @Override
         public boolean wants(long ticksRun) {
-            return ticksRun >= from && index.wants(ticksRun);
+            return ticksRun >= from && index.wants(ticksRun, session.playheadTick());
         }
 
         @Override
@@ -1442,6 +1442,22 @@ public class PlaybackSessionTest {
                 taken.add(t);
             }
         }
+    }
+
+    @Test
+    public void playAfterASeekBackFromTheEndGoesOnFromThereNotFromTheStart() {
+        watching();
+        long end = session.timeline().endTick();
+        seekAndSettle(end);
+        assertTrue(session.ticks().paused());
+        session.seekTo(end - 100);
+        session.togglePlay();
+        assertEquals(end - 100, session.playheadTick());
+        assertFalse(session.ticks().paused());
+        seekAndSettle(end - 100);
+        seekAndSettle(end);
+        session.togglePlay();
+        assertEquals("without one it starts over", session.timeline().startTick(), session.playheadTick());
     }
 
     @Test

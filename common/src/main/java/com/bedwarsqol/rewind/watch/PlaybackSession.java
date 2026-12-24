@@ -659,7 +659,8 @@ public final class PlaybackSession {
         if (!steerable()) {
             return;
         }
-        if (ticks.togglePlay() == ReplayTicks.PlayToggle.RESTART) {
+        boolean goesBack = seekPending && seekTarget < timeline.endTick(); // it plays from there, not from the start
+        if (ticks.togglePlay() == ReplayTicks.PlayToggle.RESTART && !goesBack) {
             seekTo(timeline.startTick());
         }
     }
@@ -932,6 +933,7 @@ public final class PlaybackSession {
         exportWaiting = false;
         exportPreUs = Math.max(first, plan.startUs() - ExportPlan.PREROLL_US);
         ticks.setPaused(false);
+        ticks.stopAt(-1, 0); // the viewer's stop at the range's end would hold the last tick back
         seekTarget = SeekPlanner.clamp(timeline, timeline.ticks().tickOf(exportPreUs + 1));
         seekPending = true;
         log("rewind-export: begin frames=" + plan.frames() + " fps=" + plan.fps() + " prerollMs="

@@ -666,7 +666,8 @@ public final class RewindViewerScreen extends RewindScreen {
         private boolean settled() {
             ReplayTicks t = session.ticks();
             return session.state() == PlaybackSession.State.WATCHING && t != null
-                    && t.ticksRun() == session.playheadTick() && !ScrubPictures.INSTANCE.covering();
+                    && t.ticksRun() == session.playheadTick() && !ScrubPictures.INSTANCE.covering()
+                    && !ScrubPictures.INSTANCE.holds();
         }
 
         private void cancelExport() {

@@ -35,6 +35,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     private static final long TERRAIN_BLIND_MS = 400;
     /** A still waits this long for terrain that came into view since the last one, all stills of a rebuild together. */
     private static final long STILL_WAIT_MS = 60, STILLS_WAIT_MS = 1000;
+    /** A seek forward stops for stills only this near its target: it is to keep up with the handle. */
+    private static final long FORWARD_TICKS = 100;
     /** No screen drew these pictures for this long: no rebuild waits for a still. */
     private static final long SEEN_MS = 500;
 
@@ -50,6 +52,8 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
     private boolean failed;
     private long fromTick;
     private boolean dragging;
+    /** The tick asked for at the last frame. */
+    private long nearTick;
     private long seenMs;
     private long view;
     /** Playback time {@link #last} shows, or -1. */
@@ -108,13 +112,19 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
 
     @Override
     public boolean wants(long ticksRun) {
-        return on && !failed && (dragging || RewindPlayback.holding()) && ticksRun >= fromTick
-                && nowMs() - seenMs < SEEN_MS && index.wants(ticksRun);
+        boolean back = RewindPlayback.holding();
+        return on && !failed && (back || dragging && nearTick - ticksRun <= FORWARD_TICKS) && ticksRun >= fromTick
+                && nowMs() - seenMs < SEEN_MS && index.wants(ticksRun, nearTick);
     }
 
     @Override
     public boolean covering() {
         return nowMs() - seenMs < SEEN_MS && !failed && (!terrain || rebuilds != RewindPlayback.session().rebuilds());
+    }
+
+    /** Motion Blur is held off for a rebuild until the next frame drawn after it (an export saves that setting). */
+    boolean holds() {
+        return held;
     }
 
     @Override
@@ -136,6 +146,7 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
         boolean drawn = s.playingWorld() && !s.skipWorldDraw();
         if (drawn && under != null) under.run();
         seenMs = nowMs();
+        nearTick = tick;
         if (s.rebuilds() != rebuilds) { // also one that began and landed since the last frame
             rebuilds = s.rebuilds();
             terrain = false;
@@ -183,15 +194,17 @@ final class ScrubPictures implements PlaybackSession.Stills, PlaybackPart {
                     + stillsWaitedMs + " stills=" + index.size() + " tick=" + run;
             com.bedwarsqol.feature.DiagLog.log("rewind-watch: rebuilt in view " + report);
         }
-        if (s.renderTimeUs() != lastUs) {
+        boolean still = on && index.wants(run, tick);
+        if (drawn && (still || s.renderTimeUs() != lastUs)) {
             lastUs = s.renderTimeUs();
             copy(last);
-            if (on && index.wants(run)) {
+            if (still) {
                 keep(last, index.put(run, tick));
                 quad(last, 0, 0, width, height);
             }
         }
-        if (tick == s.playheadTick()) shown = -1;
+        // the world as it is, unless it is not drawn or is about to go back
+        if (drawn && tick == s.playheadTick() && tick >= run) shown = -1;
         else cover(tick);
     }
 
