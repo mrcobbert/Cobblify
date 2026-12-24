@@ -95,6 +95,19 @@ public final class SpotifyCard {
         return Math.max(0, Math.min(100, Math.round((x - SLIDER_X) / SLIDER_WIDTH * 100)));
     }
 
+    /** The upper row: the song, or what is missing. */
+    public static String title(SongState s) {
+        return s.blocked() ? "Allow Spotify" : s.title;
+    }
+
+    /** The lower row: the artist, or where the player gives the permission. */
+    public static String artist(SongState s) {
+        if (!s.blocked()) {
+            return s.artist;
+        }
+        return s.permission == SongState.Permission.DENIED ? "in System Settings" : "in the macOS pop-up";
+    }
+
     /** The text, cut with three dots where it is too wide. */
     public static String fit(String s, int width, Measure font) {
         if (font.width(s) <= width) {

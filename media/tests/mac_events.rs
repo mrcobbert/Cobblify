@@ -203,6 +203,8 @@ fn as_the_engine_sees_it() {
         position: 1.0,
         fields: Vec::new(),
     };
+    // A song that played before this program listened is not known; the mod then shows that the permission is missing.
+    assert_eq!(p.read(), Track { permission: Permission::Undecided, ..Track::default() });
     STATE.lock().unwrap().closed = true;
     p.news(News::Broadcast(heard()));
     assert_eq!(p.read(), Track::default(), "anybody can send one");

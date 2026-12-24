@@ -199,6 +199,19 @@ public class SpotifyTest {
     }
 
     @Test
+    public void aSongThatPlayedBeforeTheModuleWentOnIsNeverAnEmptyScreen() throws Exception {
+        make("mac os x", "blocked");
+        tick();
+        BedwarsQol.config.spotifyEnabled = true;
+        until("the card", () -> spotify.song().visible());
+        assertTrue("it says what is missing", spotify.song().blocked());
+        mc.currentScreen = new GuiIngameMenu();
+        until("the song, once allowed", () -> spotify.song().controls());
+        assertFalse(spotify.song().blocked());
+        assertEquals(FakeSpotifyHelper.TITLE, SpotifyCard.title(spotify.song()));
+    }
+
+    @Test
     public void aLevelStillOwedComesBackWithTheModuleOff() throws Exception {
         assertTrue(new File(tmp.getRoot(), "quiet").createNewFile());
         until("started", () -> !starts.isEmpty());

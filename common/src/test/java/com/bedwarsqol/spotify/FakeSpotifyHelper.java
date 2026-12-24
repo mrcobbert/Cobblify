@@ -18,6 +18,10 @@ public final class FakeSpotifyHelper {
             + "\"position\":1000,\"duration\":60000,\"volume\":-1,\"quiet\":false,\"previous\":false,\"toggle\":false,"
             + "\"next\":false,\"permission\":\"undecided\",\"art\":\"\"}";
 
+    /** The same, with a song that played before the helper listened: it knows of none. */
+    static final String BLOCKED = UNDECIDED.replace("playing", "none").replace(TITLE, "").replace("Marker artist", "")
+            .replace("1000", "0").replace("60000", "0");
+
     private FakeSpotifyHelper() {}
 
     static String song(String state, int volume, boolean quiet) {
@@ -60,8 +64,9 @@ public final class FakeSpotifyHelper {
             say("[]");
             say("\u0000\u00ff\ufffd");
         }
-        boolean undecided = mode.equals("undecided");
-        say(undecided ? UNDECIDED : song("playing", 70, false));
+        boolean blocked = mode.equals("blocked");
+        boolean undecided = blocked || mode.equals("undecided");
+        say(blocked ? BLOCKED : undecided ? UNDECIDED : song("playing", 70, false));
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
         for (String line; (line = in.readLine()) != null; ) {
             note(log, line);

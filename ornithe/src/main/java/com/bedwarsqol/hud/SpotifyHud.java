@@ -68,8 +68,8 @@ final class SpotifyHud implements SpotifyCardPainter.Pen {
         l.progress = example ? EXAMPLE_PROGRESS : song.progress(now);
         l.background = HudModules.background(cfg, BedwarsHudRenderer.SPOTIFY_HUD);
         l.accent = 0xFF000000 | GuiTheme.color(cfg.guiAccent);
-        l.title = TITLE.of(mc, cfg, song.title, SpotifyCard.TEXT_WIDTH);
-        l.artist = ARTIST.of(mc, cfg, song.artist,
+        l.title = TITLE.of(mc, cfg, SpotifyCard.title(song), SpotifyCard.TEXT_WIDTH);
+        l.artist = ARTIST.of(mc, cfg, SpotifyCard.artist(song),
                 SpotifyCardPainter.artistWidth(song.play == SongState.Play.PAUSED, l.quiet));
 
         SpotifyHud pen = PEN;
@@ -77,7 +77,7 @@ final class SpotifyHud implements SpotifyCardPainter.Pen {
         pen.x = Math.round(box.x * pen.factor);
         pen.y = Math.round(box.y * pen.factor);
         pen.e = e * pen.factor;
-        pen.picture = example ? null : spotify.cover(now);
+        pen.picture = example || song.blocked() ? null : spotify.cover(now);
         l.cover = pen.picture != null;
         SpotifyCardPainter.draw(pen, l, HudBackground.FILL);
         pen.flush();

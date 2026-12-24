@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.20.0-dev.145",
+    "channel": "dev",
+    "date": "2026-12-23",
+    "sections": [
+      ["Fixes", [
+        "Spotify on Mac: the card stayed empty when a song was already playing and macOS had not allowed access yet. It now shows at once and says where to allow it, and the song takes its place as soon as you do."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.144",
     "channel": "dev",
     "date": "2026-12-23",
