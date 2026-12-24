@@ -80,4 +80,20 @@ public class ExportRangeTest {
     public void theRangeKeepsTheGamesLength() {
         assertEquals(GAME, ExportRange.around(GAME, 100 * S).lengthUs());
     }
+
+    /** I and O: an end set past the other one takes the whole range along, its length kept. */
+    @Test
+    public void aKeyPastTheOtherEndMovesTheWholeRange() {
+        long s = 1_000_000L;
+        ExportRange r = new ExportRange(100 * s, 20 * s, 35 * s);
+        assertRange(25 * s, 35 * s, r.startAt(25 * s));
+        assertRange(34 * s, 35 * s, r.startAt(34 * s));
+        assertRange(50 * s, 65 * s, r.startAt(50 * s));
+        assertRange(95 * s, 100 * s, r.startAt(95 * s)); // as much as the game has left
+        assertRange(99 * s, 100 * s, r.startAt(100 * s));
+        assertRange(20 * s, 30 * s, r.endAt(30 * s));
+        assertRange(20 * s, 21 * s, r.endAt(21 * s));
+        assertRange(0, 10 * s, r.endAt(10 * s)); // as much as the game had before it
+        assertRange(3 * s, 18 * s, r.endAt(18 * s));
+    }
 }

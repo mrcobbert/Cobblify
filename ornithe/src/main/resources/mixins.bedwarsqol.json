@@ -77,6 +77,7 @@
     "PacketThreadUtilRunMixin",
     "GuiIngameRewindMixin",
     "EntityXPOrbRewindMixin",
+    "LoadingScreenRendererRewindMixin",
     "MinecraftRewindExportMixin",
     "EntityRendererRewindExportMixin",
     "GuiNewChatRewindExportMixin"

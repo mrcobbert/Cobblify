@@ -88,6 +88,23 @@ public final class ExportRange {
         return handle == 0 ? dragStart(us) : handle == 1 ? dragEnd(us) : this;
     }
 
+    /**
+     * The start set to {@code us} by key: at or past the last second before the end, the whole range moves there with
+     * its length.
+     */
+    public ExportRange startAt(long us) {
+        if (lengthUs <= MIN_US) return this;
+        long s = clamp(us, 0, lengthUs - MIN_US);
+        return new ExportRange(lengthUs, s, s > endUs - MIN_US ? Math.min(lengthUs, s + endUs - startUs) : endUs);
+    }
+
+    /** The end set to {@code us} by key: at or before the first second after the start, the whole range moves there. */
+    public ExportRange endAt(long us) {
+        if (lengthUs <= MIN_US) return this;
+        long e = clamp(us, MIN_US, lengthUs);
+        return new ExportRange(lengthUs, e < startUs + MIN_US ? Math.max(0, e - (endUs - startUs)) : startUs, e);
+    }
+
     private static long clamp(long v, long lo, long hi) {
         return v < lo ? lo : v > hi ? hi : v;
     }

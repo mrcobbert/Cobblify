@@ -529,10 +529,19 @@ public final class RewindExport {
         }
     }
 
-    /** {@code renderWorld}'s chunk-upload deadline: far out on export frames. */
+    /** {@code renderWorld}'s chunk-upload deadline: far out on export frames, further than usual in a rebuild. */
     public static long renderDeadline(long finishTimeNano) {
         Run x = run;
+        if (x == null && RewindPlayback.holding()) {
+            return System.nanoTime() + 30_000_000L; // the rebuilt world's meshes, without stopping the bar
+        }
         return x != null && x.drawing ? System.nanoTime() + 1_000_000_000L : finishTimeNano;
+    }
+
+    /** The world's meshes are built (true), being built (false), or the renderer does not say (null). */
+    public static Boolean terrainReady() {
+        return VanillaChunkQueues.vanillaRenderer() ? VanillaChunkQueues.ready(Minecraft.getMinecraft())
+                : ArgentumTerrain.ready();
     }
 
     /**
@@ -1070,7 +1079,7 @@ public final class RewindExport {
 
         @Override
         public Boolean queueReady() {
-            Minecraft mc = Minecraft.getMinecraft();
+            Minecraft mc = Minecraft.getMinecraft(); // Argentum's signal is not part of an export's proven rule
             return VanillaChunkQueues.vanillaRenderer() ? VanillaChunkQueues.ready(mc) : null;
         }
 

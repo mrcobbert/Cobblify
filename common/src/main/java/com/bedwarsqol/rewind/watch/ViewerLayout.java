@@ -4,7 +4,9 @@ import com.bedwarsqol.gui.sheet.SheetFont;
 import com.bedwarsqol.gui.sheet.TextMetrics;
 import com.bedwarsqol.rewind.RewindFormat;
 import com.bedwarsqol.rewind.export.ExportRange;
+import com.bedwarsqol.rewind.export.ExportWindow;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -17,7 +19,7 @@ import java.util.List;
  * the ridden player's name sit at the top of the screen ({@link #flySpeedTop()}, {@link #riddenNameTop()}).
  *
  * <p><b>Export mode</b> (Rewind Export TASK U3): {@link #export} adds the export range's two handles on the timeline
- * ({@link #handle}). There a press hits, top first: an open camera menu, a handle, the playhead knob (a timeline drag),
+ * ({@link #handle}) and may show only a stretch of the game ({@link ExportWindow}). There a press hits, top first: an open camera menu, a handle, the playhead knob (a timeline drag),
  * a marker. Without a range the layout is exactly the one above.
  *
  * <p>Times are microseconds from the game start, from 0 to the game's length (the timeline runs from the game start
@@ -57,6 +59,10 @@ public final class ViewerLayout {
     public static final int FIRST_PLAYER = 2;
     /** The line top of the ridden player's name and the top of the free camera's speed bar. */
     public static final float TOP_LINE = 6f;
+    /** The dragged handle's time: its card's height and the space beside the text. */
+    public static final float TAG_H = 15f, TAG_PAD = 5f;
+    /** A handle held this near the timeline's edge (or past it) brings in more of the game. */
+    private static final float EDGE_ZONE = 5f;
     private static final float[] SPEEDS = {0.25f, 0.5f, 1f, 2f, 4f};
 
     /** {@code HANDLE}: an export handle, index 0 the start, 1 the end (export mode only). */
@@ -94,7 +100,10 @@ public final class ViewerLayout {
     private final String total;
     private final float totalW;
     private final int[] kinds;
+    private final long[] markerUs;
     private final float[] markerX, markerW;
+    /** The stretch of the game the timeline shows: all of it, except in export mode. */
+    private final ExportWindow view;
     /** Camera menu: every option's label, the key's option and label, rows per column, columns, column width. */
     private final String[] options;
     private final int keyOption;
@@ -115,6 +124,7 @@ public final class ViewerLayout {
         this.range = null;
         this.playheadUs = 0;
         this.lengthUs = Math.max(0L, lengthUs);
+        this.view = ExportWindow.whole(this.lengthUs);
         float bx = EDGE, bw = screenW - 2 * EDGE, by = screenH - GAP - BAR_H;
         bar = new float[]{bx, by, bw, BAR_H};
         play = new float[]{bx + 5, by + 5, KEY, KEY};
@@ -152,26 +162,34 @@ public final class ViewerLayout {
         stripH = STRIP_H;
 
         int n = Math.min(markerUs.length, kinds.length);
-        this.kinds = new int[n];
+        this.kinds = Arrays.copyOf(kinds, n);
+        this.markerUs = Arrays.copyOf(markerUs, n);
         markerX = new float[n];
         markerW = new float[n];
+        placeMarkers();
+    }
+
+    /** The icons of the markers the timeline shows (in time order, so they are neighbours), fanned and kept inside. */
+    private void placeMarkers() {
+        int first = 0, end = kinds.length;
+        while (first < end && !view.shows(markerUs[first])) first++;
+        while (end > first && !view.shows(markerUs[end - 1])) end--;
         float minX = stripX + 1, maxRight = stripX + stripW - 1;
-        for (int i = 0; i < n; i++) {
-            this.kinds[i] = kinds[i];
+        for (int i = first; i < end; i++) {
             markerW[i] = iconWidth(kinds[i]);
             float x = Math.round(xOf(markerUs[i]) - markerW[i] / 2f);
-            if (i > 0) x = Math.max(x, markerX[i - 1] + MARKER_STEP);
+            if (i > first) x = Math.max(x, markerX[i - 1] + MARKER_STEP);
             markerX[i] = Math.max(x, minX);
         }
-        if (n > 0) {
-            markerX[n - 1] = Math.min(markerX[n - 1], maxRight - markerW[n - 1]);
-            for (int i = n - 2; i >= 0; i--) markerX[i] = Math.min(markerX[i], markerX[i + 1] - MARKER_STEP);
-            for (int i = 0; i < n; i++) markerX[i] = Math.max(markerX[i], minX);
+        if (end > first) {
+            markerX[end - 1] = Math.min(markerX[end - 1], maxRight - markerW[end - 1]);
+            for (int i = end - 2; i >= first; i--) markerX[i] = Math.min(markerX[i], markerX[i + 1] - MARKER_STEP);
+            for (int i = first; i < end; i++) markerX[i] = Math.max(markerX[i], minX);
         }
     }
 
-    /** {@code o} in export mode: the same geometry with the range's handles. */
-    private ViewerLayout(ViewerLayout o, long playheadUs, ExportRange range) {
+    /** {@code o} in export mode: the same geometry with the range's handles, the timeline showing {@code view}. */
+    private ViewerLayout(ViewerLayout o, long playheadUs, ExportRange range, ExportWindow view) {
         bar = o.bar;
         play = o.play;
         camera = o.camera;
@@ -187,8 +205,9 @@ public final class ViewerLayout {
         total = o.total;
         totalW = o.totalW;
         kinds = o.kinds;
-        markerX = o.markerX;
-        markerW = o.markerW;
+        markerUs = o.markerUs;
+        markerX = new float[kinds.length];
+        markerW = new float[kinds.length];
         options = o.options;
         keyOption = o.keyOption;
         keyLabel = o.keyLabel;
@@ -197,6 +216,8 @@ public final class ViewerLayout {
         menuColW = o.menuColW;
         this.range = range;
         this.playheadUs = playheadUs;
+        this.view = view;
+        placeMarkers();
     }
 
     /**
@@ -290,10 +311,12 @@ public final class ViewerLayout {
 
     /**
      * This bar in export mode with {@code range}'s handles, the playhead at {@code playheadUs} (both from the game
-     * start); {@code range} null gives this layout unchanged.
+     * start) and the timeline showing {@code view} (null: the whole game); {@code range} null gives this layout
+     * unchanged.
      */
-    public ViewerLayout export(long playheadUs, ExportRange range) {
-        return range == null ? this : new ViewerLayout(this, playheadUs, range);
+    public ViewerLayout export(long playheadUs, ExportRange range, ExportWindow view) {
+        return range == null ? this
+                : new ViewerLayout(this, playheadUs, range, view == null ? ExportWindow.whole(lengthUs) : view);
     }
 
     public boolean exportMode() {
@@ -305,13 +328,29 @@ public final class ViewerLayout {
         return range;
     }
 
+    /** The time of handle 0 (the range start) or 1 (its end). */
+    private long handleUs(int which) {
+        return range == null ? 0 : which == 0 ? range.startUs() : range.endUs();
+    }
+
     /**
-     * {x, y, w, h} of handle 0 (the range start) or 1 (its end): an 8 su wide hit rect centred on its time, 4 su above
-     * and below the recess (mockup {@code drawBar}).
+     * {x, y, w, h} of handle 0 or 1: a hit rect 4 su into the range and 7 su out of it, 5 su above and below the
+     * recess.
      */
     public float[] handle(int which) {
-        long us = range == null ? 0 : which == 0 ? range.startUs() : range.endUs();
-        return new float[]{xOf(us) - 4, stripY - 4, 8, stripH + 8};
+        return new float[]{xOf(handleUs(which)) - (which == 0 ? 7 : 4), stripY - 5, 11, stripH + 10};
+    }
+
+    /** Whether the timeline shows that end of the range (else it has no handle). */
+    public boolean handleShown(int which) {
+        return range != null && shows(handleUs(which));
+    }
+
+    /** {x, y, w, h} of the time over a handle, {@code textW} wide inside, above the bar and kept on the screen. */
+    public float[] handleTag(int which, float textW) {
+        float w = textW + 2 * TAG_PAD - 1, right = bar[0] + bar[2];
+        float x = Math.round(xOf(handleUs(which)) - w / 2f);
+        return new float[]{Math.max(bar[0], Math.min(right - w, x)), bar[1] - 3 - TAG_H, w, TAG_H};
     }
 
     // ------------------------------------------------------------------ time and x
@@ -320,21 +359,31 @@ public final class ViewerLayout {
         return Math.max(0f, stripW - 2);
     }
 
-    /** The playhead's x for a time. */
-    public float xOf(long us) {
-        if (lengthUs <= 0) return stripX + 1;
-        long t = Math.max(0L, Math.min(lengthUs, us));
-        return (float) (stripX + 1 + inner() * ((double) t / lengthUs));
+    /** Whether the timeline shows {@code us} (all of the game, except in export mode). */
+    public boolean shows(long us) {
+        return view.shows(us);
     }
 
-    /** The time under x, clamped to [0, length]. */
+    /** The playhead's x for a time; the timeline's nearer edge for one it does not show. */
+    public float xOf(long us) {
+        if (view.spanUs() <= 0) return stripX + 1;
+        long t = Math.max(view.fromUs(), Math.min(view.toUs(), us));
+        return (float) (stripX + 1 + inner() * ((double) (t - view.fromUs()) / view.spanUs()));
+    }
+
+    /** The time under x, clamped to what the timeline shows. */
     public long timeAt(float x) {
         float inner = inner();
-        if (lengthUs <= 0 || inner <= 0) return 0L;
+        if (view.spanUs() <= 0 || inner <= 0) return view.fromUs();
         double f = (x - stripX - 1) / inner;
-        if (f <= 0) return 0L;
-        if (f >= 1) return lengthUs;
-        return Math.round(f * lengthUs);
+        if (f <= 0) return view.fromUs();
+        if (f >= 1) return view.toUs();
+        return view.fromUs() + Math.round(f * view.spanUs());
+    }
+
+    /** -1 or 1 when x is at or past the timeline's left or right edge, where a held handle brings in more; else 0. */
+    public int edge(float x) {
+        return x < stripX + EDGE_ZONE ? -1 : x > stripX + stripW - EDGE_ZONE ? 1 : 0;
     }
 
     /** The playhead knob {x, y, w, h} (the sheet slider's knob, 8 x 16). */
@@ -373,6 +422,11 @@ public final class ViewerLayout {
 
     public int markerCount() {
         return kinds.length;
+    }
+
+    /** Whether marker {@code i} is on the timeline (else it has no icon and cannot be hit). */
+    public boolean markerShown(int i) {
+        return view.shows(markerUs[i]);
     }
 
     public int markerKind(int i) {
@@ -440,17 +494,17 @@ public final class ViewerLayout {
         }
         if (range != null) {
             // the handle whose time is nearer the point wins where the two overlap
-            float[] a = handle(0), b = handle(1);
-            boolean ina = in(a, x, y), inb = in(b, x, y);
+            boolean ina = handleShown(0) && in(handle(0), x, y), inb = handleShown(1) && in(handle(1), x, y);
             if (ina && inb) {
-                return new Hit(Part.HANDLE, Math.abs(x - (b[0] + 4)) < Math.abs(x - (a[0] + 4)) ? 1 : 0);
+                float a = Math.abs(x - xOf(range.startUs())), b = Math.abs(x - xOf(range.endUs()));
+                return new Hit(Part.HANDLE, b < a ? 1 : 0);
             }
             if (ina) return new Hit(Part.HANDLE, 0);
             if (inb) return new Hit(Part.HANDLE, 1);
-            if (in(knob(playheadUs), x, y)) return new Hit(Part.STRIP, -1);
+            if (shows(playheadUs) && in(knob(playheadUs), x, y)) return new Hit(Part.STRIP, -1);
         }
         for (int i = kinds.length - 1; i >= 0; i--) {
-            if (in(markerHit(i), x, y)) return new Hit(Part.MARKER, i);
+            if (markerShown(i) && in(markerHit(i), x, y)) return new Hit(Part.MARKER, i);
         }
         if (in(new float[]{stripX - 1, bar[1] + 4, stripW + 2, 18}, x, y)) return new Hit(Part.STRIP, -1);
         if (in(play, x, y)) return new Hit(Part.PLAY, -1);
@@ -515,6 +569,8 @@ public final class ViewerLayout {
         private long previewUs;
         private ExportRange range;
         private int handle = -1;
+        /** How far right of the dragged handle the press was, so taking hold of it moves nothing. */
+        private float grab;
 
         /**
          * A button goes down at (x, y). {@code right} is the right button (it only steps the speed down). Returns
@@ -535,6 +591,7 @@ public final class ViewerLayout {
                 case HANDLE:
                     if (range == null) range = l.range();
                     handle = h.index;
+                    grab = x - l.xOf(handleUs());
                     return pre;
                 case STRIP:
                     dragging = true;
@@ -555,13 +612,13 @@ public final class ViewerLayout {
         /** The mouse moved while a button is down. */
         public void move(ViewerLayout l, float x) {
             if (dragging) previewUs = l.timeAt(x);
-            if (handle >= 0 && range != null) range = range.drag(handle, l.timeAt(x));
+            if (handle >= 0 && range != null) range = range.drag(handle, l.timeAt(x - grab));
         }
 
         /** The button comes up at (x, y). */
         public Action up(ViewerLayout l, float x, float y) {
             if (handle >= 0) {
-                if (range != null) range = range.drag(handle, l.timeAt(x));
+                if (range != null && x != l.xOf(handleUs()) + grab) range = range.drag(handle, l.timeAt(x - grab));
                 handle = -1;
                 return Action.NONE;
             }
@@ -617,6 +674,11 @@ public final class ViewerLayout {
         /** The handle being dragged (0 start, 1 end; drawn lit), or -1. */
         public int handle() {
             return handle;
+        }
+
+        /** The time of the handle being dragged; meaningful while {@link #handle} is not -1. */
+        public long handleUs() {
+            return range == null ? 0 : handle == 1 ? range.endUs() : range.startUs();
         }
 
         /** Forgets a press, e.g. when the screen loses the mouse. */

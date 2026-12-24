@@ -14,6 +14,7 @@ import com.bedwarsqol.feature.SessionHoldKey;
  *   <li>1: your view (it also ends the F5 and clean-view overrides); 2: free camera; 3: the next player's view,
  *       Shift+3 the previous one (Phase 14 rides them). Esc: the Esc menu (in the free camera it first lets the
  *       cursor go). Tab (held): the recorded tab list.</li>
+ *   <li>I and O, in export mode only: the range's start and end at the playhead ({@link #exportAction}).</li>
  *   <li>F5: first person, behind, front in your view (B4). F1 and the Clean View Key the user bound, a key or a
  *       mouse button ({@link #mouseAction}): the clean view (Q3, D6).</li>
  * </ul>
@@ -27,6 +28,8 @@ public final class ViewerKeys {
     public static final int KEY_2 = 3;
     public static final int KEY_3 = 4;
     public static final int KEY_TAB = 15;
+    public static final int KEY_I = 23;
+    public static final int KEY_O = 24;
     public static final int KEY_LBRACKET = 26;
     public static final int KEY_RBRACKET = 27;
     public static final int KEY_K = 37;
@@ -55,7 +58,11 @@ public final class ViewerKeys {
         /** 3: the next player's view. */
         NEXT_PLAYER,
         /** Shift+3: the previous player's view. */
-        PREVIOUS_PLAYER
+        PREVIOUS_PLAYER,
+        /** I in export mode: the range starts at the playhead. */
+        RANGE_START,
+        /** O in export mode: the range ends at the playhead. */
+        RANGE_END
     }
 
     private ViewerKeys() {
@@ -109,6 +116,16 @@ public final class ViewerKeys {
             return Action.CLEAN_VIEW;
         }
         return a;
+    }
+
+    /**
+     * {@link #action(int, boolean, boolean, int)} in export mode: I and O set the range's ends (as video editors do)
+     * and win over a Clean View Key bound to them. Outside export mode they are no viewer keys.
+     */
+    public static Action exportAction(int key, boolean shiftDown, boolean freeCamera, int cleanViewKey) {
+        if (key == KEY_I) return Action.RANGE_START;
+        if (key == KEY_O) return Action.RANGE_END;
+        return action(key, shiftDown, freeCamera, cleanViewKey);
     }
 
     /**

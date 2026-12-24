@@ -464,6 +464,11 @@ public final class RewindPlayback implements ClientOps {
         return false;
     }
 
+    /** The world is being rebuilt behind the last picture ({@link PlaybackSession#holding()}). */
+    public static boolean holding() {
+        return INSTANCE.session.holding();
+    }
+
     public static boolean soundsMuted() {
         PlaybackSession s = INSTANCE.session;
         return s.active() && s.soundsMuted();

@@ -99,6 +99,8 @@ public final class RewindPainter {
     /** What the bar shows this frame. */
     public static final class BarState {
         public boolean playing;
+        /** Play was pressed and the world is still being rebuilt: how far it is, 0 to 1; -1 when it is not. */
+        public float loading = -1f;
         /** The playhead from the game start (the drag preview while dragging). */
         public long timeUs;
         public float speed = 1f;
@@ -138,7 +140,17 @@ public final class RewindPainter {
         // play / pause
         String[] icon = s.playing ? ART_PAUSE : ART_PLAY;
         boolean playHover = is(s.hover, ViewerLayout.Part.PLAY, -1);
-        if (is(s.pressed, ViewerLayout.Part.PLAY, -1) && playHover) {
+        if (s.loading >= 0f) { // fills like the Export key until it plays
+            float px = l.play[0], fx = Math.round(16 * Math.min(1f, s.loading));
+            pressedBox(c, px, by + 7, 16, 14, FACE, SH, SH2);
+            pix(c, icon, TEXT_HI, px + 6, by + 7 + 3, false);
+            if (fx > 0) {
+                c.pushClip(px, by + 7, fx, 14);
+                pressedBox(c, px, by + 7, 16, 14, acc.base, acc.sh, acc.sh2);
+                pix(c, icon, acc.on, px + 6, by + 7 + 3, false);
+                c.popClip();
+            }
+        } else if (is(s.pressed, ViewerLayout.Part.PLAY, -1) && playHover) {
             pressedBox(c, l.play[0], by + 7, 16, 14, FACE_HOVER, SH, SH2);
             pix(c, icon, TEXT_HI, l.play[0] + 6, by + 7 + 3, false);
         } else {
@@ -174,28 +186,30 @@ public final class RewindPainter {
         c.fill(sx, sy, sw, sh, BLACK);
         c.fill(sx + 1, sy + 1, sw - 2, sh - 2, PIT);
         float xt = l.xOf(s.timeUs), played = xt - sx - 1;
+        boolean export = l.exportMode();
         float xa = 0, xb = 0;
-        if (l.exportMode()) { // the range's stretch of the recess, under the played part (mockup drawBar)
+        if (export) { // only the range is lit: what is outside it is not exported
             xa = l.xOf(l.range().startUs());
             xb = l.xOf(l.range().endUs());
-            c.fill(xa, sy + 1, xb - xa, sh - 2, GROOVE);
-        }
-        if (played > 0) {
+            c.fill(xa, sy + 1, xb - xa, sh - 2, acc.dp);
+            c.fill(xa, sy + 1, xb - xa, 1, acc.base);
+        } else if (played > 0) {
             c.fill(sx + 1, sy + 1, played, sh - 2, acc.dp);
             c.fill(sx + 1, sy + 1, played, 1, acc.base);
         }
         for (int i = 0; i < l.markerCount(); i++) {
+            if (!l.markerShown(i)) continue;
             float[] ic = l.markerIcon(i);
             if (i == s.cursorMarker) c.fill(ic[0] - 1, sy, ic[2] + 2, sh, acc.base);
             else if (is(s.hover, ViewerLayout.Part.MARKER, i)) c.fill(ic[0] - 1, sy, ic[2] + 2, sh, FACE_HOVER);
             markerIcon(c, l.markerKind(i), ic[0], ic[1]);
         }
-        float[] k = l.knob(s.timeUs);
-        raisedBox(c, k[0], k[1], k[2], k[3], s.knobHover || s.dragging ? KNOB_HOVER : KNOB, KNOB_EDGE, KNOB_EDGE,
-                KNOB_LOWER, KNOB_LOWER, KNOB_DEPTH);
-        if (l.exportMode()) { // the handles go over the knob
-            handle(c, xa, sy, sh, true, is(s.hover, ViewerLayout.Part.HANDLE, 0) || s.dragHandle == 0 ? TEXT_HI : acc.base);
-            handle(c, xb, sy, sh, false, is(s.hover, ViewerLayout.Part.HANDLE, 1) || s.dragHandle == 1 ? TEXT_HI : acc.base);
+        if (export) {
+            exportEnds(c, l, s, xa, xb, xt, acc);
+        } else {
+            float[] k = l.knob(s.timeUs);
+            raisedBox(c, k[0], k[1], k[2], k[3], s.knobHover || s.dragging ? KNOB_HOVER : KNOB, KNOB_EDGE, KNOB_EDGE,
+                    KNOB_LOWER, KNOB_LOWER, KNOB_DEPTH);
         }
 
         // the camera menu, above its key: Free camera, You, then a row per player
@@ -210,6 +224,34 @@ public final class RewindPainter {
             }
         }
         c.popAlpha();
+    }
+
+    /**
+     * Export mode's range: a line above and below it from handle to handle, the playhead as a thin line (none while a
+     * handle is dragged: the picture is the handle's), the handles, and the held or hovered handle's time over it. An
+     * end outside the stretch shown has no handle.
+     */
+    private static void exportEnds(Canvas c, ViewerLayout l, BarState s, float xa, float xb, float xt,
+                                   SheetColors.Shades acc) {
+        float sy = l.stripY, sh = l.stripH;
+        c.fill(xa, sy - 4, xb - xa, 3, BLACK);
+        c.fill(xa, sy + sh + 1, xb - xa, 3, BLACK);
+        c.fill(xa, sy - 3, xb - xa, 1, acc.base);
+        c.fill(xa, sy + sh + 2, xb - xa, 1, acc.base);
+        if (s.dragHandle < 0 && l.shows(s.timeUs)) {
+            c.fill(xt - 2, sy - 3, 4, sh + 6, BLACK);
+            c.fill(xt - 1, sy - 2, 2, sh + 4, TEXT_HI);
+        }
+        int lit = s.dragHandle >= 0 ? s.dragHandle
+                : !s.dragging && s.hover != null && s.hover.part == ViewerLayout.Part.HANDLE ? s.hover.index : -1;
+        if (l.handleShown(0)) handle(c, xa, sy, sh, true, lit == 0 ? TEXT_HI : acc.base);
+        if (l.handleShown(1)) handle(c, xb, sy, sh, false, lit == 1 ? TEXT_HI : acc.base);
+        if (lit >= 0 && l.handleShown(lit)) {
+            String t = DateLabels.tenths(lit == 0 ? l.range().startUs() : l.range().endUs());
+            float[] r = l.handleTag(lit, c.width(t, ViewerLayout.FONT));
+            card(c, r[0], r[1], r[2], r[3]);
+            text(c, t, r[0] + ViewerLayout.TAG_PAD, r[1] + 3, TEXT_HI);
+        }
     }
 
     /** An export handle at x: a bracket over the recess, its feet pointing into the range (mockup drawBar). */
@@ -429,12 +471,12 @@ public final class RewindPainter {
                 if (fx > 0) {
                     c.pushClip(k[0], k[1], fx, k[3]);
                     pressedBox(c, k[0], k[1] + 2, k[2], k[3] - 2, accent.base, accent.sh, accent.sh2);
-                    textCentred(c, "Export", k[0], k[1] + 3, k[2], k[3] - 4, accent.on);
+                    textCentred(c, m.exportLabel(), k[0], k[1] + 3, k[2], k[3] - 4, accent.on);
                     c.popClip();
                 }
                 if (fx < k[2]) {
                     c.pushClip(k[0] + fx, k[1], k[2] - fx, k[3]);
-                    textCentred(c, "Export", k[0], k[1] + 3, k[2], k[3] - 4, TEXT_HI);
+                    textCentred(c, m.exportLabel(), k[0], k[1] + 3, k[2], k[3] - 4, TEXT_HI);
                     c.popClip();
                 }
                 break;
@@ -447,11 +489,11 @@ public final class RewindPainter {
                 break;
             case DISABLED:
                 c.beginDisabled(BAND);
-                SheetPainter.hero(c, k[0], k[1], k[2], k[3], "Export", ViewerLayout.FONT, accent, false, false);
+                SheetPainter.hero(c, k[0], k[1], k[2], k[3], m.exportLabel(), ViewerLayout.FONT, accent, false, false);
                 c.endDisabled();
                 break;
             default:
-                SheetPainter.hero(c, k[0], k[1], k[2], k[3], "Export", ViewerLayout.FONT, accent, kh, kd);
+                SheetPainter.hero(c, k[0], k[1], k[2], k[3], m.exportLabel(), ViewerLayout.FONT, accent, kh, kd);
                 break;
         }
     }
