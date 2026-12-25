@@ -979,8 +979,8 @@ public final class RewindExport {
         }
 
         @Override
-        public boolean preroll() {
-            return s.exportPreroll();
+        public boolean hears() {
+            return s.exportHears();
         }
 
         @Override

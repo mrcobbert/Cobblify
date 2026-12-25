@@ -118,6 +118,36 @@ public class MixerTest {
         assertEquals(-1.0, Mixer.pan(ev(0, "x", 0, 0, 5, 1f, 1f, 16f, 90f)), 1e-9);
     }
 
+    /** An explosion half a second before the cut: heard from half a second into it, faded in, for the rest of it. */
+    @Test
+    public void aSoundThatBeganBeforeTheStartIsHeardFromWhereItHadGotTo() {
+        short[] ramp = new short[48_000];
+        for (int i = 0; i < ramp.length; i++) {
+            ramp[i] = (short) (i / 4);
+        }
+        sounds.put("boom", new Mixer.Pcm(48_000, 1, ramp));
+        Mixer m = new Mixer(START, source);
+        m.add(ev(START - 500_000L, "boom", 0, 0, 0, 1f, 1f, 16f, 0f));
+        short[] out = render(m, 0, 30_000);
+        double centre = Math.cos(Math.PI / 4);
+        assertEquals("sample 1,000 is the file's 25,000th", ramp[25_000] * centre, out[2 * 1_000], 1);
+        assertTrue("faded in: no click at the cut", Math.abs(out[0]) < 50);
+        assertTrue(out[2 * 23_999] != 0);
+        assertEquals("and over when the file is", 0, out[2 * 24_000]);
+
+        Mixer chunks = new Mixer(START, source); // the same samples in chunks
+        chunks.add(ev(START - 500_000L, "boom", 0, 0, 0, 1f, 1f, 16f, 0f));
+        short[] first = render(chunks, 0, 100);
+        short[] second = render(chunks, 100, 900);
+        assertEquals(out[2 * 99], first[2 * 99]);
+        assertEquals(out[2 * 100], second[0]);
+        assertEquals(out[2 * 999], second[2 * 899]);
+
+        Mixer over = new Mixer(START, source);
+        over.add(ev(START - 1_000_000L, "boom", 0, 0, 0, 1f, 1f, 16f, 0f));
+        assertEquals("ended at the cut: silence", 0, countNonZero(render(over, 0, 1_000)));
+    }
+
     @Test
     public void pitchTwoHalvesTheLength() {
         sounds.put("tone", new Mixer.Pcm(48_000, 1, constant(4_800, 1, (short) 1_000)));
