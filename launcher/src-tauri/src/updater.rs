@@ -282,7 +282,7 @@ impl UpdaterService {
             Err(_) => return self.check_fail(app, "check_failed"),
         };
         let current = self.status().current_version;
-        let trusted = match trusted_metadata(&update, &current, pubkey) {
+        let trusted = match trusted_metadata(&update, &current, channel, pubkey) {
             Ok(metadata) => metadata,
             Err(code) => return self.check_fail(app, code),
         };
@@ -422,6 +422,7 @@ fn platform_key(target: &str) -> String {
 fn trusted_metadata(
     update: &Update,
     current: &str,
+    channel: UpdateChannel,
     pubkey: &str,
 ) -> Result<TrustedMetadata, &'static str> {
     trusted_metadata_from(
@@ -430,6 +431,7 @@ fn trusted_metadata(
         update.body.clone(),
         &platform_key(&update.target),
         current,
+        channel,
         pubkey,
     )
 }
@@ -438,13 +440,15 @@ fn trusted_metadata(
 /// plugin fetched. `version` is the plugin's parsed `release.version` and `current` the
 /// running version; both are re-checked against the SIGNED release blob so a manifest cannot
 /// offer an older signed bundle under a newer number (rollback) or swap the hash the download
-/// is checked against.
+/// is checked against. The channel is not in the blob, so `channel` is this launcher's own: dev
+/// builds are signed too, and only the launcher knows whether its user asked for them.
 fn trusted_metadata_from(
     raw: &serde_json::Value,
     version: &str,
     body: Option<String>,
     platform: &str,
     current: &str,
+    channel: UpdateChannel,
     pubkey: &str,
 ) -> Result<TrustedMetadata, &'static str> {
     let policy = raw
@@ -493,6 +497,10 @@ fn trusted_metadata_from(
     let running = Version::parse(current).map_err(|_| "invalid_current_version")?;
     if offered <= running {
         return Err("release_not_newer");
+    }
+    // Promotion refuses pre-release versions, so a stable release is always a plain X.Y.Z.
+    if channel == UpdateChannel::Stable && !offered.pre.is_empty() {
+        return Err("release_not_stable");
     }
     if release.minimum_supported_version != signed.minimum_supported_version {
         return Err("policy_mismatch");
@@ -639,8 +647,27 @@ fn arm_game_exit_waiter(service: UpdaterService, app: AppHandle) {
     });
 }
 
+/// Appends one chunk and returns the new length, but never writes past the signed size: a server
+/// that keeps sending would otherwise fill the disk before the size check at the end.
+async fn append_within(
+    file: &mut tokio::fs::File,
+    chunk: &[u8],
+    offset: u64,
+    size: u64,
+) -> Result<u64, &'static str> {
+    let end = offset + chunk.len() as u64;
+    if end > size {
+        return Err("download_size_mismatch");
+    }
+    file.write_all(chunk)
+        .await
+        .map_err(|_| "cache_write_failed")?;
+    Ok(end)
+}
+
 async fn download_update(service: UpdaterService, app: AppHandle) {
-    let (update, pubkey, expected_sha, expected_size) = {
+    let channel = preferences::update_channel(&service.home);
+    let (update, pubkey, trusted) = {
         let inner = service.inner.lock().unwrap_or_else(|e| e.into_inner());
         let Some(update) = inner.update.clone() else {
             return;
@@ -649,10 +676,16 @@ async fn download_update(service: UpdaterService, app: AppHandle) {
             return;
         };
         let current = inner.status.current_version.clone();
-        let Ok(trusted) = trusted_metadata(&update, &current, pubkey) else {
+        let trusted = trusted_metadata(&update, &current, channel, pubkey);
+        (update, pubkey, trusted)
+    };
+    let (expected_sha, expected_size) = match trusted {
+        Ok(trusted) => (trusted.sha256, trusted.size_bytes),
+        Err(code) => {
+            service.fail(&app, code);
+            finish_task(&service);
             return;
-        };
-        (update, pubkey, trusted.sha256, trusted.size_bytes)
+        }
     };
     let partial = service.partial_path(&update.version);
     let cache = service.cache_path(&update.version);
@@ -749,12 +782,19 @@ async fn download_update(service: UpdaterService, app: AppHandle) {
                 return;
             }
         };
-        if file.write_all(&chunk).await.is_err() {
-            service.fail(&app, "cache_write_failed");
-            finish_task(&service);
-            return;
-        }
-        offset += chunk.len() as u64;
+        offset = match append_within(&mut file, &chunk, offset, expected_size).await {
+            Ok(end) => end,
+            Err(code) => {
+                drop(file);
+                // An answer that is too long is not our file, so a resume must not build on it.
+                if code == "download_size_mismatch" {
+                    let _ = tokio::fs::remove_file(&partial).await;
+                }
+                service.fail(&app, code);
+                finish_task(&service);
+                return;
+            }
+        };
         if report {
             service.set_status(&app, |status| status.downloaded_bytes = offset);
         }
@@ -935,7 +975,12 @@ pub async fn install_update(
         .pubkey
         .ok_or_else(|| "Updater is not configured.".to_string())?;
     let current = service.status().current_version;
-    let trusted = trusted_metadata(&update, &current, pubkey).map_err(str::to_string)?;
+    let channel = preferences::update_channel(&service.home);
+    // Refused, for example, after the user went back to stable while a dev build was downloading.
+    let trusted = match trusted_metadata(&update, &current, channel, pubkey) {
+        Ok(trusted) => trusted,
+        Err(code) => return Ok(service.fail(&app, code)),
+    };
     // The installer gets the bytes that were just hashed and signature checked - reading the
     // file a second time would install whatever is there now, verified or not.
     let Some(bytes) = verify_cached(&path, &trusted.sha256, &update.signature, pubkey)
@@ -1063,6 +1108,13 @@ mod tests {
     const TEST_RELEASE_NO_PLATFORM: &str = "{\"schema\":1,\"version\":\"0.16.0\",\"minimumSupportedVersion\":\"0.9.1\",\"platforms\":{\"linux-x86_64\":{\"key\":\"releases/0.16.0/none\",\"sha256\":\"92439dd4e7652a0414d2cd9d220e8d2767ed71f9005327223fc5d12b7a5065c3\",\"sizeBytes\":12}}}";
     const TEST_RELEASE_NO_PLATFORM_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUWVdOZVdGaEhhT0tCSnFuZXo5VlVxK09CUEpGUWYySWtYUWd4Q2xEV3FSakZ3NzAxamVRekdYaG5yaWRGbnM5a25aMFgvK0pJbFVkaUEvaXQ0ZXFBaVA2bTlXeHNnbFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkwMDY3NjYxCWZpbGU6cmVsZWFzZS1ub3BsYXQuanNvbgpsTG8yUlB0QlNPbWV2MmJWT1JERXF6NXFzd1dSZzRrL0ZFUFZKKzhCODdzQmZvRlR1N1Q4WHlydTkzaEllVGo3QkdlL2xHdUZiK0FTK0l5WEd2WUFDQT09Cg==";
 
+    // Signed with a second throwaway key, made 2026-12-24 for this fixture and not kept.
+    const TEST_DEV_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHRocm93YXdheSB0ZXN0IGtleQpSV1E5SWlEUkhoWXZGMEMvUElxMGIrY29ONmRZYnJTeFo1cm90SmRIaGJieVc1ZEcvWElIMVRiWQo=";
+    const TEST_DEV_POLICY_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHRocm93YXdheSB0ZXN0IGtleQpSVVE5SWlEUkhoWXZGekcwR09zeTcrdHlDUGlOVFlZNGtjV0owM0dTYSs3eHpjWmoxZUNXcFc1TWtNdXpDeTZSUmFyc1ZWUk8zdjVPTk92MnBBUDg0cFNnL2FmaVlGWWxhZ1E9CnRydXN0ZWQgY29tbWVudDogdGhyb3dhd2F5IHRlc3Qga2V5CnFHank5eXZ5N3c1MXBOYVluMnppOVAvT1lmaUdyV1R3MytIV3dFcVptTUJ6ODk3OHR1Q3h5OEhNc2tsdFc2dXhyTDlRR1pFYUdyTVFIYW1MdW1OY0J3PT0K";
+    /// A validly signed dev build, 0.17.0-dev.1.
+    const TEST_DEV_RELEASE: &str = "{\"schema\":1,\"version\":\"0.17.0-dev.1\",\"minimumSupportedVersion\":\"0.9.1\",\"platforms\":{\"darwin-aarch64\":{\"key\":\"releases/0.17.0-dev.1/a\",\"sha256\":\"92439dd4e7652a0414d2cd9d220e8d2767ed71f9005327223fc5d12b7a5065c3\",\"sizeBytes\":12},\"darwin-x86_64\":{\"key\":\"releases/0.17.0-dev.1/a\",\"sha256\":\"92439dd4e7652a0414d2cd9d220e8d2767ed71f9005327223fc5d12b7a5065c3\",\"sizeBytes\":12},\"windows-x86_64\":{\"key\":\"releases/0.17.0-dev.1/a\",\"sha256\":\"92439dd4e7652a0414d2cd9d220e8d2767ed71f9005327223fc5d12b7a5065c3\",\"sizeBytes\":12}}}";
+    const TEST_DEV_RELEASE_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHRocm93YXdheSB0ZXN0IGtleQpSVVE5SWlEUkhoWXZGendCM0lvM29kb3BRSzFEZThVajI1RWkxTjlRNmhGK2VDOGFFQjZmVEVCUTNoTUM5TC9QY1FSUDBPRnI2Zll6a1VBM1VvY1Jiay90M29weC8rN05NUXc9CnRydXN0ZWQgY29tbWVudDogdGhyb3dhd2F5IHRlc3Qga2V5ClFOUjVnR3czUzlobDBKZjZmUEtkWDVrNnJ2MVlRMmlSVWNiNzY0SWVKR3F1Q1FONTRMV3dzTmpLeWkxMkRpTUhPWjFMSmZRZWdyazByQy84YnpybkJRPT0K";
+
     fn manifest_for_this_build() -> serde_json::Value {
         serde_json::json!({
             "version": "0.16.0",
@@ -1086,7 +1138,15 @@ mod tests {
     }
 
     fn trusted(raw: &serde_json::Value, version: &str, current: &str) -> Result<TrustedMetadata, &'static str> {
-        trusted_metadata_from(raw, version, Some("notes".into()), &host_platform(), current, TEST_PUBKEY)
+        trusted_metadata_from(
+            raw,
+            version,
+            Some("notes".into()),
+            &host_platform(),
+            current,
+            UpdateChannel::Stable,
+            TEST_PUBKEY,
+        )
     }
 
     #[test]
@@ -1130,6 +1190,52 @@ mod tests {
         assert_eq!(trusted(&raw, "0.16.0", "0.16.0").unwrap_err(), "release_not_newer");
         assert_eq!(trusted(&raw, "0.16.0", "0.17.0").unwrap_err(), "release_not_newer");
         assert_eq!(trusted(&raw, "0.16.0", "0.16.0-dev.3").map(|t| t.size_bytes), Ok(12));
+    }
+
+    /// The dev channel's manifests carry valid signatures too, so a server that answers a stable
+    /// launcher with one must be refused here.
+    #[test]
+    fn a_signed_dev_build_is_only_for_launchers_that_asked_for_dev_builds() {
+        let raw = serde_json::json!({
+            "minimumSupportedVersion": "0.9.1",
+            "policy": TEST_POLICY,
+            "policySignature": TEST_DEV_POLICY_SIGNATURE,
+            "release": TEST_DEV_RELEASE,
+            "releaseSignature": TEST_DEV_RELEASE_SIGNATURE,
+        });
+        let offered_to = |channel| {
+            trusted_metadata_from(
+                &raw,
+                "0.17.0-dev.1",
+                None,
+                &host_platform(),
+                "0.16.0",
+                channel,
+                TEST_DEV_PUBKEY,
+            )
+            .map(|trusted| trusted.size_bytes)
+        };
+        assert_eq!(offered_to(UpdateChannel::Dev), Ok(12));
+        assert_eq!(offered_to(UpdateChannel::Stable), Err("release_not_stable"));
+    }
+
+    #[test]
+    fn a_download_never_writes_past_the_signed_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("0.16.0.partial");
+        tauri::async_runtime::block_on(async {
+            let mut file = tokio::fs::File::create(&path).await.unwrap();
+            assert_eq!(append_within(&mut file, b"update", 0, 12).await, Ok(6));
+            assert_eq!(append_within(&mut file, b"-bytes", 6, 12).await, Ok(12));
+            assert_eq!(
+                append_within(&mut file, b"x", 12, 12).await,
+                Err("download_size_mismatch")
+            );
+            file.flush().await.unwrap();
+        });
+        assert_eq!(fs::read(&path).unwrap(), TEST_BUNDLE_BYTES);
+        // The download loop has no other way to put bytes on disk.
+        assert_eq!(production_source().matches(".write_all(").count(), 1);
     }
 
     #[test]
@@ -1335,6 +1441,27 @@ mod tests {
             1,
             "only verify_cached may read the cached bundle"
         );
+    }
+
+    /// The stable-channel rule only holds if every use of an update asks for this launcher's own channel.
+    #[test]
+    fn check_download_and_install_all_use_this_launchers_channel() {
+        let code = production_source();
+        let read = "let channel = preferences::update_channel(&";
+        let verified = "trusted_metadata(&update, &current, channel, pubkey)";
+        assert_eq!(code.matches(read).count(), 3);
+        assert_eq!(code.matches(verified).count(), 3);
+        assert_eq!(code.matches("= trusted_metadata(").count() + code.matches("match trusted_metadata(").count(), 3);
+    }
+
+    /// A download that stops without this stays on "Downloading" and blocks every later check.
+    #[test]
+    fn a_download_that_stops_early_always_releases_its_task() {
+        let code = production_source();
+        let body = &code[code.find("async fn download_update(").unwrap()..code.find("fn finish_task(").unwrap()];
+        let lines: Vec<_> = body.lines().map(str::trim).collect();
+        let silent = lines.windows(2).filter(|w| w[1] == "return;" && w[0] != "finish_task(&service);").count();
+        assert_eq!(silent, 2, "only a download without an update or a key may stop silently");
     }
 
     /// L14: bundles for versions we are already running (or have passed) are dead weight.
