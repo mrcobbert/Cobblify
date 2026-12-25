@@ -11,10 +11,11 @@
  *
  * Read-only, per-identity, fail-closed. Each authenticated identity (worker.js authenticate)
  * has its OWN key slot and its OWN backoff/disabled/breaker state: KV keys are suffixed
- * `urchin:cfg:key:<identity>` (backoff/disabled likewise; the URCHIN_KEY secret covers the
- * OWNER identity only), and the isolate scalars live in per-identity Maps - one user's bad
+ * `urchin:cfg:key:<identity>` (backoff/disabled likewise; the URCHIN_KEY secret, when set, is
+ * the key for EVERY identity and no slot is read or written), and the isolate scalars live in per-identity Maps - one user's bad
  * key or 429 never suppresses another user's lookups. Nothing reads the legacy unsuffixed
- * `urchin:cfg:*` names. Keys live ONLY in this Worker; redirects are disabled so a keyed
+ * `urchin:cfg:*` names. An identity is a TOKEN, not a person: every shipped build carries the same
+ * one, so a key slot is only private to someone with a token of their own. Keys live ONLY in this Worker; redirects are disabled so a keyed
  * request is never replayed off-origin, and upstream URLs are never logged.
  *
  * SHARED BY POLICY: the tag result cache (L1/L2), the name alias, and the in-flight map
@@ -41,6 +42,9 @@
  * PRIVACY NOTE: only identity-confirmed, active-game UUIDs may ever reach the batch
  * endpoint; the route tests assert the exact upstream UUID array.
  */
+
+import { readBoundedJson } from "./body.js";
+import { overLimit } from "./limits.js";
 
 const CORAL_BASE_DEFAULT = "https://api.urchin.gg";
 
@@ -249,19 +253,20 @@ export function keyRouteAllowed(auth, env) {
   return Boolean(auth && auth.identity && env && env.STATS_KV);
 }
 
-/** The calling identity's key: the owner uses URCHIN_KEY; others use their KV slot, else URCHIN_KEY. */
+/**
+ * The key a lookup is made with. URCHIN_KEY, when set, is everyone's: the shipped token is one
+ * identity shared by every player, so a slot any of them could write must never win over it.
+ * Without the secret each identity uses its own KV slot.
+ */
 async function activeKey(env, auth) {
   if (!auth || !auth.identity) return { key: null, fromSecret: false };
-  if (auth.isOwner && env && env.URCHIN_KEY) return { key: env.URCHIN_KEY, fromSecret: true };
+  if (env && env.URCHIN_KEY) return { key: env.URCHIN_KEY, fromSecret: true };
   if (env && env.STATS_KV) {
     try {
       const k = await env.STATS_KV.get(cfgKeyName(auth.identity));
       if (k) return { key: k, fromSecret: false };
     } catch (_) { /* ignore */ }
   }
-  // Shipped builds carry a non-owner token: without its own stored key, fall back to the
-  // owner's URCHIN_KEY so every authenticated player gets tags.
-  if (env && env.URCHIN_KEY) return { key: env.URCHIN_KEY, fromSecret: true };
   return { key: null, fromSecret: false };
 }
 
@@ -464,6 +469,11 @@ async function coralFetch(env, path, init, opts, auth) {
   }
   const { key } = await activeKey(env, auth);
   if (!key) return { status: "nokey" };
+  // One caller must not spend everybody's provider allowance. Reported like a tripped breaker.
+  if (await overLimit(env.PROVIDER_LIMIT, auth.client)) {
+    suppressed("client");
+    return { status: "error" };
+  }
   let res;
   try {
     // The key travels ONLY as a request header - never in a URL, where it could be logged by
@@ -744,8 +754,9 @@ export function resultFields(result, uuid) {
   return fields;
 }
 
-/** POST /urchin/key: {key: "..."} sets, {key: null} clears - the CALLER's slot only, so a
- *  cross-user overwrite is impossible by construction. Never echoes the key. */
+/** POST /urchin/key: {key: "..."} sets, {key: null} clears - the calling TOKEN's slot only, which
+ *  is shared by everyone who has that token. Refused for all while URCHIN_KEY is set. Never echoes
+ *  the key. */
 export async function handleKeySet(request, env, ctx, auth) {
   if (!env || !env.STATS_KV) {
     return json({ success: false, error: "kv_required" }, 503);
@@ -753,12 +764,11 @@ export async function handleKeySet(request, env, ctx, auth) {
   if (!keyRouteAllowed(auth, env)) {
     return json({ success: false, error: "unauthorized" }, 403);
   }
-  // The URCHIN_KEY secret manages the OWNER's slot only; other identities keep KV slots.
-  if (auth.isOwner && env.URCHIN_KEY) {
+  if (env.URCHIN_KEY) {
     return json({ success: false, error: "key_managed_by_secret" }, 409);
   }
   let body;
-  try { body = await request.json(); } catch (_) {
+  try { body = await readBoundedJson(request); } catch (_) {
     return json({ success: false, error: "bad_request" }, 400);
   }
   const key = body && Object.prototype.hasOwnProperty.call(body, "key") ? body.key : undefined;

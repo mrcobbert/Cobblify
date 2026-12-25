@@ -378,6 +378,10 @@ public class BedwarsQolCommand extends CommandBase {
     }
 
     private static void finishUrchinKey(com.bedwarsqol.stats.ScraperBackendClient.SecretPostResult res, boolean clear) {
+        if (res != null && "key_managed_by_secret".equals(res.error)) {
+            local("§cThe Urchin key is set on the stats server, so it cannot be changed from here.");
+            return;
+        }
         if (clear) {
             // Local tags were already stripped before the request was submitted (see handleUrchinKey):
             // display safety must not depend on the response. On success confirm; on any failure or
@@ -398,9 +402,7 @@ public class BedwarsQolCommand extends CommandBase {
             return;
         }
         String err = res == null ? null : res.error;
-        if ("key_managed_by_secret".equals(err)) {
-            local("§cThe key is managed by a wrangler secret - use §fwrangler secret delete URCHIN_KEY§c first.");
-        } else if ("invalid_key_length".equals(err)) {
+        if ("invalid_key_length".equals(err)) {
             local("§cKey must be 8-200 characters.");
         } else if (res != null && res.status == 403) {
             local("§cUnauthorized. Set a matching §f/cobblify statstoken§c, or provision with §fwrangler secret put URCHIN_KEY§c.");

@@ -13,7 +13,7 @@
 import { issueNonce, verifyNonce, issueTicket, verifyTicket, signingKeys, parseProof, verifyProof, mojangKeys } from "./auth.js";
 import { createUpgradeLimiter } from "./limits.js";
 
-const MAX_BODY_CHARS = 8192;
+const MAX_BODY_BYTES = 8192;
 const BEARER_RE = /^Bearer ([A-Za-z0-9_.-]+)$/i;
 const IDENTITY_HEADERS = ["x-uuid", "x-name", "x-exp"];
 
@@ -69,9 +69,28 @@ function refuse(status, code) {
   return fail(status, code);
 }
 
+/** The body as text, or null as soon as it passes `max` bytes, so a large one is never held in memory. */
+async function readBody(request, max) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 async function finish(request, env, deps, now) {
-  const text = await request.text();
-  if (text.length > MAX_BODY_CHARS) return refuse(400, "bad");
+  const text = await readBody(request, MAX_BODY_BYTES);
+  if (text === null) return refuse(400, "bad");
   let body;
   try {
     body = JSON.parse(text);

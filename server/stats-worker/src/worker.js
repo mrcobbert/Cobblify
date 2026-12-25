@@ -15,7 +15,9 @@
 import {
   getStats,
   streamBatch,
+  batchNames,
   claimOrigin,
+  queueFull,
   noteOrigin429,
   LANE_HIGH,
   LANE_LOW,
@@ -37,6 +39,8 @@ import {
   handleUpdateMetadata,
 } from "./update-routes.js";
 import { GAMES } from "./games.js";
+import { readBoundedJson } from "./body.js";
+import { clientKey, overLimit } from "./limits.js";
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -82,13 +86,14 @@ export default {
 
     // ONE auth derivation per request: every route consumes this object; nothing below
     // re-reads the token header or the secret.
-    const auth = await authenticate(request, env);
+    const auth = { ...(await authenticate(request, env)), client: clientKey(request) };
 
     if (path === "/launcher/download" && request.method === "GET") {
       return handleUpdateDownload(request, env);
     }
     if (path === "/launcher/update-event" && request.method === "POST") {
       if (auth.denied) return auth.denied;
+      if (await overLimit(env.EVENT_LIMIT, auth.client)) return rateLimited();
       return handleUpdateEvent(request, env, auth);
     }
     if (/^\/launcher\/update\//.test(path) && request.method === "GET") {
@@ -96,10 +101,14 @@ export default {
       return handleUpdateMetadata(request, env, auth);
     }
 
+    // Every route below can spend the shared hypixel.net or tag-provider allowance.
+    if (!auth.denied && await overLimit(env.LOOKUP_LIMIT, auth.client)) return rateLimited();
+
     if (path === "/" || path === "/health") {
       if (path === "/health") {
         if (auth.denied) return auth.denied;
-        const p = await probeHypixelPlayer("beepor", env);
+        if (queueFull(auth.client)) return rateLimited();
+        const p = await probeHypixelPlayer("beepor", env, auth.client);
         p.workerColo = (request.cf && request.cf.colo) || null; // where the Worker itself executes
         return jsonResponse(p);
       }
@@ -176,12 +185,17 @@ export default {
       if (player === null || !NAME_RE.test(player)) {
         return jsonResponse({ error: "invalid_player_name", player: player ?? test[1] }, 400);
       }
-      return jsonResponse(await probeHypixelPlayer(player, env));
+      if (queueFull(auth.client)) return rateLimited();
+      return jsonResponse(await probeHypixelPlayer(player, env, auth.client));
     }
 
     return new Response("Not found. Try GET /bedwars/PlayerName", { status: 404 });
   },
 };
+
+function rateLimited() {
+  return jsonResponse({ success: false, state: "ERROR", error: "rate_limited" }, 429);
+}
 
 /** GET /<game>/batch?names=a,b[&uuids=...] -> NDJSON, one line per player as it resolves. */
 function handleBatch(game, request, url, env, ctx, auth) {
@@ -213,10 +227,12 @@ function handleBatch(game, request, url, env, ctx, auth) {
     if (rawUuids.length === names.length) {
       const uuidByName = new Map();
       const conflicted = new Set();
+      // Only names the stream will serve: a uuid beyond the batch cap would still cost a lookup.
+      const served = new Set(batchNames(names).map((n) => n.toLowerCase()));
       for (let i = 0; i < names.length; i++) {
         const u = rawUuids[i] === "-" ? null : normalizeUuid(rawUuids[i]);
-        if (!u) continue;
         const k = names[i].toLowerCase();
+        if (!u || !served.has(k)) continue;
         // Case-varied duplicate names with DIFFERENT uuids cannot be aligned through the
         // case-insensitive stream dedupe - fail closed: neither uuid resolves via this
         // batch (the client's bounded single path picks each up unambiguously).
@@ -233,7 +249,7 @@ function handleBatch(game, request, url, env, ctx, auth) {
     }
   }
   // Streams NDJSON (one line per player as it resolves) — not a buffered JSON response.
-  return streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, laneFor(url));
+  return streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, laneFor(url), auth.client);
 }
 
 /** GET /<game>/<name>[?fresh=1&prio=1&uuid=...] -> one player's JSON. */
@@ -244,7 +260,7 @@ async function handleSingle(game, rawName, request, url, env, ctx, auth) {
     return jsonResponse({ success: false, error: "invalid_player_name", player: player ?? rawName }, 400);
   }
   const fresh = url.searchParams.get("fresh") === "1";
-  const body = await getStats(game, player, env, ctx, fresh, laneFor(url));
+  const body = await getStats(game, player, env, ctx, fresh, laneFor(url), auth.client);
   // Automatic-single Urchin enrichment is UUID-only: the eligible client sends
   // ?uuid=<canonical>; missing/invalid uuid -> no Coral lookup, no resolution metadata.
   if (urchinAllowed(auth, request)) {
@@ -287,7 +303,7 @@ function retiredSeraphOptIn(auth, request) {
 async function retiredSeraphKey(request, env, auth) {
   if (!(auth && auth.identity)) return jsonResponse({ success: false, error: "unauthorized" }, 403);
   let body;
-  try { body = await request.json(); } catch (_) {
+  try { body = await readBoundedJson(request); } catch (_) {
     return jsonResponse({ success: false, error: "bad_request" }, 400);
   }
   if (!body || typeof body !== "object" || !Object.prototype.hasOwnProperty.call(body, "key")) {
@@ -411,12 +427,12 @@ export async function authenticate(request, env) {
 }
 
 /** Diagnostic egress probe (full read, no cache) — used by /test, /health and the cron. */
-async function probeHypixelPlayer(player, env) {
+async function probeHypixelPlayer(player, env, client) {
   const base = (env && env.HYPIXEL_BASE) || "https://hypixel.net";
   const target = `${base}/player/${encodeURIComponent(player)}`;
   // The probe fetches the same full page as a scrape, so it must claim an origin slot too. HIGH:
   // /health and /test are interactive. Claimed before `started` so elapsedMs stays fetch-only.
-  await claimOrigin(LANE_HIGH);
+  await claimOrigin(LANE_HIGH, client);
   const started = Date.now();
 
   let response;

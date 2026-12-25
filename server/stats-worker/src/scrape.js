@@ -70,6 +70,7 @@ const ELEVATION_MS = 60_000; // how long a 429 keeps spacing elevated before dec
 const ORIGIN_BACKOFF_BASE_MS = 1200; // per-attempt pause after a 429
 const HIGH_STREAK_MAX = 3; // fairness floor: the low lane gets >= 1 slot in 4
 const STALE_WAITER_MS = 60_000; // a waiter older than this is treated as abandoned
+const MAX_WAITING_PER_CLIENT = 32; // a batch waits with 2 names at most, so this is 16 batches at once
 const PICK_QUANTUM_MS = 25; // re-check interval while it is not my turn
 
 /**
@@ -92,6 +93,10 @@ const PICK_QUANTUM_MS = 25; // re-check interval while it is not my turn
  * ends, hanging B. Polling keeps every sleep inside its own live request context. The cost is up to
  * PICK_QUANTUM_MS of slack per contended grant, which can only make the gate SLOWER than the
  * spacing, never faster, so it cannot violate the measured constraint.
+ *
+ * Clients take turns (see oldest), and between two clients the turn counts before the lane: `prio=1` is only
+ * a query parameter, so it orders a caller's own lookups but never puts it ahead of a caller served longer
+ * ago. One client alone is served first come, first served within each lane.
  *
  * HIGH_STREAK_MAX = 3 guarantees the low lane at least 1 slot in 4. `highStreak` counts consecutive
  * grants taken WHILE A LOW WAITER WAS PRESENT (hence the reset when there is none), so an
@@ -125,23 +130,39 @@ const ORIGIN_GATE = {
   lastStart: 0,
   backoffUntil: 0,
   elevatedUntil: 0,
-  waiters: [], // { lane, seq, at }
+  waiters: [], // { lane, client, seq, at }
   seq: 0,
   highStreak: 0,
+  grants: 0,
+  servedAt: new Map(), // client -> grant number of its latest slot, least recent first
 };
+const MAX_SERVED_CLIENTS = 1000;
 
 function spacingAt(now) {
   return now < ORIGIN_GATE.elevatedUntil ? ELEVATED_SPACING_MS : SPACING_MS;
 }
 
-/** Oldest live waiter in `lane` (FIFO by seq), skipping abandoned ones. */
+/** When this waiter's client was last served; 0 = not lately. */
+const turn = (w) => ORIGIN_GATE.servedAt.get(w.client) ?? 0;
+
+/**
+ * Next live waiter in `lane`, skipping abandoned ones: the client served longest ago, then FIFO. So a
+ * caller with a hundred requests queued gets one caller's share instead of a hundred.
+ */
 function oldest(lane, now) {
   let best = null;
   for (const w of ORIGIN_GATE.waiters) {
     if (w.lane !== lane || now - w.at > STALE_WAITER_MS) continue;
-    if (!best || w.seq < best.seq) best = w;
+    if (!best || turn(w) < turn(best) || (turn(w) === turn(best) && w.seq < best.seq)) best = w;
   }
   return best;
+}
+
+function noteServed(client) {
+  const { servedAt } = ORIGIN_GATE;
+  servedAt.delete(client); // re-insert, so the map stays ordered by recency
+  servedAt.set(client, ++ORIGIN_GATE.grants);
+  if (servedAt.size > MAX_SERVED_CLIENTS) servedAt.delete(servedAt.keys().next().value);
 }
 
 function oldestOfAll() {
@@ -150,18 +171,29 @@ function oldestOfAll() {
   return best;
 }
 
-/** Who gets the next slot: strict priority, bounded by the low lane's fairness floor. */
+/** Who gets the next slot: the client served longest ago, then priority, bounded by the low lane's floor. */
 function pickNext(now) {
   const hi = oldest(LANE_HIGH, now);
   const lo = oldest(LANE_LOW, now);
-  if (lo && (!hi || ORIGIN_GATE.highStreak >= HIGH_STREAK_MAX)) return lo;
+  if (lo && (!hi || turn(lo) < turn(hi) || ORIGIN_GATE.highStreak >= HIGH_STREAK_MAX)) return lo;
   if (hi) return hi;
   return lo || oldestOfAll(); // only abandoned waiters left: serve one, never hang
 }
 
-/** Wait for this lane's turn on the shared timeline. Returns once the origin start is granted. */
-export async function claimOrigin(lane) {
-  const w = { lane, seq: ++ORIGIN_GATE.seq, at: Date.now() };
+/**
+ * True when this client already has its share of lookups waiting. Without it one caller could queue every
+ * name in a lobby behind its own, and make each pick slow. No address (local runs) means no cap.
+ */
+export function queueFull(client) {
+  if (!client) return false;
+  const now = Date.now();
+  const mine = ORIGIN_GATE.waiters.filter((w) => w.client === client && now - w.at <= STALE_WAITER_MS);
+  return mine.length >= MAX_WAITING_PER_CLIENT;
+}
+
+/** Wait for this lane's (and client's) turn on the shared timeline. Returns once the origin start is granted. */
+export async function claimOrigin(lane, client = "") {
+  const w = { lane, client, seq: ++ORIGIN_GATE.seq, at: Date.now() };
   ORIGIN_GATE.waiters.push(w);
   try {
     while (true) {
@@ -169,6 +201,7 @@ export async function claimOrigin(lane) {
       const earliest = Math.max(ORIGIN_GATE.lastStart + spacingAt(now), ORIGIN_GATE.backoffUntil);
       if (now >= earliest && pickNext(now) === w) {
         ORIGIN_GATE.lastStart = now; // the ONLY assignment: rate invariant lives here
+        noteServed(client);
         if (lane === LANE_HIGH) {
           ORIGIN_GATE.highStreak = oldest(LANE_LOW, now) ? ORIGIN_GATE.highStreak + 1 : 0;
         } else {
@@ -387,10 +420,11 @@ async function scrapeAndCache(game, player, env, ctx, source) {
  */
 const IN_FLIGHT = new Map(); // "<game>:<playerLower>" -> promise of { body, retry429? } (terminal, post-retries)
 
-function scrapeShared(game, player, env, ctx, lane, maxAttempts, source) {
+function scrapeShared(game, player, env, ctx, lane, maxAttempts, source, client) {
   const key = `${game.id}:${player.toLowerCase()}`;
   const existing = IN_FLIGHT.get(key);
   if (existing) return ownCopy(existing);
+  if (queueFull(client)) return Promise.resolve({ body: errBody(player, "rate_limited", 429) });
   const writes = [];
   const trackedCtx = {
     waitUntil(p) {
@@ -401,7 +435,7 @@ function scrapeShared(game, player, env, ctx, lane, maxAttempts, source) {
   const promise = (async () => {
     let r;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      await claimOrigin(lane); // a retry re-claims at the SAME lane
+      await claimOrigin(lane, client); // a retry re-claims at the SAME lane
       r = await scrapeAndCache(game, player, env, trackedCtx, source);
       if (!r.retry429) break;
       noteOrigin429(attempt); // throttles every origin path, not just this caller
@@ -448,7 +482,7 @@ function originBlockedBody(player) {
 }
 
 /** Single-player resolution: cache (unless fresh) then scrape. */
-export async function getStats(game, player, env, ctx, fresh, lane = LANE_LOW) {
+export async function getStats(game, player, env, ctx, fresh, lane = LANE_LOW, client = "") {
   let body;
   if (!fresh) {
     const cached = await readCached(player, env, ctx, game);
@@ -464,7 +498,7 @@ export async function getStats(game, player, env, ctx, fresh, lane = LANE_LOW) {
     // terminal body is whatever the last attempt produced, exactly as before.
     const source = await pinSource(game, env);
     if (source === null) return originBlockedBody(player);
-    const r = await scrapeShared(game, player, env, ctx, lane, SINGLE_MAX_ATTEMPTS, source);
+    const r = await scrapeShared(game, player, env, ctx, lane, SINGLE_MAX_ATTEMPTS, source, client);
     body = r.body;
   }
   return body;
@@ -497,7 +531,8 @@ async function scrapePool(items, fn, onResult) {
   await Promise.all(Array.from({ length: Math.max(0, n) }, worker));
 }
 
-function dedupeValidate(names) {
+/** The names one batch serves: valid, unique ignoring case, at most MAX_BATCH. */
+export function batchNames(names) {
   const valid = [];
   const seen = new Set();
   for (const raw of names) {
@@ -523,8 +558,8 @@ export function retiredSeraphFields(uuid) {
  * second and an all-cold lobby fills in progressively instead of blocking on the slowest player.
  * Each line carries a "name" field (the requested name) so the client can map it back.
  */
-export function streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW) {
-  const valid = dedupeValidate(names);
+export function streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW, client = "") {
+  const valid = batchNames(names);
   const { readable, writable } = new TransformStream();
   const writer = writable.getWriter();
   const enc = new TextEncoder();
@@ -596,7 +631,7 @@ export function streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, lan
             misses,
             (name) => source === null
               ? Promise.resolve({ body: originBlockedBody(name) })
-              : scrapeShared(game, name, env, ctx, lane, BATCH_CFG.maxAttempts, source),
+              : scrapeShared(game, name, env, ctx, lane, BATCH_CFG.maxAttempts, source, client),
             async (name, r) =>
               emitLine(name, r && r.body ? r.body : { success: false, state: "ERROR", displayName: name })
           );
@@ -629,6 +664,6 @@ export function streamBatch(game, names, env, ctx, urchinCtx, retiredSeraph, lan
 }
 
 /** Bed Wars streaming batch (the original entry point). */
-export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW) {
-  return streamBatch(BEDWARS, names, env, ctx, urchinCtx, retiredSeraph, lane);
+export function streamBedwarsBatch(names, env, ctx, urchinCtx, retiredSeraph, lane = LANE_LOW, client = "") {
+  return streamBatch(BEDWARS, names, env, ctx, urchinCtx, retiredSeraph, lane, client);
 }

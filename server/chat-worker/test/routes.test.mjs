@@ -50,6 +50,18 @@ function forbiddenFetch() {
   return f;
 }
 
+test("/auth/finish stops reading a body that is too large", async () => {
+  const { call, hub } = setup();
+  let pulled = 0;
+  const body = new ReadableStream({
+    pull(c) { if (++pulled > 1000) c.close(); else c.enqueue(new Uint8Array(1024).fill(32)); },
+  });
+  const res = await call("/auth/finish", { method: "POST", body, duplex: "half" });
+  assert.equal(res.status, 400);
+  assert.ok(pulled < 20, `read ${pulled} KB of an endless body`);
+  assert.equal(hub.calls.isBanned.length, 0);
+});
+
 function setup({ hub = makeHub(), env: extra = {}, now = T, origin = LOCAL } = {}) {
   const clock = { t: now };
   const fetch = forbiddenFetch();

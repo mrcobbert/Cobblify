@@ -2,14 +2,13 @@ name = "bedwarsqol-stats"
 main = "src/worker.js"
 compatibility_date = "2024-11-01"
 workers_dev = true
-preview_urls = true
+preview_urls = false
 
 # STATS_TOKEN (secret, optional): comma-separated token list, one entry per user
 # (the parser splits on ",", trims, drops empties, dedupes; every entry must match
 # ^[A-Za-z0-9_-]{16,64}$ - malformed entries are DROPPED and never authenticate).
-# The FIRST valid entry is the OWNER: the URCHIN_KEY secret, when set, manages
-# the owner's provider-key slot only. Every other identity manages its own slot via the key
-# routes. Unset => the Worker is open (self-host back-compat) and all provider routes stay
+# The FIRST valid entry is the OWNER. The URCHIN_KEY secret, when set, is the provider key for every
+# token; without it each token has its own slot, set via the key routes. Unset => the Worker is open (self-host back-compat) and all provider routes stay
 # fail-closed. Set-but-all-invalid => every authenticated route is denied (fail closed).
 # Set it with: wrangler secret put STATS_TOKEN
 

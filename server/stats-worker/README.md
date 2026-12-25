@@ -65,15 +65,23 @@ entry per user:
   provider routes fail closed. A secret with entries but **zero valid ones**
   means auth was intended and misconfigured: every authenticated route is
   denied (fail closed), never fallen open.
-- Owner-only behavior: the `URCHIN_KEY` env secret, when set, manages the
-  owner identity's provider-key slot only. Every other identity manages its own
-  slot via `POST /urchin/key`, reachable only through the owner-facing
-  `/cobblify urchinkey` command (there is no in-game UI for provider keys).
+- The `URCHIN_KEY` env secret, when set, is the provider key for every token,
+  and `POST /urchin/key` answers 409 `key_managed_by_secret`. Without it each
+  token has its own slot, set through the `/cobblify urchinkey` command (there
+  is no in-game UI for provider keys). A Worker whose token ships in a build
+  must set it: everyone with that build is the same identity, so any of them
+  could replace the slot they all use.
+- Per-address limits: `wrangler.owner.toml` binds `LOOKUP_LIMIT`,
+  `PROVIDER_LIMIT` and `EVENT_LIMIT`. Over a limit a request answers 429
+  `rate_limited`, or simply carries no tags. Without the bindings there is no limit.
+  An IPv6 /48 counts as one address. Apart from the bindings, one address can have
+  32 lookups waiting for hypixel.net; the next ones answer `rate_limited`.
 
 Each token maps to an **identity**: the first 16 hex chars of SHA-256(token).
 All per-user provider state (stored key, backoff, disabled flag, breaker) is
-keyed by that suffix, e.g. `urchin:cfg:key:<identity>`, so no user can read,
-overwrite, or trip another user's provider access.
+keyed by that suffix, e.g. `urchin:cfg:key:<identity>`, so no token can read,
+overwrite, or trip another token's provider access. People who share a token
+share that state.
 
 ### Adding or revoking a token
 
@@ -93,7 +101,7 @@ and redeploy. The revoked token stops authenticating; everyone else's identity
 Provider state became per-identity; nothing reads the legacy unsuffixed KV
 entries anymore. After the first deploy of the multi-token Worker:
 
-1. Re-paste your Urchin key once (`/cobblify urchinkey`).
+1. Set your Urchin key: `npx wrangler secret put URCHIN_KEY -c wrangler.owner.toml`.
 2. Delete the three legacy unsuffixed KV entries (use the namespace id from
    `wrangler.owner.toml`):
 
