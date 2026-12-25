@@ -360,7 +360,8 @@ public class RewindIntegrationTest {
         Harness h = openGame(new File(tmp.getRoot(), "rewind"));
         h.game(40, 2);
         h.rewind.onGameLine(SessionChatLine.Kind.FINAL_KILL);
-        h.rewind.onGameLine(SessionChatLine.Kind.KILL); // not a marker
+        h.rewind.onGameLine(SessionChatLine.Kind.KILL);
+        h.rewind.onGameLine(SessionChatLine.Kind.ELIMINATED); // not a marker
         h.rewind.onMarkerKey();
         assertNotEquals("the accepted key marker flashes", 0, h.rewind.flashColor());
         h.game(10, 3);
@@ -427,9 +428,10 @@ public class RewindIntegrationTest {
             for (RecordingMeta.Marker k : m.markers) {
                 kinds.add(k.kind);
             }
-            assertEquals(Arrays.asList("FINAL_KILL", "KEY", "BED_BROKEN"), kinds);
+            assertEquals(Arrays.asList("FINAL_KILL", "KILL", "KEY", "BED_BROKEN"), kinds);
         }
         RewindCheck.Summary s = RewindCheck.summarize(cbr);
+        assertEquals(1, s.markerKill);
         assertEquals(s.line(), 0, s.exitCode());
         assertEquals(2, s.segmentsStartingAtBoundary);
         String text = new String(Files.readAllBytes(cbr.toPath()), StandardCharsets.ISO_8859_1)

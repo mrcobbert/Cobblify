@@ -137,6 +137,7 @@ public class RecordingMetaTest {
         assertEquals("BED_BROKEN", RewindFormat.markerName(RewindFormat.MARKER_BED_BROKEN));
         assertEquals("BED_LOST", RewindFormat.markerName(RewindFormat.MARKER_BED_LOST));
         assertNull(RewindFormat.markerName(0));
-        assertNull(RewindFormat.markerName(6));
+        assertEquals("KILL", RewindFormat.markerName(RewindFormat.MARKER_KILL));
+        assertNull(RewindFormat.markerName(7));
     }
 }
