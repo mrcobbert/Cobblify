@@ -109,29 +109,18 @@ Say 'Downloading the Cobblify stats backend...'
 $srcZip = Join-Path $Work 'source.zip'
 try { Invoke-WebRequest -UseBasicParsing $RepoZip -OutFile $srcZip } catch { Die 'could not download the mod source' }
 $ext = Join-Path $Work 'src-extract'
-$nmCache = Join-Path $Work 'nm-cache'
-if (Test-Path $ext) {
-  # Keep the previous run's npm packages so re-runs don't re-download them.
-  $prevNm = Get-ChildItem -Path $ext -Recurse -Directory -Filter 'node_modules' |
-            Where-Object { $_.FullName -match 'server\\stats-worker\\node_modules$' } | Select-Object -First 1
-  if ($prevNm) {
-    if (Test-Path $nmCache) { Remove-Item $nmCache -Recurse -Force }
-    Move-Item $prevNm.FullName $nmCache
-  }
-  Remove-Item $ext -Recurse -Force
-}
+if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
 Expand-Archive -Path $srcZip -DestinationPath $ext -Force
 Remove-Item $srcZip
 $worker = Get-ChildItem -Path $ext -Recurse -Directory -Filter 'stats-worker' |
           Where-Object { $_.FullName -match 'server\\stats-worker$' } | Select-Object -First 1
 if (-not $worker) { Die 'could not find the worker folder in the download' }
 Set-Location $worker.FullName
-if (Test-Path $nmCache) { Move-Item $nmCache (Join-Path $worker.FullName 'node_modules') }
 Ok 'Source ready.'
 
-# 3. Install dependencies
+# 3. Install dependencies: the exact versions in the lockfile, checked by hash, running none of their scripts
 Say 'Installing (this can take a minute)...'
-& $npm install --no-fund --no-audit
+& $npm ci --ignore-scripts --no-fund --no-audit
 if ($LASTEXITCODE -ne 0) { Die 'npm install failed' }
 Ok 'Installed.'
 
@@ -167,34 +156,36 @@ if (-not $kvId) { Write-Host $kvOut; Die 'could not create the provider-key stor
 Add-Content -Path 'wrangler.toml' -Value "`n[[kv_namespaces]]`nbinding = `"STATS_KV`"`nid = `"$kvId`""
 Ok 'Provider-key store ready.'
 
-# 6. Deploy - interactive on purpose: brand-new Cloudflare accounts are asked to register a
-# free workers.dev name here, and that prompt only appears when the output is a real terminal.
-Say 'Deploying your stats backend...'
-Say '(If asked to register a workers.dev subdomain, type anything - e.g. your Minecraft name.)'
-& $npx wrangler deploy
-if ($LASTEXITCODE -ne 0) { Die 'deploy failed' }
-
-# The URL was printed to the terminal above where we cannot read it, so re-deploy captured -
-# the subdomain now exists, so this second pass never prompts.
-Say 'Reading your backend address...'
-$deploy = Capture @('wrangler', 'deploy')
-if ($LASTEXITCODE -ne 0) { Write-Host $deploy; Die 'deploy failed' }
-$m = [regex]::Match($deploy, 'https://[a-zA-Z0-9._-]+\.workers\.dev')
-if (-not $m.Success) { Write-Host $deploy; Die 'deployed, but could not read the URL from the output above' }
-$url = $m.Value
-Ok "Backend live at $url"
-
-# 7. Lock the backend with a private token so only this user's mod can use it
-Say 'Locking your backend with a private token...'
+# 6. The private token goes up together with the code, so the backend is never open to strangers.
 $bytes = New-Object byte[] 16
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-$oldEap = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-$secretOut = ($token | & $npx wrangler secret put STATS_TOKEN 2>&1 | Out-String)
-$ErrorActionPreference = $oldEap
-if ($LASTEXITCODE -ne 0) { Write-Host $secretOut; Die 'could not set the backend token' }
-Ok 'Backend locked.'
+$secrets = Join-Path $Work 'secrets.env'
+Set-Content -Path $secrets -Value "STATS_TOKEN=$token" -Encoding ascii
+
+# 7. Deploy - interactive on purpose: brand-new Cloudflare accounts are asked to register a
+# free workers.dev name here, and that prompt only appears when the output is a real terminal.
+Say 'Deploying your stats backend...'
+Say '(If asked to register a workers.dev subdomain, type anything - e.g. your Minecraft name.)'
+$deploy = ''
+try {
+  & $npx wrangler deploy --secrets-file $secrets
+  $deployed = $LASTEXITCODE -eq 0
+  if ($deployed) {
+    # The URL was printed to the terminal above where we cannot read it, so re-deploy captured -
+    # the subdomain now exists, so this second pass never prompts.
+    Say 'Reading your backend address...'
+    $deploy = Capture @('wrangler', 'deploy', '--secrets-file', $secrets)
+    $deployed = $LASTEXITCODE -eq 0
+  }
+} finally {
+  Remove-Item $secrets # also when Ctrl+C stops a deploy
+}
+if (-not $deployed) { Write-Host $deploy; Die 'deploy failed' }
+$m = [regex]::Match($deploy, 'https://[a-zA-Z0-9._-]+\.workers\.dev')
+if (-not $m.Success) { Write-Host $deploy; Die 'deployed, but could not read the URL from the output above' }
+$url = $m.Value
+Ok "Backend live at $url, locked with a private token."
 
 $cmdUrl = "/cobblify statsurl $url"
 $cmdToken = "/cobblify statstoken $token"
@@ -217,6 +208,9 @@ Write-Host ''
 Write-Host 'Then turn on Hypixel Stats in the mod settings (press Right Shift).'
 Write-Host ''
 Write-Host ''
-if ($cmdFile) { Write-Host "Both commands are also saved to:  $cmdFile" }
+if ($cmdFile) {
+  Write-Host "Both commands are also saved to:  $cmdFile"
+  Write-Host 'Delete that file afterwards: it holds your private token.'
+}
 Write-Host ''
 Read-Host 'Press Enter to close this window'
