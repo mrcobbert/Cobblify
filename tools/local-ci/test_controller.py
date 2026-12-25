@@ -30,6 +30,7 @@ class FakeProc:
         self.returncode = None
         self.stdin = io.StringIO() if kwargs.get('stdin') else None
         self.is_windows = args[0] == 'ssh'
+        self.env = kwargs.get('env')
         harness.processes.append(self)
         if self.is_windows:
             if harness.scenario == 'existing_windows':
@@ -169,6 +170,13 @@ class CleanupReview(unittest.TestCase):
         self.assertFalse(h.registrations)
         self.assertFalse((h.mac / '.runner').exists())
         self.assertFalse(h.windows_state.exists())
+    def test_mac_runner_does_not_inherit_the_owners_secrets(self):
+        h = self.case('happy')
+        with patch.dict(release.os.environ, {'GH_TOKEN': 'x', 'CLOUDFLARE_API_TOKEN': 'x', 'SSH_AUTH_SOCK': 'x', 'PATH': '/usr/bin'}):
+            h.run()
+        env = next(p.env for p in h.processes if not p.is_windows)
+        self.assertLessEqual(set(env), set(release.RUNNER_ENV) | {'COBBLIFY_LOCAL_CI', 'COBBLIFY_CI_CACHE', 'ACTIONS_RUNNER_HOOK_JOB_STARTED'})
+        self.assertEqual(env['PATH'], '/usr/bin')
     def test_preexisting_mac_auth_is_preserved(self):
         h = self.case('existing_mac')
         with self.assertRaisesRegex(RuntimeError, 'already configured'): h.run()
