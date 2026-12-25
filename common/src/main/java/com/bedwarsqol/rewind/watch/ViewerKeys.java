@@ -9,7 +9,8 @@ import com.bedwarsqol.feature.SessionHoldKey;
  * <ul>
  *   <li>Space: play/pause in your view; in the free camera Space and Shift fly up and down instead (Q1).</li>
  *   <li>K: play/pause in both views.</li>
- *   <li>Left/Right: 5 s; with Shift: 30 s.</li>
+ *   <li>Left/Right: 5 s; with Shift: 30 s. Down/Up: one tick back/forward, paused (not a Shift key: Shift flies down
+ *       in the free camera).</li>
  *   <li>Comma/period: previous/next marker. {@code [} {@code ]}: slower/faster.</li>
  *   <li>1: your view (it also ends the F5 and clean-view overrides); 2: free camera; 3: the next player's view,
  *       Shift+3 the previous one (Phase 14 rides them). Esc: the Esc menu (in the free camera it first lets the
@@ -40,14 +41,17 @@ public final class ViewerKeys {
     public static final int KEY_SPACE = 57;
     public static final int KEY_F1 = 59;
     public static final int KEY_F5 = 63;
+    public static final int KEY_UP = 200;
     public static final int KEY_LEFT = 203;
     public static final int KEY_RIGHT = 205;
+    public static final int KEY_DOWN = 208;
 
     private static final long SHORT_US = 5_000_000L;
     private static final long LONG_US = 30_000_000L;
 
     public enum Action {
-        NONE, TOGGLE_PLAY, BACK_SHORT, FORWARD_SHORT, BACK_LONG, FORWARD_LONG, PREVIOUS_MARKER, NEXT_MARKER, SLOWER,
+        NONE, TOGGLE_PLAY, BACK_SHORT, FORWARD_SHORT, BACK_LONG, FORWARD_LONG, STEP_BACK, STEP_FORWARD,
+        PREVIOUS_MARKER, NEXT_MARKER, SLOWER,
         FASTER, VIEW_YOU, VIEW_FREE, ESC_MENU,
         /** Held: shows the recorded tab list while down. */
         TAB_LIST,
@@ -79,6 +83,10 @@ public final class ViewerKeys {
                 return shiftDown ? Action.BACK_LONG : Action.BACK_SHORT;
             case KEY_RIGHT:
                 return shiftDown ? Action.FORWARD_LONG : Action.FORWARD_SHORT;
+            case KEY_DOWN:
+                return Action.STEP_BACK;
+            case KEY_UP:
+                return Action.STEP_FORWARD;
             case KEY_COMMA:
                 return Action.PREVIOUS_MARKER;
             case KEY_PERIOD:
@@ -147,6 +155,10 @@ public final class ViewerKeys {
                 return -SHORT_US;
             case FORWARD_SHORT:
                 return SHORT_US;
+            case STEP_BACK:
+                return -Timeline.TICK_US;
+            case STEP_FORWARD:
+                return Timeline.TICK_US;
             case BACK_LONG:
                 return -LONG_US;
             case FORWARD_LONG:

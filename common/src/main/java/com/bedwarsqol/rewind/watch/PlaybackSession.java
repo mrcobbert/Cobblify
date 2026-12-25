@@ -261,6 +261,8 @@ public final class PlaybackSession {
     /** The frame {@link #exportIndex} was captured ({@link #advanceExportFrame}); the next frame moves on. */
     private boolean exportTaken;
     private boolean tailAsked;
+    /** From when on a running export's sounds count ({@link #exportHears}). */
+    private long exportHearUs;
     /** The next pre-roll frame on the export's grid ({@link #gridTime}; negative). */
     private long prerollGrid;
     /** The export's steps keep to real time (Rewind Export PLAN Revision 4.1); off only for raw timing runs. */
@@ -944,12 +946,15 @@ public final class PlaybackSession {
         exportAppliedNs = Long.MIN_VALUE;
         exportWaiting = false;
         exportPreUs = Math.max(first, plan.startUs() - ExportPlan.PREROLL_US);
+        exportHearUs = Math.max(first, plan.startUs() - ExportPlan.SOUND_LEAD_US);
         ticks.setPaused(false);
         ticks.stopAt(-1, 0); // the viewer's stop at the range's end would hold the last tick back
         seekTarget = SeekPlanner.clamp(timeline, timeline.ticks().tickOf(exportPreUs + 1));
         seekPending = true;
+        // the seek must run every tick whose sounds reach into the range, wherever the viewer stood
+        forceRebuild |= ticks.ticksRun() > timeline.ticks().tickOf(exportHearUs);
         log("rewind-export: begin frames=" + plan.frames() + " fps=" + plan.fps() + " prerollMs="
-                + (plan.startUs() - exportPreUs) / 1000L + " restart=" + (seekTarget < ticks.ticksRun()));
+                + (plan.startUs() - exportPreUs) / 1000L + " restart=" + (forceRebuild || seekTarget < ticks.ticksRun()));
         return true;
     }
 
@@ -1125,6 +1130,14 @@ public final class PlaybackSession {
      */
     public boolean exportPreroll() {
         return export != null && (exportStage == ExportStage.SEEKING || exportStage == ExportStage.PREROLL);
+    }
+
+    /**
+     * A sound played now can be heard in a running export: it plays at most {@link ExportPlan#SOUND_LEAD_US} before the
+     * range (and not before the game), in the seek, the pre-roll or later. False until the export's seek has started.
+     */
+    public boolean exportHears() {
+        return export != null && !seekPending && state != State.REBUILDING && eventTimeUs() >= exportHearUs;
     }
 
     /**

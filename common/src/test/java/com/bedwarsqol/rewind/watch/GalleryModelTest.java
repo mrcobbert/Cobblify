@@ -143,15 +143,18 @@ public class GalleryModelTest {
         m0.markers.add(new RecordingMeta.Marker(s - 1, "DEATH"));                 // before the game start
         m0.markers.add(new RecordingMeta.Marker(s + 400_000_001L, "DEATH"));      // after the end
         m0.markers.add(new RecordingMeta.Marker(s + 200_000_000L, "SOMETHING"));  // unknown kind
+        m0.markers.add(new RecordingMeta.Marker(s + 300_000_000L, "KILL"));
         m0.markers.add(null);
         List<GalleryModel.Mark> marks = model(GalleryModel.Origin.TITLE, l).entries().get(0).marks;
-        assertEquals(3, marks.size());
+        assertEquals(4, marks.size());
         assertEquals(0f, marks.get(0).at, 0f);
         assertEquals(RewindFormat.MARKER_BED_BROKEN, marks.get(0).kind);
         assertEquals(0.25f, marks.get(1).at, 1e-6f);
         assertEquals(RewindFormat.MARKER_DEATH, marks.get(1).kind);
-        assertEquals(1f, marks.get(2).at, 0f);
-        assertEquals(RewindFormat.MARKER_FINAL_KILL, marks.get(2).kind);
+        assertEquals(0.75f, marks.get(2).at, 1e-6f);
+        assertEquals(RewindFormat.MARKER_KILL, marks.get(2).kind);
+        assertEquals(1f, marks.get(3).at, 0f);
+        assertEquals(RewindFormat.MARKER_FINAL_KILL, marks.get(3).kind);
     }
 
     // ------------------------------------------------------------------ selection and keys

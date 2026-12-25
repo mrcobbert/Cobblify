@@ -16,8 +16,8 @@ import net.minecraft.util.ResourceLocation;
  * <ul>
  *   <li>Off (the default; only the export job turns it on): {@link #take} returns false at once and vanilla, or the
  *       catch-up mute, runs as before.</li>
- *   <li>On: every sound is taken (the hook cancels it, so nothing reaches the speakers). During the seek and the
- *       pre-roll ({@link Context#discard()}) it is only cancelled. Otherwise a positioned (linear attenuation),
+ *   <li>On: every sound is taken (the hook cancels it, so nothing reaches the speakers). Before the last
+ *       seconds ahead of the range ({@link Context#discard()}) it is only cancelled. Otherwise a positioned (linear attenuation),
  *       non-repeating, non-streaming sound is logged: its variant picked through the public {@code SoundHandler}
  *       lookups, the time from {@link Context#eventTimeUs()} (plus {@code delay x 50 ms}), volume
  *       {@code clamp(sound x entry, 0, 1)} and pitch {@code clamp(sound x entry, 0.5, 2)} (the game's volume sliders
@@ -56,7 +56,7 @@ public final class ExportSoundTap {
 
     /** The running export's view of time and of the listener. */
     public interface Context {
-        /** Before frame 0 (seek, pre-roll): cancel, do not log. */
+        /** Too early to be heard in the range ({@code ExportJob.discardSounds}): cancel, do not log. */
         boolean discard();
 
         /** When a sound played now happened on the recording's clock ({@code PlaybackSession.eventTimeUs()}). */
@@ -192,7 +192,7 @@ public final class ExportSoundTap {
         return skipped;
     }
 
-    /** Sounds cancelled during the seek or the pre-roll. */
+    /** Sounds cancelled because they played too long before the range. */
     public synchronized int discarded() {
         return discarded;
     }

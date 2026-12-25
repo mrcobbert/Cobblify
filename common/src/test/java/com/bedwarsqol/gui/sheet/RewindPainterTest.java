@@ -261,6 +261,9 @@ public class RewindPainterTest {
         RewindPainter.markerIcon(bed, RewindFormat.MARKER_BED_BROKEN, 0, 0);
         RewindPainter.markerIcon(bed, RewindFormat.MARKER_BED_LOST, 10, 0);
         assertTrue(count(bed, RewindPainter.BED) > 0);
+        SheetFixtures.Recorder kill = new SheetFixtures.Recorder();
+        RewindPainter.markerIcon(kill, RewindFormat.MARKER_KILL, 0, 0);
+        assertEquals(9, count(kill, 0xFFD8D8D8));
         SheetFixtures.Recorder unknown = new SheetFixtures.Recorder();
         RewindPainter.markerIcon(unknown, 99, 0, 0);
         assertTrue(unknown.fills.isEmpty());

@@ -171,6 +171,8 @@ public class PlaybackSessionExportTest {
     /** Ticks whose world tick plays a sound (their recorded times), and what eventTimeUs said then. */
     final Set<Long> soundTicks = new HashSet<Long>();
     final List<Dispatch> tickSounds = new ArrayList<Dispatch>();
+    /** Of those, the ones a running export hears (their times from the origin). */
+    final List<Long> heard = new ArrayList<Long>();
 
     @Before
     public void client() {
@@ -179,6 +181,7 @@ public class PlaybackSessionExportTest {
         worldTicks = 0;
         soundTicks.clear();
         tickSounds.clear();
+        heard.clear();
     }
 
     /**
@@ -204,6 +207,9 @@ public class PlaybackSessionExportTest {
                 if (soundTicks.contains(t)) {
                     tickSounds.add(new Dispatch(-1, t, session.eventTimeUs(), session.exportFrame(),
                             session.exportPreroll()));
+                    if (session.exportHears()) {
+                        heard.add(t - ORIGIN);
+                    }
                 }
             }
             session.tickEnd();
@@ -439,6 +445,27 @@ public class PlaybackSessionExportTest {
         for (int i = 0; i < 60; i++) {
             assertEquals("frame " + i, runs.get(0).get(i).ticks, runs.get(1).get(i).ticks);
         }
+    }
+
+    /**
+     * A sound that began up to {@link ExportPlan#SOUND_LEAD_US} before the range is heard, once, wherever the viewer
+     * stood: long before, inside those seconds (the seek must go back for the ones already passed) or after them.
+     */
+    @Test
+    public void soundsFromTheLeadAreHeardOnceWhereverTheViewerStood() throws IOException {
+        for (long stood : new long[]{500_000L, 6_000_000L, 9_500_000L, 10_050_000L}) {
+            client();
+            recording(every50(12_000_000L), 12_000_000L, null);
+            for (long t : new long[]{3_950_000L, 4_000_000L, 5_000_000L, 9_800_000L, 10_050_000L}) {
+                soundTicks.add(ORIGIN + t);
+            }
+            open();
+            watchTo(stood);
+            heard.clear();
+            export(new ExportPlan(ORIGIN + 10_000_000L, ORIGIN + 10_100_000L, 60), new long[]{EVEN_NS}, null);
+            assertEquals("stood at " + stood, Arrays.asList(4_000_000L, 5_000_000L, 9_800_000L, 10_050_000L), heard);
+        }
+        assertFalse(new PlaybackSession(ops, new PlaybackGate(3000)).exportHears());
     }
 
     @Test
