@@ -1002,6 +1002,12 @@ public final class RewindViewerScreen extends RewindScreen {
                     clearCursor();
                     session.seekBy(ViewerKeys.seekDeltaUs(a));
                     break;
+                case STEP_BACK:
+                case STEP_FORWARD:
+                    clearCursor();
+                    session.setPaused(true);
+                    session.seekBy(ViewerKeys.seekDeltaUs(a));
+                    break;
                 case PREVIOUS_MARKER:
                     if (nav != null) jumpTo(nav.previous(session.playheadTick()));
                     break;

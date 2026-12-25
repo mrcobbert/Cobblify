@@ -62,6 +62,16 @@ public class ViewerKeysTest {
     }
 
     @Test
+    public void downAndUpStepOneTickInBothViews() {
+        for (boolean free : new boolean[]{false, true}) {
+            assertEquals(Action.STEP_BACK, ViewerKeys.action(ViewerKeys.KEY_DOWN, false, free));
+            assertEquals(Action.STEP_FORWARD, ViewerKeys.action(ViewerKeys.KEY_UP, false, free));
+        }
+        assertEquals(-Timeline.TICK_US, ViewerKeys.seekDeltaUs(Action.STEP_BACK));
+        assertEquals(Timeline.TICK_US, ViewerKeys.seekDeltaUs(Action.STEP_FORWARD));
+    }
+
+    @Test
     public void markerSpeedViewMenuAndTabKeys() {
         for (boolean free : new boolean[]{false, true}) {
             assertEquals(Action.PREVIOUS_MARKER, ViewerKeys.action(ViewerKeys.KEY_COMMA, false, free));

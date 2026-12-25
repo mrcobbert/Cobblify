@@ -922,6 +922,11 @@ public final class RewindPlayback implements ClientOps {
                 case FORWARD_LONG:
                     session.seekBy(ViewerKeys.seekDeltaUs(a));
                     break;
+                case STEP_BACK:
+                case STEP_FORWARD:
+                    session.setPaused(true);
+                    session.seekBy(ViewerKeys.seekDeltaUs(a));
+                    break;
                 case SLOWER:
                     session.slower();
                     break;
