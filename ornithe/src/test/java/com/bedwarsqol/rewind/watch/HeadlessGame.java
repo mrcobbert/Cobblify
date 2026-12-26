@@ -20,6 +20,7 @@ import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.stream.IStream;
 import net.minecraft.client.stream.NullStream;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.util.BlockPos;
@@ -35,8 +36,11 @@ import java.io.PrintStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -556,6 +560,9 @@ final class HeadlessGame implements AutoCloseable {
         RewindPlayback.onRenderWorld(ops.partial);
     }
 
+    /** Items that lay inside a block: vanilla pushes them out a random way, so where they end up is chance. */
+    final Set<Entity> pushed = Collections.newSetFromMap(new IdentityHashMap<Entity, Boolean>());
+
     /** {@code Minecraft.runTick}'s GUI and world parts, in vanilla's order. */
     private void tick() {
         long t0 = System.nanoTime();
@@ -565,6 +572,11 @@ final class HeadlessGame implements AutoCloseable {
             mc.ingameGUI.updateTick();
             if (mc.theWorld != null) {
                 mc.theWorld.updateEntities();
+                for (Entity e : mc.theWorld.loadedEntityList) {
+                    if (e instanceof EntityItem && e.noClip) {
+                        pushed.add(e);
+                    }
+                }
                 mc.theWorld.tick();
             }
         }

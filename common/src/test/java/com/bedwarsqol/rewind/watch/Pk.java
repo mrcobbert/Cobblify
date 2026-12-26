@@ -102,6 +102,17 @@ final class Pk {
 
     /** A whole chunk whose lowest {@code sections} sections have {@code state} in their lowest four layers. */
     static byte[] chunk(int x, int z, int sections, int state, boolean sky) {
+        byte[] data = sections(sections, state, sky);
+        return new Pk(0x21).i(x).i(z).b(1).s((1 << sections) - 1).var(data.length).raw(data).done();
+    }
+
+    /** The same as part of a join's bulk packet, the only one that can load a chunk with no section at all. */
+    static byte[] bulk(int x, int z, int sections, int state, boolean sky) {
+        return new Pk(0x26).b(sky ? 1 : 0).var(1).i(x).i(z).s((1 << sections) - 1).raw(sections(sections, state, sky))
+                .done();
+    }
+
+    private static byte[] sections(int sections, int state, boolean sky) {
         int size = sections * (8192 + 2048 + (sky ? 2048 : 0)) + 256;
         byte[] data = new byte[size];
         for (int s = 0; s < sections; s++) {
@@ -113,7 +124,7 @@ final class Pk {
         if (sky) {
             java.util.Arrays.fill(data, sections * (8192 + 2048), sections * (8192 + 4096), (byte) 0xFF);
         }
-        return new Pk(0x21).i(x).i(z).b(1).s((1 << sections) - 1).var(size).raw(data).done();
+        return data;
     }
 
     static byte[] unload(int x, int z) {

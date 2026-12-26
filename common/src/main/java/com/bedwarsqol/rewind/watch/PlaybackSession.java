@@ -18,9 +18,9 @@ import java.util.function.LongSupplier;
  *   <li>Each frame until gate entry completes ({@link PlaybackGate#tryCompleteEntry}, the 3 s drain), so the card
  *       keeps drawing; then the restore state is captured ({@link PlaybackRestore}) and the file is loaded off the
  *       client thread after it has closed ({@link #awaitClosed}, at most {@link #CLOSE_WAIT_MS}).</li>
- *   <li>Restart (also a backward seek that cannot keep the world): GUI reset, F5 view 0, HUD shown, F3 and smooth camera off (B3), a fresh
- *       socketless connection, the start segment's headers, then a catch-up to the target with the game's own
- *       ticks.</li>
+ *   <li>Restart (also a backward seek that cannot keep the world): GUI reset, F5 view 0, HUD shown, F3 and smooth
+ *       camera off (B3), a fresh socketless connection, the start segment's headers, then a catch-up to the target
+ *       with the game's own ticks.</li>
  * </ol>
  *
  * <p><b>Frames and ticks</b> (round 2 I1; parity review B4). Vanilla's {@code runGameLoop} runs {@code runTick} while

@@ -98,7 +98,8 @@ final class SyntheticGame {
     }
 
     private void chunk(int x, int z, int sections) {
-        add(Pk.chunk(x, z, sections, 16, sky));
+        add(sections == 0 || random.nextBoolean() ? Pk.bulk(x, z, sections, 16, sky)
+                : Pk.chunk(x, z, sections, 16, sky));
         loaded.add((long) x << 32 | z & 0xFFFFFFFFL);
     }
 
@@ -137,7 +138,7 @@ final class SyntheticGame {
                         add(Pk.unload(x >> 4, z >> 4));
                         loaded.remove((long) (x >> 4) << 32 | (z >> 4) & 0xFFFFFFFFL);
                     } else {
-                        chunk(x >> 4, z >> 4, 1);
+                        chunk(x >> 4, z >> 4, random.nextInt(2));
                     }
                 }
                 break;

@@ -3,6 +3,7 @@ package com.bedwarsqol.rewind.watch;
 import com.mojang.authlib.properties.Property;
 import net.minecraft.block.Block;
 import net.minecraft.block.ITileEntityProvider;
+import net.minecraft.block.material.Material;
 import net.minecraft.client.gui.ChatLine;
 import net.minecraft.client.gui.GuiIngame;
 import net.minecraft.client.gui.GuiNewChat;
@@ -50,6 +51,7 @@ import java.util.TreeSet;
 final class GameState {
 
     private final Map<String, Object> values = new TreeMap<String, Object>();
+    private final Set<String> chance = new TreeSet<String>();
     private final Map<Long, char[][]> blocks = new TreeMap<Long, char[][]>();
     private final Map<Long, byte[][]> light = new TreeMap<Long, byte[][]>();
 
@@ -92,6 +94,14 @@ final class GameState {
             put("entity", id, "rides", e.ridingEntity == null ? "" : e.ridingEntity.getEntityId());
             for (DataWatcher.WatchableObject o : e.getDataWatcher().getAllWatched()) {
                 put("entity", id, "data" + o.getDataValueId(), data(o.getObject()));
+            }
+            if (g.pushed.contains(e)) {
+                for (String f : new String[]{"x", "y", "z", "ground"}) {
+                    chance.add("entity|" + id + "|" + f);
+                }
+            }
+            if (e.isInsideOfMaterial(Material.water)) {
+                chance.add("entity|" + id + "|data1"); // its air, which the client counts down by itself; never drawn
             }
             if (e instanceof EntityItem) {
                 put("entity", id, "stack", stack(((EntityItem) e).getEntityItem()));
@@ -355,7 +365,7 @@ final class GameState {
      */
     private static final double BODY = 150.0;
 
-    /** What differs between two full replays of the same ticks: vanilla rolled dice there (an item inside a block). */
+    /** What differs between two full replays of the same ticks: vanilla rolled dice there. */
     Set<String> rolled(GameState again) {
         Set<String> out = new TreeSet<String>();
         for (Map.Entry<String, Object> e : values.entrySet()) {
@@ -379,6 +389,8 @@ final class GameState {
         Set<String> keys = new TreeSet<String>(values.keySet());
         keys.addAll(other.values.keySet());
         keys.removeAll(rolled);
+        keys.removeAll(chance);
+        keys.removeAll(other.chance);
         for (String k : keys) {
             Object a = values.get(k);
             Object b = other.values.get(k);

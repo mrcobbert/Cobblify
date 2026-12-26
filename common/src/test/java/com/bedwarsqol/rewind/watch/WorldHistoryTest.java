@@ -132,6 +132,8 @@ public class WorldHistoryTest {
         cases.put("a falling block", new Pk(0x0E).var(50).b(70).i(0).i(0).i(0).b(0, 0).i(0).done());
         cases.put("a bed that is not there", new Pk(0x0A).var(MOB).pos(1, 4, 1).done());
         cases.put("a moving border", new Pk(0x44).var(1).d(100).d(50).var(5000).done());
+        cases.put("a border that begins moving", new Pk(0x44).var(3).d(0).d(0).d(100).d(50).var(5000).var(29999984)
+                .var(15).var(5).done());
         cases.put("an unknown block", Pk.block(1, 4, 1, 300 << 4));
         cases.put("a chunk of a wrong size", new Pk(0x21).i(4).i(4).b(1).s(1).var(9).raw(new byte[9]).done());
         cases.put("a cut packet", new byte[]{0x1C, MOB, 0x66, 1});
@@ -204,6 +206,15 @@ public class WorldHistoryTest {
         assertEquals("no text", 1, standing(h, 200, 390, 0x45).size());
     }
 
+    @Test
+    public void aTitleAfterOneThatRanOutByItselfHasItsOwnTime() throws IOException {
+        at(5, new Pk(0x45).var(2).i(10).i(100).i(20).done(), new Pk(0x45).var(0).text("a").done());
+        at(150, new Pk(0x45).var(0).text("b").done());
+        WorldHistory h = history();
+        assertEquals(130 - (200 - after(150) + 1), h.titleTimer(200));
+        assertArrayEquals(new Pk(0x45).var(0).text("b").done(), last(h, 200, 350, 0x45));
+    }
+
     // ---------------- what is handed over ----------------
 
     @Test
@@ -222,6 +233,21 @@ public class WorldHistoryTest {
         assertEquals(2 << 12 | 2 << 8 | 4, c.u16());
         assertEquals("as it was, not as the second change found it", 0, c.varInt());
         assertTrue("nothing changed since", standing(h, 200, after(249), 0x22).isEmpty());
+    }
+
+    /** Code review 1, I1: a ground-up S21 with no section unloads, so an empty chunk comes back as it came, in bulk. */
+    @Test
+    public void anEmptyChunkIsLoadedAgainAndNotUnloaded() throws IOException {
+        at(10, Pk.bulk(3, 3, 0, 0, true));
+        at(20, Pk.block(49, 4, 49, 1 << 4));
+        at(320, Pk.unload(3, 3));
+        WorldHistory h = history();
+        assertTrue(standing(h, 200, 350, 0x21).isEmpty());
+        assertArrayEquals(Pk.bulk(3, 3, 0, 0, false), last(h, 200, 350, 0x26));
+        Cursor c = body(last(h, 200, 350, 0x22));
+        assertEquals(3, c.i32());
+        assertEquals(3, c.i32());
+        assertEquals(1, c.varInt());
     }
 
     @Test

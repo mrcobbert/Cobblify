@@ -339,6 +339,7 @@ final class WorldHistory {
             t.in = in;
             t.stay = stay;
             t.out = out;
+            t.timerFrom = Math.max(0, tick);
             int left = left(tick);
             if (timer > 0 && left <= 0) {
                 return t;
@@ -346,7 +347,6 @@ final class WorldHistory {
             t.title = title;
             t.sub = sub;
             t.timer = left;
-            t.timerFrom = Math.max(0, tick);
             return t;
         }
 
@@ -545,7 +545,9 @@ final class WorldHistory {
                 }
             } else {
                 byte[] src = c.header != null ? c.header : recording.payload(c.block);
-                out.add(new Out(0x21).i32(c.x).i32(c.z).u8(1).u16(c.mask).varInt(c.len).bytes(src, c.off, c.len).done());
+                Out load = c.mask != 0 ? new Out(0x21).i32(c.x).i32(c.z).u8(1).u16(c.mask).varInt(c.len)
+                        : new Out(0x26).u8(0).varInt(1).i32(c.x).i32(c.z).u16(0); // S21 with no section unloads
+                out.add(load.bytes(src, c.off, c.len).done());
                 for (int i = 0; i < c.count && c.writes[i] < tick; i += 3) {
                     if ((c.writes[i + 1] & TOUCH) == 0) {
                         states.put(c.writes[i + 1], c.writes[i + 2] & 0xFFFF);
@@ -1148,6 +1150,10 @@ final class WorldHistory {
                     unusable(); // it moves by the wall clock
                 }
             } else if (action == 3) {
+                c.skip(32); // centre, old and new size
+                if (c.varLong() > 0) {
+                    unusable();
+                }
                 for (int other : new int[]{0, 2, 4, 5}) {
                     put(ofWorld, "border " + other, null);
                 }
