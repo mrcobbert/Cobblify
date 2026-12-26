@@ -1,10 +1,11 @@
+import { readBoundedJson } from "./body.js";
+
 // Every launcher reads stable. A launcher whose "Test dev builds" preference is on asks for
 // `?channel=dev` and receives whichever of stable/dev is the newer version, so opting out (or
 // forgetting to) converges on stable as soon as stable moves past the dev build.
 const STABLE_CHANNEL_KEY = "channels/stable.json";
 const DEV_CHANNEL_KEY = "channels/dev.json";
 const MAX_MANIFEST_BYTES = 64 * 1024;
-const MAX_EVENT_BYTES = 2 * 1024;
 const TICKET_SECONDS = 15 * 60;
 const THIRTY_DAYS_SECONDS = 30 * 24 * 60 * 60;
 const PLATFORM_RE = /^(darwin|windows)$/;
@@ -219,29 +220,6 @@ export async function handleUpdateDownload(request, env, nowSeconds = Math.floor
     headers.set("content-range", `bytes ${object.range.offset}-${object.range.offset + object.range.length - 1}/${object.size}`);
   }
   return new Response(object.body, { status: rangeRequested ? 206 : 200, headers });
-}
-
-async function readBoundedJson(request) {
-  const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_EVENT_BYTES) throw new Error("too_large");
-  const reader = request.body?.getReader();
-  if (!reader) throw new Error("missing_body");
-  const chunks = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_EVENT_BYTES) {
-      await reader.cancel();
-      throw new Error("too_large");
-    }
-    chunks.push(value);
-  }
-  const joined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
-  return JSON.parse(new TextDecoder().decode(joined));
 }
 
 export async function handleUpdateEvent(request, env, auth, nowSeconds = Math.floor(Date.now() / 1000)) {

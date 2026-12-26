@@ -145,11 +145,14 @@ public class RewindCamera extends EntityPlayerSP {
 
     /**
      * Places the camera with its eye at {@code (x, eyeY, z)}, looking along {@code yaw}/{@code pitch}, with previous
-     * = current so the frame shows exactly this pose whatever the partial tick.
+     * = current so the frame shows exactly this pose whatever the partial tick. The yaw stays as given, unwrapped like
+     * the live player's: vanilla's {@code setRotation} takes it {@code % 360}, which made the hand's lag
+     * ({@link ArmSway}, a tick behind) jerk by up to 18 degrees whenever a turn crossed a multiple of 360.
      */
     public void pose(double x, double eyeY, double z, float yaw, float pitch) {
         double y = eyeY - getEyeHeight();
         setPositionAndRotation(x, y, z, yaw, pitch);
+        rotationYaw = yaw;
         holdPose();
     }
 

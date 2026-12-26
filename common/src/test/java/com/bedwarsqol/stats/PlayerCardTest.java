@@ -169,7 +169,7 @@ public class PlayerCardTest {
 
         PlayerCard revealed = PlayerCard.build(s, "Nick", U, BedwarsMode.UNKNOWN, PlayerCard.Toggles.ALL_ON,
                 true, "RealGuy", NOW);
-        assertEquals(BedwarsStats.State.OK, revealed.state);
+        assertEquals(StatsState.OK, revealed.state);
         assertEquals("OK", revealed.stateName());
         assertTrue(revealed.nicked);
         assertEquals("RealGuy", revealed.realName);

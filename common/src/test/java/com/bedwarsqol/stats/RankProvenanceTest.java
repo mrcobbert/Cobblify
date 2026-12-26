@@ -1,7 +1,7 @@
 package com.bedwarsqol.stats;
 
 import com.bedwarsqol.stats.BedwarsStats.ModeStats;
-import com.bedwarsqol.stats.BedwarsStats.RankProvenance;
+import com.bedwarsqol.stats.RankProvenance;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;

@@ -11,16 +11,24 @@ import java.util.regex.Pattern;
  * {@code GeneratorUpgradeParse}): a line with a sender is refused, a line containing {@code ": "} is
  * refused (player chat always has one; the one exception is Castle's {@code <Bed> Bed: } prefix on
  * the Reveal line), and a purchase must have its item in gold, which players cannot type. The item
- * must also be a catalogue upgrade tier or trap, which keeps the item shop's
+ * must also be a catalogue trap, upgrade tier or upgrade name, which keeps the item shop's
  * {@code You purchased Wool} out.
+ *
+ * <p>A purchase reads {@code <name> purchased <item>} or {@code <name> unlocked <item>} (the free
+ * upgrade line). An item that is an upgrade's own name with no tier ({@code Reinforced Armor}) is a
+ * tierless purchase: the state raises that upgrade by one. {@code - Max Team Upgrades} is the
+ * private-game modifier line.
  */
 public final class TeamUpgradeChat {
 
     private TeamUpgradeChat() {}
 
-    public enum Kind { PURCHASE, TRAP_FIRED, TRAP_REMOVED }
+    public enum Kind { PURCHASE, TRAP_FIRED, TRAP_REMOVED, MAX_UPGRADES }
 
-    /** One event. {@code item} is the catalogue name (traps under their current name); null for a fired head. */
+    /**
+     * One event. {@code item} is the catalogue name (traps under their current name; an upgrade's tier
+     * name, or its key for a tierless purchase); null for a fired head and for {@code MAX_UPGRADES}.
+     */
     public static final class Event {
         public final Kind kind;
         public final String item;
@@ -38,10 +46,15 @@ public final class TeamUpgradeChat {
 
     private static final char SECTION = '§';
 
-    private static final Pattern PURCHASE = Pattern.compile("^([A-Za-z0-9_]{1,16}) purchased (.+)$");
+    /** The private-game modifier line, as printed (trimmed). */
+    public static final String MAX_LINE = "- Max Team Upgrades";
+
+    private static final Pattern PURCHASE = Pattern.compile("^([A-Za-z0-9_]{1,16}) (?:purchased|unlocked) (.+)$");
     private static final Pattern SET_OFF = Pattern.compile("^(.+?) was set off!$");
     private static final Pattern REVEAL =
-            Pattern.compile("^([A-Za-z]+ Bed: )?(?:Reveal|Alarm) trap set off by \\S+ from .+ team!$");
+            Pattern.compile("^([A-Za-z]+ Bed: )?(?:Reveal|Alarm) [Tt]rap set off by \\S+ from .+ team!$");
+    private static final Pattern REVEAL_SUBTITLE =
+            Pattern.compile("^(?:[A-Za-z]+ Bed: )?(?:Reveal|Alarm) [Tt]rap set off by .+ team!$");
     private static final Pattern REMOVED = Pattern.compile("^Removed (.+) from the queue!$");
     private static final Pattern SUBTITLE = Pattern.compile("^Your (?:[A-Za-z]+ Bed )?(.+) has been set off!$");
 
@@ -63,6 +76,7 @@ public final class TeamUpgradeChat {
             return rest.contains(": ") ? null : new Event(Kind.TRAP_FIRED, TeamUpgradeCatalog.REVEAL_TRAP);
         }
         if (text.contains(": ")) return null;
+        if (text.equals(MAX_LINE)) return new Event(Kind.MAX_UPGRADES, null);
 
         Matcher m = PURCHASE.matcher(text);
         if (m.matches()) {
@@ -85,14 +99,19 @@ public final class TeamUpgradeChat {
     }
 
     /**
-     * The event in a title or subtitle, or null: {@code TRAP TRIGGERED!} and {@code ALARM!!!} fire the
-     * queue head; {@code Your <Trap> has been set off!} fires that trap (an unknown name is kept as
-     * written; Castle's {@code <Bed> Bed } is dropped). Players cannot send titles.
+     * The event in a title or subtitle, or null: {@code TRAP TRIGGERED!} fires a trap without naming it
+     * (the state takes the head unless a named signal of the same trigger says otherwise);
+     * {@code ALARM!!!} and {@code Reveal trap set off by <Team> team!} are the Reveal Trap's own;
+     * {@code Your <Trap> has been set off!} fires that trap (an unknown name is kept as written;
+     * Castle's {@code <Bed> Bed } is dropped). Players cannot send titles.
      */
     public static Event classifyTitle(String text) {
         if (text == null) return null;
         String t = TeamUpgradeCatalog.strip(text).trim();
-        if (t.equals("TRAP TRIGGERED!") || t.equals("ALARM!!!")) return new Event(Kind.TRAP_FIRED, null);
+        if (t.equals("TRAP TRIGGERED!")) return new Event(Kind.TRAP_FIRED, null);
+        if (t.equals("ALARM!!!") || REVEAL_SUBTITLE.matcher(t).matches()) {
+            return new Event(Kind.TRAP_FIRED, TeamUpgradeCatalog.REVEAL_TRAP);
+        }
         Matcher m = SUBTITLE.matcher(t);
         if (m.matches()) {
             String name = m.group(1).trim();
@@ -102,32 +121,52 @@ public final class TeamUpgradeChat {
         return null;
     }
 
-    /** Catalogue name of a purchased item (traps canonical), or null when it is no team upgrade or trap. */
+    /**
+     * Catalogue name of a purchased item, or null when it is no team upgrade or trap: a trap under its
+     * current name, an upgrade key for a tierless purchase (never the forge, whose tiers are names), or
+     * an exact tier name.
+     */
     private static String catalogueItem(String item) {
         String trap = TeamUpgradeCatalog.trapName(item);
         if (trap != null) return trap;
+        TeamUpgradeCatalog.Upgrade u = TeamUpgradeCatalog.upgrade(item);
+        if (u != null && !u.namedTiers) return item;
         return TeamUpgradeCatalog.upgradeTier(item) != null ? item : null;
     }
 
     /**
-     * True when {@code formatted} ends with {@code item} (trailing codes allowed) and the run of §
-     * codes right before it contains §6 (gold), e.g. {@code §6Heal Pool} or {@code §r§6Heal Pool§r}.
+     * True when the visible text of {@code formatted} ends with {@code item} (trailing space allowed) and
+     * every non-space character of that item is drawn in gold (§6), however the server split it into
+     * runs: {@code §6Heal Pool}, {@code §r§6Heal Pool§r}, {@code §6§lHeal Pool} and
+     * {@code §6Reinforced Armor §r§6II§r} all pass. Gold that ends before the item, or that a reset or
+     * another colour overrides before it ({@code §6§rHeal Pool}), does not.
      */
     static boolean goldItem(String formatted, String item) {
-        if (formatted == null) return false;
-        int end = formatted.length();
-        while (true) {
-            while (end > 0 && Character.isWhitespace(formatted.charAt(end - 1))) end--;
-            if (end >= 2 && formatted.charAt(end - 2) == SECTION) end -= 2;
-            else break;
+        if (formatted == null || item == null || item.isEmpty()) return false;
+        StringBuilder visible = new StringBuilder(formatted.length());
+        StringBuilder colours = new StringBuilder(formatted.length());
+        char colour = 0;
+        for (int i = 0; i < formatted.length(); i++) {
+            char c = formatted.charAt(i);
+            if (c == SECTION) {
+                if (i + 1 < formatted.length()) {
+                    char code = Character.toLowerCase(formatted.charAt(i + 1));
+                    if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')) colour = code;
+                    else if (code == 'r') colour = 0;
+                }
+                i++;
+                continue;
+            }
+            visible.append(c);
+            colours.append(colour);
         }
-        if (!formatted.substring(0, end).endsWith(item)) return false;
-        int i = end - item.length();
-        boolean gold = false;
-        while (i >= 2 && formatted.charAt(i - 2) == SECTION) {
-            if (formatted.charAt(i - 1) == '6') gold = true;
-            i -= 2;
+        int end = visible.length();
+        while (end > 0 && Character.isWhitespace(visible.charAt(end - 1))) end--;
+        int start = end - item.length();
+        if (start < 0 || !visible.substring(start, end).equals(item)) return false;
+        for (int i = start; i < end; i++) {
+            if (!Character.isWhitespace(visible.charAt(i)) && colours.charAt(i) != '6') return false;
         }
-        return gold;
+        return true;
     }
 }

@@ -57,6 +57,8 @@ public final class ViewerLayout {
     public static final int FIRST_PLAYER = 2;
     /** The line top of the ridden player's name and the top of the free camera's speed bar. */
     public static final float TOP_LINE = 6f;
+    /** The dragged handle's time: its card's height and the space beside the text. */
+    public static final float TAG_H = 15f, TAG_PAD = 5f;
     private static final float[] SPEEDS = {0.25f, 0.5f, 1f, 2f, 4f};
 
     /** {@code HANDLE}: an export handle, index 0 the start, 1 the end (export mode only). */
@@ -305,13 +307,24 @@ public final class ViewerLayout {
         return range;
     }
 
+    /** The time of handle 0 (the range start) or 1 (its end). */
+    private long handleUs(int which) {
+        return range == null ? 0 : which == 0 ? range.startUs() : range.endUs();
+    }
+
     /**
-     * {x, y, w, h} of handle 0 (the range start) or 1 (its end): an 8 su wide hit rect centred on its time, 4 su above
-     * and below the recess (mockup {@code drawBar}).
+     * {x, y, w, h} of handle 0 or 1: a hit rect 4 su into the range and 7 su out of it, 5 su above and below the
+     * recess.
      */
     public float[] handle(int which) {
-        long us = range == null ? 0 : which == 0 ? range.startUs() : range.endUs();
-        return new float[]{xOf(us) - 4, stripY - 4, 8, stripH + 8};
+        return new float[]{xOf(handleUs(which)) - (which == 0 ? 7 : 4), stripY - 5, 11, stripH + 10};
+    }
+
+    /** {x, y, w, h} of the time over a handle, {@code textW} wide inside, above the bar and kept on the screen. */
+    public float[] handleTag(int which, float textW) {
+        float w = textW + 2 * TAG_PAD - 1, right = bar[0] + bar[2];
+        float x = Math.round(xOf(handleUs(which)) - w / 2f);
+        return new float[]{Math.max(bar[0], Math.min(right - w, x)), bar[1] - 3 - TAG_H, w, TAG_H};
     }
 
     // ------------------------------------------------------------------ time and x
@@ -443,7 +456,8 @@ public final class ViewerLayout {
             float[] a = handle(0), b = handle(1);
             boolean ina = in(a, x, y), inb = in(b, x, y);
             if (ina && inb) {
-                return new Hit(Part.HANDLE, Math.abs(x - (b[0] + 4)) < Math.abs(x - (a[0] + 4)) ? 1 : 0);
+                float s = Math.abs(x - xOf(range.startUs())), e = Math.abs(x - xOf(range.endUs()));
+                return new Hit(Part.HANDLE, e < s ? 1 : 0);
             }
             if (ina) return new Hit(Part.HANDLE, 0);
             if (inb) return new Hit(Part.HANDLE, 1);
@@ -515,6 +529,8 @@ public final class ViewerLayout {
         private long previewUs;
         private ExportRange range;
         private int handle = -1;
+        /** How far right of the dragged handle the press was, so taking hold of it moves nothing. */
+        private float grab;
 
         /**
          * A button goes down at (x, y). {@code right} is the right button (it only steps the speed down). Returns
@@ -535,6 +551,7 @@ public final class ViewerLayout {
                 case HANDLE:
                     if (range == null) range = l.range();
                     handle = h.index;
+                    grab = x - l.xOf(handleUs());
                     return pre;
                 case STRIP:
                     dragging = true;
@@ -555,13 +572,13 @@ public final class ViewerLayout {
         /** The mouse moved while a button is down. */
         public void move(ViewerLayout l, float x) {
             if (dragging) previewUs = l.timeAt(x);
-            if (handle >= 0 && range != null) range = range.drag(handle, l.timeAt(x));
+            if (handle >= 0 && range != null) range = range.drag(handle, l.timeAt(x - grab));
         }
 
         /** The button comes up at (x, y). */
         public Action up(ViewerLayout l, float x, float y) {
             if (handle >= 0) {
-                if (range != null) range = range.drag(handle, l.timeAt(x));
+                if (range != null && x != l.xOf(handleUs()) + grab) range = range.drag(handle, l.timeAt(x - grab));
                 handle = -1;
                 return Action.NONE;
             }
@@ -617,6 +634,11 @@ public final class ViewerLayout {
         /** The handle being dragged (0 start, 1 end; drawn lit), or -1. */
         public int handle() {
             return handle;
+        }
+
+        /** The time of the handle being dragged; meaningful while {@link #handle} is not -1. */
+        public long handleUs() {
+            return range == null ? 0 : handle == 1 ? range.endUs() : range.startUs();
         }
 
         /** Forgets a press, e.g. when the screen loses the mouse. */

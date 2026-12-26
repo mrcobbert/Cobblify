@@ -19,7 +19,14 @@ screenshots, and run the in-game smoke checks.
 - Two halves, both dev-only and never in the mod jar:
   - `agent/` - a Java agent (`-javaagent`): the control API on `127.0.0.1:47821`, hot-swap
     (`redefineClasses`), logs and restarts. Pure JDK: under Knot, LWJGL/Pylon/Minecraft load
-    child-first, so the agent must never touch them itself.
+    child-first, so the agent must never touch them itself. The API serves `cobdev` only: before
+    any route runs it refuses, with HTTP 403 and no CORS headers, any `OPTIONS` request and any
+    request that has an `Origin` header, lacks `X-Cobdev: 1`, or names a `Host` other than
+    `127.0.0.1:<port>` or `localhost:<port>` (`agent/src/cobdev/Guard.java`). A web page in the user's browser can make
+    it send plain GETs and form POSTs, but not a custom header without a preflight, and DNS
+    rebinding shows up as a foreign `Host`. `curl` needs `-H 'X-Cobdev: 1'`. The jar is named
+    after a hash of its sources (`/Users/Shared/cobblify-dev/agent/devagent-<hash>.jar`, built by
+    `stage` when missing), so a worktree always stages the agent its own sources describe.
   - `bridge/` - a small Fabric mod (`cobdev-bridge`) with everything that touches Minecraft. It is
     compiled against the ornithe project's MCP-named classpath (names are compile-checked), remapped
     to intermediary, and loaded with `-Dfabric.addMods`. The agent reaches it through the system
@@ -104,15 +111,29 @@ cobdev keyhold                                                         # list Co
 cobdev keyhold Zoom on        # held until "off" (re-applied every few ms)
 cobdev probe fov              # EntityRenderer.getFOVModifier(1, true), read-only
 cobdev probe hurt             # hurtTime = maxHurtTime = 10 on the local player
-cobdev probe player           # health, motion, hurtResistantTime, position (client + server)
+cobdev probe player           # health, motion, hurtResistantTime, position (client + server); server inventory, world time
 cobdev probe block 3 0 1 [minecraft:wool]          # read or place one block near the player
-cobdev probe clutch-blast 3 0 0                    # Clutch Practice's own blast, server thread
+cobdev probe clutch-blast 3 0 0                    # Practice's own fireball blast (ClutchPractice), server thread
 cobdev probe use-item [minecraft:fire_charge]      # server-side right-click with the held item
 cobdev probe hud-boxes        # Edit HUD boxes, module states and the open editor's selection/menu rects
 cobdev probe sheet-node resetPositions             # where the open settings sheet draws a node (GUI + display px)
 cobdev probe sheet-node keystrokes MODULE_TOGGLE   # TYPE picks between nodes sharing an id (header vs switch)
+cobdev probe sheet-texts                           # read-only: every node of the open sheet's frame (type, id, text, y, h)
 cobdev probe open-shop full                        # a chest window from bridge/resources/team-upgrades-full.json
 cobdev probe split-diag MARK                       # split: lines of ~/.cobblify/chat-diag.log after "cobdev-mark MARK"
+cobdev probe spotify-song playing TITLE ARTIST 60  # a made-up song on the Spotify card (playing|paused|none, volume, quiet)
+cobdev probe spotify-sent                          # what the card's buttons and keys sent since the last call
+cobdev probe spotify-end                           # the module's own helper back
+cobdev probe practice-dummy                        # the Practice dummy: server state, per-dimension count, client entity (head yaw too), tab entry
+cobdev probe practice-hit [sprint] [again] [ticks N]   # a real client attack on it, then one server sample per tick
+cobdev probe practice-hit burst N                  # N damaging server-side melee hits in one tick
+cobdev probe practice-travel 1|0                   # the owner to the End and back out (cobdev save only)
+cobdev probe practice-lan                          # opens the cobdev world to LAN; reports the ticks until the dummy is gone
+cobdev probe practice-respawn                      # the death screen's Respawn
+cobdev probe practice-chunk X Z                    # read-only: block X Z's chunk loaded on the server (which object); spawn chunk
+cobdev probe practice-pickups                      # read-only: XP orbs and items within 16 blocks of the owner; the dummy's XP
+cobdev probe practice-combo blast|both DX DY DZ    # one server task: (both: the owner's melee hit, then) a block-safe blast
+                                                   #   beside the dummy; push, knock and the next ticks' samples
 ```
 
 `hud-boxes` returns `{scale, sw, sh, boxes, states, editor}`: every `getEditorBoxes` box (content box
@@ -146,8 +167,8 @@ to get a real world load; `cobdev world` opens it again.
 
 ## Smoke checks
 
-`cobdev smoke [--prod] [--boot-only] [--only overlays|team-upgrades|motion-blur|split|...]` runs PLAN Verification A3-A6,
-the Clutch Practice check, the HUD look step `HL`, the overlay steps `OV-*`, the Team Upgrades steps (synthetic
+`cobdev smoke [--prod] [--boot-only] [--only overlays|team-upgrades|motion-blur|split|clutch|...]` runs PLAN Verification A3-A6,
+the Practice check `A2-clutch`, the HUD look step `HL`, the overlay steps `OV-*`, the Team Upgrades steps (synthetic
 Bed Wars scoreboard, chat lines, titles and shop windows, then an Edit HUD sweep over window sizes, GUI scales
 and HUD Size that checks Team Upgrades' default spot against every switched-on module and the hotbar, with the
 profile's modules and again with all of them on, where only a screen whose other modules already overlap one
@@ -175,6 +196,69 @@ icon cache is never used for them. The step saves every setting it touches and r
 OV-tab, OV-tabhide, OV-chat, OV-chatclick): drawn bounding boxes against `probe overlay-boxes` at three
 placements, Background fill ratios against the plain-sky backdrop, chat rows closed/open, the Tab-hides-HUD
 frame comparison with `TabHudGate.mismatchFrames`, and scripted chat clicks. The full smoke runs them too.
+
+`cobdev smoke --only clutch` runs the boot and world steps, then only `A2-clutch`: Practice (labelled Clutch Practice
+before; the class is still `ClutchPractice`). With Practice on in survival it gives one ender pearl and one fire charge
+and checks the server inventory is unchanged after 100 server ticks (no refills), then the fireball blast's damage
+and knockback, Block Damage, the TNT isolation checks and the fire-charge throw. Last, the owner's void reset: on the
+repaired ground at 0.5 4 0.5 it clears the column at x 3, z 0 down to y 0 with `/setblock`, teleports the owner above
+it and checks the owner is back on the recorded spot, alive, at full health and with no fall speed left (the
+resting motion it had standing there, which a server tick on the ground sets after the reset zeroes it); the
+column is put back. The full smoke runs the same step.
+
+`cobdev smoke --only practice` runs the boot and world steps, then `PR` (cycle 2026-12-10-practice, TASK A5-A11); the
+full smoke runs it after `A2-clutch`. It presses the "Place Practice Dummy" binding with `keyhold on`/`off` (one press
+through the binding) after aiming with `/tp`, and reads the dummy with `probe practice-dummy` (server, every dimension,
+the client's entity and the tab entry):
+- A5: Practice off, the key places nothing; the sky, nothing; a block 3 ahead, exactly one dummy on its top centre facing
+  the player (its client head yaw equals the server's within the head-look packet's 360/256 step, here and after every
+  move and return home); another block, the same dummy moves there; the sky again, it stays; aimed at, it is removed; a block whose
+  top is taken, the cell on the aimed face. A6: `EntityOtherPlayerMP` named Dummy, 0.6 x 1.8, a tab entry, hurtTime
+  after a client attack (shot `practice-hurt`), never in the server's player list.
+- A7: `practice-hit` makes a real client attack (`PlayerControllerMP.attackEntity`; for a sprint hit the owner's
+  server-side sprint is set first, since a standing client cannot hold one) and samples the server once per tick. A
+  standing hit must give (0, 0.3608, 0.4) and a sprint hit (0, 0.4308, 0.9); the first-tick displacement must equal
+  `PracticeRules.meleeKnockback` from that tick's inputs and the resting spot a vanilla flight simulated from that knock
+  (`practice_flight`); the sprint is cleared. An airborne second hit (`sprint again`, the player looking away so the
+  dummy stays in reach) must lift by the shadow motion's sequence counted from the lift-off, not 0.3608.
+- A11 (Phase 4): with the dummy resting 3 blocks ahead, Stats (tab, nametag, chat hover), Urchin (badges, alert), Nick
+  Utils and the chat relay (party and global) switched on, and the tab list held open for 5 s: the dummy stays in the
+  world, on the client and in the tab list, `StatsCache.SEQ` (one per lookup queued) and
+  `ScraperBackendClient.REQUESTS` (one per request opened, a refused connection included) do not move, the relay has
+  no socket and the party roster is empty (shot `practice-lookups`). Meanwhile the stats backend URL and the relay URL
+  point at `http://127.0.0.1:9`, so not even a lookup that slipped its gate could leave the Mac; both are read and put
+  back outside the report, and every switch is put back.
+- A8: 100 damaging hits (`burst`, a diamond sword): full health after each; back home 30 ground ticks after landing;
+  a return home after the owner stepped 2 blocks east faces the new spot (client head yaw too);
+  knocked into a hole cleared through the bedrock, its next move takes it below y 0 and it is home in that same tick
+  (the reset runs in the tick it crosses y 0, so no sample shows it below); off a platform 25 blocks up
+  (more than 30 ticks of flight measured) it stays where it landed for 30 ticks and only then returns.
+- Code review round 1 (`practice_review_round1`, between A8 and A9): I2 a dummy resting by the world spawn (a spawn
+  chunk), the owner 1,000 blocks away and back without touching it: the re-created client entity's head yaw is the
+  server's; I4 the owner a spectator, a fresh dummy placed on a pickup-ready XP orb and item: both still lie there 40
+  ticks later, the dummy has no experience and no items; I3 a floating two-high wall (0 16 3, 0 17 3) with nothing
+  under its face cell down to y 0: the key places nothing; with only a sign under it (no collision box) nothing either
+  and an existing dummy stays home; a dummy placed over a stone that is broken while it falls never stands and is
+  removed below y 0 (blocks put back); I1 a dummy at 300.5 4 3.5 (not a
+  spawn chunk), the owner 1,000 blocks away until `practice-chunk` reads the chunk unloaded or loaded again as a new
+  Chunk object (vanilla's block ticking reloads the chunks around every entry of the world's player list): no dummy
+  anywhere, no tab entry, and the key places exactly one new one.
+- Code review round 2 (`practice_melee_then_blast`): a blast 1.5 blocks east alone, then a melee hit and the same blast
+  in one server task (before the dummy's tick): the first-tick displacement is the melee knock plus the blast's push
+  (the same push as alone), not the knock alone.
+- A1 (first): the settings sheet's Combat page (`sheet-texts`) names the row "Practice", nothing reads "Clutch
+  Practice" (there or in a search for "clutch"), Block Damage's label and switch sit in the row's well; shot
+  `practice-sheet`. A8 also knocks it into the void hole over two signs (0 1 5, 0 2 6): back home as over empty void.
+- A9: the Practice fireball blast (`clutch-blast`), a summoned arrow and TNT: alive at full health, pushed. A6's
+  `EntityOtherPlayerMP` check reads the bridge's `instanceof` (`otherPlayer`), so it holds on remapped release names.
+- A10: Practice off removes it; `/kill` of the owner removes it and, after `practice-respawn`, the new player object
+  places one again; `practice-travel 1` (`transferPlayerToDimension` to the End, in creative so the dragon cannot hurt the
+  player) leaves no dummy in any dimension, on the client or in the tab list, then `practice-travel 0` brings the
+  player back the way vanilla leaves the End (`recreatePlayerEntity`, the respawn after the credits). The Nether is not
+  used: vanilla places a player there only after it stood in a portal; leaving and reopening the world leaves no dummy (never saved), and the reopened world (a new server) places
+  one; `practice-lan` opens the world to LAN: the dummy must be gone on the server within 2 ticks and on the client,
+  the key places nothing, then the step leaves the world (which closes the LAN port) and reopens it. A real LAN guest is
+  never exercised; the claim checked is that no dummy exists while the world is public.
 
 `cobdev smoke --only motion-blur` runs the boot and world steps, then the Motion Blur step `MB` (cycle
 2026-11-17-motion-blur; the full smoke runs it last). It saves and puts back every field it sets (`motionBlur`,
@@ -239,7 +323,8 @@ Urchin, the chat relay and the party roster keep the real `isOnHypixel()`. The s
   saves it) and the GUI scale, whatever happened.
 
 `cobdev smoke --only rewind` runs the boot and world steps, then `RW` (Rewind, PLAN A11): with Rewind and Record
-Games on it rejoins the smoke world, walks for a second, presses the Marker Key (`invoke
+Games on it rejoins the smoke world, places a Practice dummy north of the player with the Practice key (when the build
+has it; Practice is switched back afterwards) so it is in the recorded world and still there at the end, walks for a second, presses the Marker Key (`invoke
 com.bedwarsqol.rewind.Rewind.markerKeyPressed`), leaves, and checks the newest closed recording with
 `probe rewind-latest` (RewindCheck's counts only; pass = complete, no torn tail, NET and TICK records, a KEY marker,
 every segment starting at its boundary packet). Every staged runtime records into its own folder,
@@ -266,13 +351,24 @@ rewind-export-ui` runs `RWU` alone, `--only rewind-export-k11` the K11 terrain c
 mode through the real screens with cobdev's input: the Esc menu's Export, the range handles (a drag), the panel's rows
 clicked, a full export from its key, Esc cancel, the gallery's Export, and Failed with no helper (TASK U1-U6). It never
 presses Open Folder (that would open Finder in the user's session). Its shots go to
-`/Users/Shared/cobblify-dev/shots/export-p7/`. The probes it uses:
+`/Users/Shared/cobblify-dev/shots/export-p7/`. U5 also checks the presented picture itself: mid-export it differs from
+the viewer's outside the panel (the preview), and the key's filled width is wider in the later of two shots. `RWE`
+takes two shots of one export across the fixture's turn (the frame log's camera pose changed between them) and checks
+the preview's top differs, so a preview frozen on its first frame fails; its forced-WINDOW file is compared, frame
+for frame, with an OWN export at the window's size. Both need the game **windowed and visible**
+for the whole step: they sample `presenter` before, during and after the export and fail unless every sample is
+`direct`, so they never pass on Slipstream's GL-swap fallback (fullscreen, or a window that is not visible). The probes it uses:
 
 ```
 cobdev probe rewind-export-ui                    # the open Rewind screen's rects (GUI px) and export mode's state:
                                                  #   range, panel key state and fill, chosen values, playhead (read only)
-cobdev probe rewind-export-shot RUN NAME window  # what the window last showed (its back buffer between frames) as
-                                                 #   exports/spike/RUN/NAME.png; without window, the main framebuffer
+cobdev probe rewind-export-shot RUN NAME window  # the picture last handed to presentation as exports/spike/RUN/NAME.png:
+                                                 #   the main framebuffer (where an export draws its preview and key;
+                                                 #   vanilla's swap and Slipstream both show it), or the window's back
+                                                 #   buffer when framebuffers are off; without window, the main framebuffer
+cobdev probe rewind-export-gl                    # GL state an export must put back, and `presenter`: direct (Slipstream
+                                                 #   presents the main framebuffer; windowed and visible only), swap,
+                                                 #   none, unknown
 cobdev probe rewind-export-helper hide|restore   # point cobblify.encodeHelper at a missing file / put it back
 ```
 
@@ -283,11 +379,19 @@ the game unpacks the jar's helper to `~/.cobblify/bin/` in the user's account. `
 copy away; with the jar's helper it uses `rewind-export-helper hide` instead. Both are put back whatever happens.
 
 `cobdev selftest` runs the checks that need no game: the bridge's refusal rules
-(`bridge/test/.../PolicyTest.java`), image and launch-config helpers (`test_cobdev.py`), and the
-release-jar check.
+(`bridge/test/.../PolicyTest.java`), the agent's request guard (`agent/test/.../GuardTest.java`, and
+`DevAgentHttpTest.java`: the agent's handler behind a real HTTP server on a free loopback port), image
+and launch-config helpers (`test_cobdev.py`), and the release-jar check.
 
 Run `tools/devloop/cobdev` from any checkout with the `ornithe/` project, or
-`/Users/Shared/cobblify-dev/bin/cobdev` from a branch that predates this tool.
+`/Users/Shared/cobblify-dev/bin/cobdev` from a branch that predates this tool (it stages the agent
+`setup` last built, recorded in `/Users/Shared/cobblify-dev/agent/installed`).
+
+Old clients: a `cobdev` from before the request guard sends no `X-Cobdev` header. It keeps working
+with the agent it stages itself (the old shared `agent/devagent.jar`, which newer `cobdev` never
+writes), but pointed at a client that a newer worktree staged it is refused and reports the game as
+not running. That pairing breaks "one session drives the game at a time" (Rules); stage from the
+worktree you drive with. A newer `cobdev status` prints the agent's refusal instead.
 
 ## Rules
 

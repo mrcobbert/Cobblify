@@ -24,8 +24,9 @@ public class TeamUpgradeCatalogTest {
     public void upgradesAreInShopOrder() {
         List<String> keys = new ArrayList<String>();
         for (Upgrade u : TeamUpgradeCatalog.upgrades()) keys.add(u.key);
-        assertEquals("[Sharpened Swords, Reinforced Armor, Maniac Miner, Forge, Heal Pool, Cushioned Boots, Dragon Buff]",
+        assertEquals("[Sharpened Swords, Reinforced Armor, Maniac Miner, Forge, Heal Pool, Cushioned Boots, Dragon Buff, DeadShot]",
                 keys.toString());
+        assertTrue(TeamUpgradeCatalog.upgrade("DeadShot").legacy);
         assertTrue(TeamUpgradeCatalog.upgrade("Dragon Buff").legacy);
         assertFalse(TeamUpgradeCatalog.upgrade("Heal Pool").legacy);
     }
@@ -165,5 +166,16 @@ public class TeamUpgradeCatalogTest {
         Tiered t = TeamUpgradeCatalog.upgradeTier(item);
         assertEquals(item, key, t == null ? null : t.upgrade.key);
         assertEquals(item, tier, t.tier);
+    }
+
+    @Test
+    public void deadShotIsAFourTierModeOnlyUpgrade() {
+        Upgrade d = TeamUpgradeCatalog.upgrade(TeamUpgradeCatalog.DEADSHOT);
+        assertEquals(4, d.baseTiers);
+        assertEquals(3, TeamUpgradeCatalog.upgradeTier("DeadShot III").tier);
+        assertEquals("DeadShot", TeamUpgradeCatalog.upgradeTier("DeadShot III").upgrade.key);
+        assertEquals(3, d.cost(1, TeamUpgradeCatalog.Bracket.EIGHT_TEAM));
+        assertEquals(10, d.cost(4, TeamUpgradeCatalog.Bracket.FOUR_TEAM));
+        assertFalse(TeamUpgradeCatalog.isStandardMode("BEDWARS_EIGHT_TWO_ARMED"));
     }
 }

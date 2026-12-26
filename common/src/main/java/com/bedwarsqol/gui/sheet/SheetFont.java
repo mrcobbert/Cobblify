@@ -40,16 +40,10 @@ public final class SheetFont {
     public static final SheetFont ROW_DESC = new SheetFont(8f, 400, false);
     public static final SheetFont HINT = new SheetFont(7.5f, 400, false);
     public static final SheetFont BUTTON = new SheetFont(8.5f, 500);
-    public static final SheetFont BUTTON_ACCENT = new SheetFont(8.5f, 600);
     public static final SheetFont HERO = new SheetFont(9f, 600);
     public static final SheetFont FIELD = new SheetFont(8.5f, 500);
     public static final SheetFont TOAST = new SheetFont(9f, 500);
     public static final SheetFont PATH = new SheetFont(7.5f, 400);
     public static final SheetFont MORE = new SheetFont(8f, 400);
     public static final SheetFont RESULTS = new SheetFont(8f, 400);
-
-    /** The same size in another weight (a pressed accent face drops SemiBold to Medium). */
-    public SheetFont withWeight(int w) {
-        return w == weight ? this : new SheetFont(size, w, shadow, modern);
-    }
 }

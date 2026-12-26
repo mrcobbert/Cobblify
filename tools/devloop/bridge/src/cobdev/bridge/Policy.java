@@ -212,17 +212,137 @@ final class Policy {
             case "open-shop":
             case "hud-boxes":
             case "sheet-node":
+            case "sheet-texts":
             case "split-diag":
                 return null;
             default:
-                return OVERLAY_PROBES.contains(name) || MOTION_BLUR_PROBES.contains(name)
+                return OVERLAY_PROBES.contains(name) || MOTION_BLUR_PROBES.contains(name) || SPOTIFY_PROBES.contains(name)
                         || REWIND_PROBES.contains(name) || REWIND_WATCH_PROBES.contains(name)
-                        || REWIND_EXPORT_PROBES.contains(name) ? null
+                        || REWIND_EXPORT_PROBES.contains(name) || PRACTICE_PROBES.contains(name) ? null
                         : "unknown probe " + name + " (fov, hurt, player, block, clutch-blast, use-item, open-shop, hud-boxes, "
-                        + "sheet-node, split-diag, " + String.join(", ", OVERLAY_PROBES) + ", "
+                        + "sheet-node, split-diag, " + String.join(", ", PRACTICE_PROBES) + ", "
+                        + String.join(", ", OVERLAY_PROBES) + ", " + String.join(", ", SPOTIFY_PROBES) + ", "
                         + String.join(", ", MOTION_BLUR_PROBES) + ", " + String.join(", ", REWIND_PROBES) + ", "
                         + String.join(", ", REWIND_WATCH_PROBES) + ", " + String.join(", ", REWIND_EXPORT_PROBES) + ")";
         }
+    }
+
+    // ------------------------------------------------------------------ Practice dummy (cycle 2026-12-10-practice)
+
+    /**
+     * Step PR's probes (singleplayer only): {@code practice-dummy} (the dummy on the server and the client, its tab
+     * entry, every dimension's count), {@code practice-hit [sprint] [again] [ticks N]} (a real client attack and a
+     * per-tick server trace; {@code again} hits once more when the hurt window ends) or {@code practice-hit burst N}
+     * (N damaging server-side melee hits in one tick), {@code practice-travel DIM} (the owner to the End or back),
+     * {@code practice-lan} (opens the world to LAN), {@code practice-respawn} (the death screen's Respawn),
+     * {@code practice-chunk X Z} (read-only: whether the owner's world has the chunk of block X Z loaded, and whether
+     * it is a spawn chunk), {@code practice-pickups} (read-only: XP orbs and items near the owner, the dummy's XP) and
+     * {@code practice-combo blast|both DX DY DZ} (a block-safe explosion beside the dummy, after a melee hit with both).
+     * Travel and LAN act on the cobdev save only.
+     */
+    static final java.util.List<String> PRACTICE_PROBES = java.util.Arrays.asList("practice-dummy", "practice-hit",
+            "practice-travel", "practice-lan", "practice-respawn", "practice-chunk", "practice-pickups", "practice-combo");
+    /** {@code practice-combo}'s explosion: strength (radius 2x) and how far from the dummy it may go off, blocks. */
+    static final float PRACTICE_COMBO_STRENGTH = 1.5f;
+    static final double PRACTICE_COMBO_REACH = 4.0;
+    /** How far from 0 {@code practice-chunk} reads, blocks (the world border's default radius). */
+    static final int PRACTICE_MAX_COORD = 29_999_984;
+    /** The only save {@code practice-travel} and {@code practice-lan} act in. */
+    static final String PRACTICE_SAVE = "cobdev";
+    static final int PRACTICE_DEFAULT_TICKS = 80;
+    static final int PRACTICE_MAX_TICKS = 200;
+    static final int PRACTICE_MAX_BURST = 200;
+
+    /**
+     * {@code practice-hit} arguments as {sprint (0/1), again (0/1), ticks, burst}: {@code [sprint] [again]
+     * [ticks N]} (each once, N 1-200) or {@code burst N} alone (N 1-200, ticks 0).
+     */
+    static int[] practiceHit(java.util.List<String> args) {
+        String usage = "practice-hit [sprint] [again] [ticks 1-" + PRACTICE_MAX_TICKS + "] or practice-hit burst 1-"
+                + PRACTICE_MAX_BURST;
+        if (!args.isEmpty() && "burst".equals(args.get(0))) {
+            if (args.size() != 2) throw new Refused(usage);
+            return new int[]{0, 0, 0, count(args.get(1), PRACTICE_MAX_BURST, usage)};
+        }
+        int sprint = 0, again = 0, ticks = -1;
+        for (int i = 0; i < args.size(); i++) {
+            String a = args.get(i);
+            if ("sprint".equals(a) && sprint == 0) {
+                sprint = 1;
+            } else if ("again".equals(a) && again == 0) {
+                again = 1;
+            } else if ("ticks".equals(a) && ticks < 0 && i + 1 < args.size()) {
+                ticks = count(args.get(++i), PRACTICE_MAX_TICKS, usage);
+            } else {
+                throw new Refused(usage);
+            }
+        }
+        return new int[]{sprint, again, ticks < 0 ? PRACTICE_DEFAULT_TICKS : ticks, 0};
+    }
+
+    private static int count(String s, int max, String usage) {
+        try {
+            int n = Integer.parseInt(s);
+            if (n >= 1 && n <= max) return n;
+        } catch (NumberFormatException ignored) {
+            // refused below
+        }
+        throw new Refused(usage);
+    }
+
+    /**
+     * {@code practice-travel DIM}: 1 (the End) or 0 (back to the overworld). Never the Nether: vanilla's
+     * {@code transferPlayerToDimension} places a player there only after it stood in a portal (its last portal
+     * position), and fails otherwise.
+     */
+    static int practiceTravel(java.util.List<String> args) {
+        if (args.size() == 1 && ("1".equals(args.get(0)) || "0".equals(args.get(0)))) {
+            return Integer.parseInt(args.get(0));
+        }
+        throw new Refused("practice-travel 1 (the End) or 0 (back to the overworld)");
+    }
+
+    /** {@code practice-chunk X Z}: two whole block coordinates within the world border, as {X, Z}. */
+    static int[] practiceChunk(java.util.List<String> args) {
+        String usage = "practice-chunk X Z (whole block coordinates, at most " + PRACTICE_MAX_COORD + " from 0)";
+        if (args.size() != 2) throw new Refused(usage);
+        int[] out = new int[2];
+        for (int i = 0; i < 2; i++) {
+            try {
+                out[i] = Integer.parseInt(args.get(i));
+            } catch (NumberFormatException e) {
+                throw new Refused(usage);
+            }
+            if (Math.abs((long) out[i]) > PRACTICE_MAX_COORD) throw new Refused(usage);
+        }
+        return out;
+    }
+
+    /** {@code practice-combo blast|both DX DY DZ} as {both (0/1), DX, DY, DZ}; each offset finite, at most 4. */
+    static double[] practiceCombo(java.util.List<String> args) {
+        String usage = "practice-combo blast|both DX DY DZ (offsets from the dummy, at most " + PRACTICE_COMBO_REACH + ")";
+        if (args.size() != 4 || !("blast".equals(args.get(0)) || "both".equals(args.get(0)))) throw new Refused(usage);
+        double[] out = {"both".equals(args.get(0)) ? 1 : 0, 0, 0, 0};
+        for (int i = 1; i < 4; i++) {
+            try {
+                out[i] = Double.parseDouble(args.get(i));
+            } catch (NumberFormatException e) {
+                throw new Refused(usage);
+            }
+            if (Double.isNaN(out[i]) || Math.abs(out[i]) > PRACTICE_COMBO_REACH) throw new Refused(usage);
+        }
+        return out;
+    }
+
+    /** {@code practice-travel} and {@code practice-lan} change the world's state: the cobdev save only. */
+    static String practiceWorld(String saveFolder) {
+        return PRACTICE_SAVE.equals(saveFolder) ? null
+                : "practice probes that travel or open to LAN act in the " + PRACTICE_SAVE + " save only, not " + saveFolder;
+    }
+
+    /** A practice probe that takes no arguments. */
+    static String practiceNoArgs(String probe, java.util.List<String> args) {
+        return args == null || args.isEmpty() ? null : probe + " takes no arguments";
     }
 
     // ------------------------------------------------------------------ Split diag (cycle 2026-12-04-split-robust)
@@ -745,6 +865,9 @@ final class Policy {
     static final java.util.List<String> OVERLAY_PROBES = java.util.Arrays.asList("overlay-boxes", "chat-fixture",
             "chat-clear", "chat-open", "chat-at", "chat-click", "tab-header-footer", "place-item", "chat-heights",
             "chat-defaults");
+    /** The Spotify card's made-up song (singleplayer only). */
+    static final java.util.List<String> SPOTIFY_PROBES = java.util.Arrays.asList("spotify-song", "spotify-sent",
+            "spotify-end");
     /** The overlay items {@code place-item} may move. */
     static final java.util.List<String> OVERLAY_ITEMS = java.util.Arrays.asList("scoreboard", "chat", "tablist");
     /** The chat fixtures the bridge ships (bridge/resources/chat-&lt;name&gt;.json). */

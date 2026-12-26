@@ -269,13 +269,14 @@ public class SheetModulesTest {
     /** Rewind's rows, in order (id, name, kind). */
     private static final String[][] REWIND_ROWS = {
             {"rewindRecord", "Record Games", "TOGGLE"},
+            {"rewindGamesKept", "Games Kept", "SLIDER"},
             {"rewindMarkerKey", "Marker Key", "KEY"},
             {"rewindCleanKey", "Clean View Key", "KEY"},
             {"rewindOpenFolder", "Open Folder", "ACTION"},
     };
 
     @Test
-    public void rewindIsTheLastHypixelModuleWithExactlyItsFourRows() {
+    public void rewindIsTheLastHypixelModuleWithExactlyItsFiveRows() {
         List<String> hypixel = modules(full(), "hypixel");
         assertEquals("rewind", hypixel.get(hypixel.size() - 1));
         SheetSchema.Module m = SheetSchema.module("rewind");

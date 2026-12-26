@@ -20,7 +20,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Rewind on the sheet: the last Hypixel module with exactly Record Games, Marker Key, Clean View Key and Open
+ * Rewind on the sheet: the last Hypixel module with exactly Record Games, Games Kept, Marker Key, Clean View Key and Open
  * Folder (see SheetModulesTest). Rewind and Record Games are on and both keys
  * unbound by default, also for a config saved before them; each key row stores its own binding and leaves the
  * Session Stats key alone.
@@ -47,7 +47,7 @@ public class SettingsBindingsRewindTest {
     }
 
     @Test
-    public void listedOnOrnitheAsTheLastHypixelModuleWithItsFourRowsInOrder() {
+    public void listedOnOrnitheAsTheLastHypixelModuleWithItsFiveRowsInOrder() {
         SettingsBindings values = new SettingsBindings();
         List<SheetSchema.Module> hypixel = SheetSchema.category("hypixel").modules;
         List<String> shown = new ArrayList<String>();
@@ -59,6 +59,7 @@ public class SettingsBindingsRewindTest {
         assertEquals("Rewind", m.name);
         String[][] rows = {
                 {"rewindRecord", "Record Games", "TOGGLE"},
+                {"rewindGamesKept", "Games Kept", "SLIDER"},
                 {"rewindMarkerKey", "Marker Key", "KEY"},
                 {"rewindCleanKey", "Clean View Key", "KEY"},
                 {"rewindOpenFolder", "Open Folder", "ACTION"}};
@@ -81,6 +82,7 @@ public class SettingsBindingsRewindTest {
         for (ClientSettings c : new ClientSettings[]{new ClientSettings(), empty, old}) {
             assertTrue(c.rewind);
             assertTrue(c.rewindRecordGames);
+            assertEquals(50, c.rewindGamesKept);
             assertEquals(0, c.rewindMarkerKey);
             assertEquals(0, c.rewindCleanViewKey);
         }
@@ -107,6 +109,19 @@ public class SettingsBindingsRewindTest {
         values.setOn("rewindRecord", true);
         assertTrue(BedwarsQol.config.rewind);
         assertTrue(BedwarsQol.config.rewindRecordGames);
+    }
+
+    @Test
+    public void gamesKeptReadsAndWritesItsSetting() {
+        SettingsBindings values = new SettingsBindings();
+        assertEquals(50, values.number("rewindGamesKept"), 0);
+        values.setNumber("rewindGamesKept", 100);
+        assertEquals(100, BedwarsQol.config.rewindGamesKept);
+        values.setNumber("rewindGamesKept", 110);
+        ClientSettings back = new Gson().fromJson(new Gson().toJson(BedwarsQol.config), ClientSettings.class);
+        back.sanitize();
+        assertEquals("unlimited survives a restart", 110, back.rewindGamesKept);
+        assertEquals(110, values.number("rewindGamesKept"), 0);
     }
 
     @Test

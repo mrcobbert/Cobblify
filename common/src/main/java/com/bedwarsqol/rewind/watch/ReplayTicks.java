@@ -32,6 +32,9 @@ public final class ReplayTicks {
     private int speedIndex = DEFAULT_SPEED_INDEX;
     private boolean paused;
     private boolean catchingUp;
+    private static final long NO_STOP = Long.MAX_VALUE;
+    /** Where play pauses before the end ({@link #stopAt}). */
+    private long stopAt = NO_STOP;
     private long target;
 
     /** @param endTick the timeline's end tick ({@link Timeline#endTick()}); playing never runs past it */
@@ -115,6 +118,14 @@ public final class ReplayTicks {
         }
         target = Math.min(Math.max(plan.targetTick, ticksRun), endTick);
         catchingUp = target > ticksRun;
+        if (target >= stopAt) {
+            stopAt = NO_STOP;
+        }
+    }
+
+    /** The world was put back to where {@code tick} ticks have run; a seek forward from there follows. */
+    public void resumeAt(long tick) {
+        ticksRun = Math.max(0, Math.min(tick, endTick));
     }
 
     public boolean catchingUp() {
@@ -131,9 +142,17 @@ public final class ReplayTicks {
         return catchingUp ? target : ticksRun;
     }
 
-    /** The nearer of the catch-up target and the end tick; the end tick when not catching up. */
+    /**
+     * Play from {@code playhead} pauses once {@code tick} ticks have run (the end of an export range); a tick that is
+     * not ahead of it stops nothing. A seek to or past it forgets it.
+     */
+    public void stopAt(long tick, long playhead) {
+        stopAt = tick > playhead ? tick : NO_STOP;
+    }
+
+    /** The nearer of the catch-up target and the end tick; when not catching up the end tick or an earlier stop. */
     public long nextStop() {
-        return catchingUp ? Math.min(target, endTick) : endTick;
+        return Math.min(catchingUp ? target : stopAt, endTick);
     }
 
     public long ticksToNextStop() {
@@ -164,6 +183,11 @@ public final class ReplayTicks {
         boolean stop = false;
         if (catchingUp && ticksRun >= target) {
             catchingUp = false;
+            stop = true;
+        }
+        if (!catchingUp && ticksRun >= stopAt) {
+            stopAt = NO_STOP;
+            paused = true;
             stop = true;
         }
         if (ticksRun >= endTick) {

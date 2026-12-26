@@ -496,8 +496,8 @@ public class ViewerLayoutTest {
     public void theHandlesSitOnTheRangeEndsOfTheTimeline() {
         ViewerLayout l = plain(640).export(0, ExportRange.around(LEN, 100_000_000L));
         float xa = l.xOf(90_000_000L), xb = l.xOf(105_000_000L);
-        assertArrayEquals(new float[]{xa - 4, l.stripY - 4, 8, l.stripH + 8}, l.handle(0), 0f);
-        assertArrayEquals(new float[]{xb - 4, l.stripY - 4, 8, l.stripH + 8}, l.handle(1), 0f);
+        assertArrayEquals(new float[]{xa - 7, l.stripY - 5, 11, l.stripH + 10}, l.handle(0), 0f);
+        assertArrayEquals(new float[]{xb - 4, l.stripY - 5, 11, l.stripH + 10}, l.handle(1), 0f);
         assertEquals(90_000_000L, l.range().startUs());
         assertEquals(105_000_000L, l.range().endUs());
     }
@@ -532,7 +532,7 @@ public class ViewerLayoutTest {
         p.range(ExportRange.around(LEN, 100_000_000L));
         ViewerLayout l = plain(640).export(20_000_000L, p.range());
         float[] a = l.handle(0);
-        ViewerLayout.Action act = p.down(l, a[0] + 4, a[1] + 6, false, false);
+        ViewerLayout.Action act = p.down(l, l.xOf(p.range().startUs()), a[1] + 6, false, false);
         assertSame(ViewerLayout.Action.Kind.NONE, act.kind);
         assertEquals(0, p.handle());
         assertFalse("not a timeline drag", p.dragging());
@@ -558,5 +558,57 @@ public class ViewerLayoutTest {
         p.down(l, plain(640).export(0, p.range()).handle(0)[0] + 4, b[1] + 6, false, false);
         p.cancel();
         assertEquals(-1, p.handle());
+    }
+
+    private static ViewerLayout exporting(ExportRange r, long playhead) {
+        return layout(640, LEN, new long[]{60_000_000L, 100_000_000L, 300_000_000L}, new int[]{D, F, D})
+                .export(playhead, r);
+    }
+
+    /** The timeline is the whole game in export mode too (the user's call after 0.20.0-dev.146). */
+    @Test
+    public void inExportModeTheTimelineStillShowsTheWholeGame() {
+        ViewerLayout l = exporting(new ExportRange(LEN, 90_000_000L, 105_000_000L), 97_000_000L);
+        assertEquals(l.stripX + 1, l.xOf(0), 0f);
+        assertEquals(l.stripX + l.stripW - 1, l.xOf(LEN), 1e-3f);
+        assertEquals(0, l.timeAt(l.stripX));
+        assertEquals(LEN, l.timeAt(l.stripX + l.stripW));
+    }
+
+    @Test
+    public void takingHoldOfAHandleOffItsCentreMovesNothing() {
+        ExportRange r = new ExportRange(LEN, 90_000_000L, 105_000_000L);
+        ViewerLayout l = exporting(r, 97_000_000L);
+        for (int h = 0; h < 2; h++) {
+            for (float dx = 0.5f; dx < 7; dx++) { // the half that is not the other handle's
+                ViewerLayout.Pointer p = new ViewerLayout.Pointer();
+                p.range(r);
+                float x = l.handle(h)[0] + (h == 0 ? dx : 11 - dx);
+                p.down(l, x, l.stripY + 5, false, false);
+                assertEquals(h, p.handle());
+                p.up(l, x, l.stripY + 5);
+                assertEquals(r.startUs(), p.range().startUs());
+                assertEquals(r.endUs(), p.range().endUs());
+            }
+        }
+        // and it stays under the pointer as far off as it was taken
+        ViewerLayout.Pointer p = new ViewerLayout.Pointer();
+        p.range(r);
+        float x = l.handle(0)[0] + 2;
+        p.down(l, x, l.stripY + 5, false, false);
+        p.move(l, x - 20);
+        assertEquals(l.timeAt(l.xOf(r.startUs()) - 20), p.range().startUs(), 2);
+        assertEquals(p.range().startUs(), p.handleUs());
+    }
+
+    @Test
+    public void theTimeOverAHandleStaysOnTheScreen() {
+        ExportRange r = new ExportRange(LEN, 0, 15_000_000L);
+        ViewerLayout l = exporting(r, 0);
+        float[] tag = l.handleTag(0, 300);
+        assertEquals(l.bar[0], tag[0], 0f);
+        assertTrue(tag[1] + tag[3] < l.bar[1]);
+        tag = l.handleTag(1, 30);
+        assertEquals("centred over its handle", l.xOf(r.endUs()), tag[0] + tag[2] / 2f, 1f);
     }
 }

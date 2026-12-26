@@ -55,8 +55,17 @@ registration token goes through SSH stdin and is cleared before running jobs.
 This Mac has no Xcode `actool`. A small hosted Mac prerequisite compiles the
 current `.icon`; the local adapter checks the exact source tree, output hashes
 and commit before giving those files to Tauri. Rust, Gradle, universal linking,
-native Rust tests, packaging and signing happen on the local machines. Light/dark icon presence,
+native Rust tests and packaging happen on the local machines. Light/dark icon presence,
 SDK version and code signature checks remain mandatory.
+
+The update signing key never reaches either local machine. Both build jobs sign with a
+throwaway key, and the hosted `sign` job makes the real signatures from the uploaded
+artifacts. The Mac runner also starts with a short list of environment variables
+(`RUNNER_ENV` in `run-release.py`), not the owner's whole shell.
+`launcher/tools/check-release-secrets.rb` (part of `test-release-workflows.sh`) allows the key and
+the upload tokens only in three jobs, each pinned by a digest. After a change to one of them, read the
+whole job again and then set the digest that the check prints. Package code in a local build still runs
+as the owner and shares its caches with later builds, so it can reach what the owner's account can.
 
 Runner binaries must be installed before first use (no admin/service install).
 At implementation, verified GitHub `actions/runner` v2.338.0 packages are used:
@@ -89,7 +98,7 @@ python3 -m unittest discover -s tools/local-ci -p 'test_*.py'
 
 ## Publish an already built preview
 
-If a successful candidate built both signed platform artifacts but its metadata
+If a successful candidate built and signed both platform artifacts but its metadata
 or dev publication jobs were skipped, reuse that exact build instead of rebuilding:
 
 ```sh

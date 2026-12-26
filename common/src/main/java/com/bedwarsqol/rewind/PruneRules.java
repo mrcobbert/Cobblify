@@ -15,15 +15,15 @@ import java.util.regex.Pattern;
  * closed, lockable and open, and deletes what this returns.
  *
  * <p>Candidates are CLOSED recordings (clean or recovered) that this process can lock, that are not
- * open here, not starred and not key-marked. The {@link #KEEP} newest candidates by
- * {@code startedAtMs}, then id, are kept; every other candidate is deleted. Everything that is not a
- * candidate is kept and does not count toward the {@link #KEEP}. Only names matching
+ * open here, not starred and not key-marked. The newest candidates by {@code startedAtMs}, then id, are
+ * kept, as many as the player's Games Kept setting says ({@link GamesKept}); every other candidate is
+ * deleted. Everything that is not a candidate is kept and does not count toward them. Only names matching
  * {@code ^\d{8}-\d{6}-[0-9a-f]{4}\.(cbr|json|stats\.json)$} are ever touched.
  */
 public final class PruneRules {
 
-    /** Newest unstarred, unmarked games kept. */
-    public static final int KEEP = 10;
+    /** The keep count that deletes nothing. */
+    public static final int KEEP_ALL = Integer.MAX_VALUE;
 
     private static final Pattern ID = Pattern.compile("^\\d{8}-\\d{6}-[0-9a-f]{4}$");
     private static final Pattern FILE = Pattern.compile("^(\\d{8}-\\d{6}-[0-9a-f]{4})\\.(?:cbr|json|stats\\.json)$");
@@ -62,7 +62,7 @@ public final class PruneRules {
         }
     }
 
-    /** Whether a recording may be deleted at all (and so counts toward the {@link #KEEP}). */
+    /** Whether a recording may be deleted at all (and so counts toward the games kept). */
     public static boolean isCandidate(Recording r) {
         return r != null && isValidId(r.id) && r.closed && r.lockable && !r.open && !r.starred && !r.keyMarked;
     }
@@ -77,10 +77,10 @@ public final class PruneRules {
     };
 
     /**
-     * Ids whose files should be deleted, newest first. A duplicated id counts once (its first
-     * entry is used).
+     * Ids whose files should be deleted so that the {@code keep} newest candidates stay, newest first. A
+     * duplicated id counts once (its first entry is used).
      */
-    public static List<String> idsToDelete(List<Recording> recordings) {
+    public static List<String> idsToDelete(List<Recording> recordings, int keep) {
         List<Recording> candidates = new ArrayList<Recording>();
         Set<String> seen = new HashSet<String>();
         if (recordings != null) {
@@ -89,10 +89,10 @@ public final class PruneRules {
                 if (isCandidate(r)) candidates.add(r);
             }
         }
-        if (candidates.size() <= KEEP) return Collections.emptyList();
+        if (candidates.size() <= keep) return Collections.emptyList();
         Collections.sort(candidates, NEWEST_FIRST);
-        List<String> out = new ArrayList<String>(candidates.size() - KEEP);
-        for (int i = KEEP; i < candidates.size(); i++) out.add(candidates.get(i).id);
+        List<String> out = new ArrayList<String>(candidates.size() - keep);
+        for (int i = keep; i < candidates.size(); i++) out.add(candidates.get(i).id);
         return out;
     }
 

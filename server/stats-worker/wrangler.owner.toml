@@ -7,20 +7,19 @@ name = "bedwarsqol-stats"
 main = "src/worker.js"
 compatibility_date = "2024-11-01"
 workers_dev = true
-preview_urls = true
+preview_urls = false
 
 # STATS_TOKEN (secret): comma-separated token list, one entry per user
 # (the parser splits on ",", trims, drops empties, dedupes; every entry must match
 # ^[A-Za-z0-9_-]{16,64}$ - malformed entries are DROPPED and never authenticate; a list
 # with zero valid entries denies every authenticated route, it never falls open).
-# The FIRST valid entry is the OWNER: the URCHIN_KEY secret, when set, manages
-# the owner's provider-key slot only; every other identity manages its own slot via the key
-# routes. Revocation = remove the entry and redeploy. Set: wrangler secret put STATS_TOKEN
+# The FIRST valid entry is the OWNER. The URCHIN_KEY secret, when set, is the provider key for every
+# token and the key routes are refused. KEEP IT SET: every shipped build carries the same token, so
+# without it any player could replace the key all of them use. Revocation = remove the entry and redeploy. Set: wrangler secret put STATS_TOKEN
 #
 # One-time owner steps after first deploying the multi-token Worker (provider state became
 # per-identity - nothing reads the legacy unsuffixed KV entries anymore):
-#   1. Re-paste your Urchin key once (POST /urchin/key, via the owner-only
-#      /cobblify urchinkey command).
+#   1. Set your Urchin key: npx wrangler secret put URCHIN_KEY -c wrangler.owner.toml
 #   2. Delete the legacy unsuffixed entries:
 #        wrangler kv key delete --namespace-id 16fd5eea0e37475c91e5f255d45d82ce "urchin:cfg:key"
 #      and likewise urchin:cfg:backoff, urchin:cfg:disabled.
@@ -46,6 +45,24 @@ mode = "off"
 [[kv_namespaces]]
 binding = "STATS_KV"
 id = "16fd5eea0e37475c91e5f255d45d82ce"
+
+# Per-address limits (src/limits.js). Every player shares one token, so these keep one caller from using
+# up what all of them share. Each is several times what one busy player needs.
+[[ratelimits]]
+name = "LOOKUP_LIMIT"
+namespace_id = "7301"
+simple = { limit = 240, period = 60 }
+
+# Calls to the tag provider, which allows the whole Worker about 120 a minute.
+[[ratelimits]]
+name = "PROVIDER_LIMIT"
+namespace_id = "7302"
+simple = { limit = 40, period = 60 }
+
+[[ratelimits]]
+name = "EVENT_LIMIT"
+namespace_id = "7303"
+simple = { limit = 30, period = 60 }
 
 # Daily probe plus launcher-event retention cleanup.
 [triggers]

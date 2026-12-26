@@ -259,13 +259,4 @@ public final class OutgoingChat {
         mc.thePlayer.addChatMessage(ModChat.mark(new ChatComponentText(
                 "§8[Chat] §7Held message not sent (" + why + "): §f" + preview)));
     }
-
-    // ---- test hooks ---------------------------------------------------------
-
-    OutgoingChatCore coreForTest() { return core; }
-    PartyEpoch partyEpochForTest() { return partyEpoch; }
-    void resetForTest() {
-        core.reset();
-        passthrough = false;
-    }
 }

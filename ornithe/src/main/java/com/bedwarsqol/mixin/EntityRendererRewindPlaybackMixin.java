@@ -4,7 +4,13 @@ import com.bedwarsqol.rewind.watch.CameraController;
 import com.bedwarsqol.rewind.watch.CameraStatePart;
 import com.bedwarsqol.rewind.watch.FovPart;
 import com.bedwarsqol.rewind.watch.RewindPlayback;
+import com.bedwarsqol.rewind.watch.SeekTerrain;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.renderer.EntityRenderer;
+import net.minecraft.client.renderer.RenderGlobal;
+import net.minecraft.client.renderer.culling.ICamera;
+import net.minecraft.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,7 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * (the spectator flag {@code renderWorldPass} hands {@code RenderGlobal.setupTerrain}), although the camera is a
  * spectator only in your view of a recorded spectator (Phase 7, amendment 1). In your view of a recording with FOV
  * records the world FOV ({@code getFOVModifier} with {@code useFOVSetting}) is the recorded one (Phase 12,
- * {@link FovPart}). Outside a session vanilla runs. (R1's camera sample is {@code EntityRendererRewindMixin}.)
+ * {@link FovPart}). The frame a seek lands in finishes its terrain ({@link SeekTerrain}). Outside a session vanilla
+ * runs. (R1's camera sample is {@code EntityRendererRewindMixin}.)
  */
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererRewindPlaybackMixin {
@@ -49,5 +56,16 @@ public abstract class EntityRendererRewindPlaybackMixin {
         float fov = cir.getReturnValueF();
         float recorded = FovPart.worldFov(fov, useFOVSetting);
         if (recorded != fov) cir.setReturnValue(recorded);
+    }
+
+    @WrapOperation(method = "renderWorldPass",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;DLnet/minecraft/client/renderer/culling/ICamera;IZ)V"),
+            require = 1)
+    private void bedwarsqol$rewindTerrainAfterSeek(RenderGlobal world, Entity viewer, double partialTicks,
+                                                   ICamera camera, int frame, boolean spectator,
+                                                   Operation<Void> setup) {
+        setup.call(world, viewer, partialTicks, camera, frame, spectator);
+        SeekTerrain.afterSetup(world, viewer, partialTicks, camera, spectator);
     }
 }

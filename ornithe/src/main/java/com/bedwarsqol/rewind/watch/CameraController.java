@@ -2,9 +2,6 @@ package com.bedwarsqol.rewind.watch;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
-import net.minecraft.client.settings.KeyBinding;
-import org.lwjgl.input.Keyboard;
-import org.lwjgl.input.Mouse;
 
 import java.lang.ref.WeakReference;
 
@@ -18,8 +15,7 @@ import java.lang.ref.WeakReference;
  *   <li>{@link #selectYourView()}, {@link #selectFreeCamera()}, {@link #selectCamera(int)} (the camera key's index,
  *       {@code ViewerLayout.CAMERA_LABELS}), {@link #cameraIndex()}, {@link #freeCamera()};</li>
  *   <li>{@link #move(int, int, int)}: the movement keys held this frame (call it every frame while the free camera is
- *       up; each call drives the next drawn frame only, so nothing keeps flying once the calls stop), or
- *       {@link #moveFromKeyBindings()}, which reads the user's forward/back/left/right/jump/sneak bindings;</li>
+ *       up; each call drives the next drawn frame only, so nothing keeps flying once the calls stop);</li>
  *   <li>{@link #look(double, double)}: a mouse movement in pixels (the viewer holds the cursor in the free camera);</li>
  *   <li>{@link #scroll(int)}: the mouse wheel changes the flight speed; {@link #speedLevel()} and
  *       {@link #speedBarAlpha()} feed {@code RewindPainter.flySpeed}.</li>
@@ -161,26 +157,6 @@ public final class CameraController {
         moveForward = Integer.signum(forward);
         moveStrafe = Integer.signum(strafe);
         moveVertical = Integer.signum(vertical);
-    }
-
-    /** {@link #move} from the user's movement key bindings (forward, back, left, right, jump, sneak). */
-    public static void moveFromKeyBindings() {
-        GameSettings g = Minecraft.getMinecraft().gameSettings;
-        move(FreeCameraMath.axis(down(g.keyBindForward), down(g.keyBindBack)),
-                FreeCameraMath.axis(down(g.keyBindLeft), down(g.keyBindRight)),
-                FreeCameraMath.axis(down(g.keyBindJump), down(g.keyBindSneak)));
-    }
-
-    private static boolean down(KeyBinding k) {
-        int code = k == null ? 0 : k.getKeyCode();
-        try {
-            if (code < 0) {
-                return Mouse.isButtonDown(code + 100);
-            }
-            return code > 0 && Keyboard.isKeyDown(code);
-        } catch (RuntimeException e) {
-            return false;
-        }
     }
 
     /** Turns the free camera by {@code dx, dy} mouse pixels (dy positive = up, as LWJGL reports it). */

@@ -279,6 +279,7 @@ public class ClientSettingsConfigTest {
         old.sanitize();
         assertTrue(old.rewind);
         assertTrue(old.rewindRecordGames);
+        assertEquals(50, old.rewindGamesKept);
         assertEquals(0, old.rewindMarkerKey);
         assertEquals(0, old.rewindCleanViewKey);
         assertEquals("unrelated setting survives", 1, old.guiSize);
@@ -286,6 +287,7 @@ public class ClientSettingsConfigTest {
         String out = GSON.toJson(old);
         assertTrue(out.contains("\"rewind\":true"));
         assertTrue(out.contains("\"rewindRecordGames\":true"));
+        assertTrue(out.contains("\"rewindGamesKept\":50"));
         assertTrue(out.contains("\"rewindMarkerKey\":0"));
         assertTrue(out.contains("\"rewindCleanViewKey\":0"));
 
@@ -294,6 +296,11 @@ public class ClientSettingsConfigTest {
         off.sanitize();
         assertFalse(off.rewind);
         assertFalse(off.rewindRecordGames);
+        for (int[] c : new int[][]{{10, 10}, {100, 100}, {110, 110}, {999, 110}, {3, 50}, {-5, 50}}) {
+            ClientSettings kept = GSON.fromJson("{\"rewindGamesKept\":" + c[0] + "}", ClientSettings.class);
+            kept.sanitize();
+            assertEquals("stored " + c[0], c[1], kept.rewindGamesKept);
+        }
         assertEquals(50, off.rewindMarkerKey);
         assertEquals(-97, off.rewindCleanViewKey);
         assertEquals(0, off.sessionStatsKeyCode);

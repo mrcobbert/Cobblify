@@ -41,7 +41,7 @@ public class ClientSettings {
     public String guiFont = GuiTheme.FONT_MINECRAFT;
 
     public boolean potionStatusEnabled = false;
-    /** Only render this HUD while in an active BedWars game (off = render everywhere). */
+    /** Only render this HUD while in an active game, a Bed Wars or Duels match (off = render everywhere). */
     public boolean potionInGameOnly = false;
     public int potionHudX = 0;
     public int potionHudY = 0;
@@ -129,6 +129,13 @@ public class ClientSettings {
     /** Where the word goes, a {@link TextModules.Label} ordinal: 0 After (150 FPS), 1 Before (FPS 150), 2 Off (150). */
     public int fpsLabel = 0;
 
+    /** Spotify: the song playing in the Spotify app. No part of a song is ever stored here. */
+    public boolean spotifyEnabled = false;
+    public int spotifyHudX = 0;
+    public int spotifyHudY = 0;
+    public int spotifyHudAnchor = HudPlacement.AUTO; // the default layout until moved
+    public float spotifyHudScale = 1.0f;
+
     /** CPS: left and right clicks per second in a small box. */
     public boolean cpsEnabled = false;
     public int cpsHudX = 0;
@@ -179,7 +186,10 @@ public class ClientSettings {
     public boolean playerStatsNametag = true;
     public boolean playerStatsTab = true;
     public boolean playerStatsShowRank = true;
-    /** Hovering a player's name in chat appends their BedWars stats to the hover card (lobby/queue/game). */
+    /**
+     * Hovering a player's name in chat appends their stats to the hover card (lobby/queue/game): the game the
+     * player is in (Bed Wars or Duels), else Bed Wars.
+     */
     public boolean playerStatsChatHover = true;
     /** Chat Stats: prepend the sender's FKDR (or [New] for a never-played account) to their chat lines. */
     public boolean playerStatsChat = true;
@@ -216,6 +226,8 @@ public class ClientSettings {
     public boolean rewind = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_ENABLED;
     /** Rewind's Record Games row. */
     public boolean rewindRecordGames = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_RECORD_GAMES;
+    /** Rewind's Games Kept slider ({@link com.bedwarsqol.rewind.GamesKept}): 10 to 100, or 110 for unlimited. */
+    public int rewindGamesKept = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_GAMES_KEPT;
     /** Rewind's Marker Key, encoded like {@link #sessionStatsKeyCode}; 0 = unbound. */
     public int rewindMarkerKey = com.bedwarsqol.rewind.RewindDefaults.DEFAULT_MARKER_KEY;
     /** Rewind's Clean View Key, encoded like {@link #sessionStatsKeyCode}; 0 = unbound. Stored only, used from R3. */
@@ -411,11 +423,12 @@ public class ClientSettings {
     public int tntFuseRadius = 10;
 
     /**
-     * Clutch Practice (singleplayer only): throwable fire charges, unlimited pearls / fire
-     * charges / wool, and a void reset to the last solid ground. Inert on any multiplayer server.
+     * Practice, labelled "Clutch Practice" before (singleplayer only): throwable fire charges and a void
+     * reset to the last solid ground; it hands out no items. Inert on any multiplayer server. The key keeps
+     * its old name so a saved on/off carries over.
      */
     public boolean clutchPractice = false;
-    /** Sub of Clutch Practice: fireballs break blocks by blast resistance; glass, end stone hold. */
+    /** Sub of Practice: fireballs break blocks by blast resistance; glass, end stone hold. */
     public boolean clutchBlockDamage = false;
 
     /**
@@ -567,6 +580,7 @@ public class ClientSettings {
         if (keystrokesHudScale < 0.3f || keystrokesHudScale > 10.0f) keystrokesHudScale = defaultTextSizeScale();
         sessionStatsHudAnchor = clamp(sessionStatsHudAnchor, HudPlacement.AUTO, 8);
         if (!SessionHoldKey.isValidBinding(sessionStatsKeyCode)) sessionStatsKeyCode = 0;
+        rewindGamesKept = com.bedwarsqol.rewind.GamesKept.clean(rewindGamesKept);
         if (!SessionHoldKey.isValidBinding(rewindMarkerKey)) rewindMarkerKey = 0;
         if (!SessionHoldKey.isValidBinding(rewindCleanViewKey)) rewindCleanViewKey = 0;
         com.bedwarsqol.rewind.export.ExportSettings export = com.bedwarsqol.rewind.export.ExportSettings.of(
@@ -578,6 +592,8 @@ public class ClientSettings {
         if (sessionStatsHudScale < 0.3f || sessionStatsHudScale > 10.0f) sessionStatsHudScale = defaultTextSizeScale();
         heightLimitHudAnchor = clamp(heightLimitHudAnchor, HudPlacement.AUTO, 8);
         if (heightLimitHudScale < 0.3f || heightLimitHudScale > 10.0f) heightLimitHudScale = defaultTextSizeScale();
+        spotifyHudAnchor = clamp(spotifyHudAnchor, HudPlacement.AUTO, 8);
+        if (spotifyHudScale < 0.3f || spotifyHudScale > 10.0f) spotifyHudScale = defaultTextSizeScale();
         fpsHudAnchor = clamp(fpsHudAnchor, HudPlacement.AUTO, 8);
         if (fpsHudScale < 0.3f || fpsHudScale > 10.0f) fpsHudScale = defaultTextSizeScale();
         cpsHudAnchor = clamp(cpsHudAnchor, HudPlacement.AUTO, 8);
@@ -691,6 +707,7 @@ public class ClientSettings {
         keystrokesHudScale = rescaled(keystrokesHudScale, factor);
         sessionStatsHudScale = rescaled(sessionStatsHudScale, factor);
         heightLimitHudScale = rescaled(heightLimitHudScale, factor);
+        spotifyHudScale = rescaled(spotifyHudScale, factor);
         fpsHudScale = rescaled(fpsHudScale, factor);
         cpsHudScale = rescaled(cpsHudScale, factor);
         pingHudScale = rescaled(pingHudScale, factor);

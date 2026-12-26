@@ -28,6 +28,8 @@ import java.util.concurrent.Executors;
 public final class DevAgent {
 
     static Instrumentation inst;
+    /** The port the control API listens on: the only one a request's Host may name (see {@link Guard}). */
+    private static volatile int port;
 
     private DevAgent() {
     }
@@ -35,6 +37,7 @@ public final class DevAgent {
     public static void premain(String args, Instrumentation instrumentation) {
         inst = instrumentation;
         int port = Integer.getInteger("cobdev.port", 47821);
+        setPort(port);
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
             server.createContext("/", DevAgent::handle);
@@ -51,7 +54,25 @@ public final class DevAgent {
         }
     }
 
-    private static void handle(HttpExchange ex) throws IOException {
+    /** Package-private so {@code DevAgentHttpTest} can serve on an ephemeral port. */
+    static void setPort(int p) {
+        port = p;
+    }
+
+    static void handle(HttpExchange ex) throws IOException {
+        // Before anything reads the query or the body: a request a browser could be made to send never routes.
+        String refusal = Guard.refusal(ex.getRequestMethod(), ex.getRequestHeaders().getFirst("Host"),
+                ex.getRequestHeaders().getFirst("Origin"), ex.getRequestHeaders().getFirst("X-Cobdev"), port);
+        if (refusal != null) {
+            byte[] denied = Json.write(error("refused: " + refusal
+                    + "; this API serves cobdev only (update cobdev if this is cobdev)")).getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(403, denied.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(denied);
+            }
+            return;
+        }
         Map<String, String> q = query(ex);
         byte[] body;
         String type = "application/json";

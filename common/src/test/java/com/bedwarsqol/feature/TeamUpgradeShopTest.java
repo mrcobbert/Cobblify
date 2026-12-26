@@ -75,6 +75,15 @@ public class TeamUpgradeShopTest {
     }
 
     @Test
+    public void aTieredUpgradeWithoutTierLinesSaysNothingAboutItsTier() {
+        Snapshot snap = TeamUpgradeShop.parse(TITLE, Arrays.asList(
+                slot("§aReinforced Armor IV", 1, "§7Your team permanently gains"),
+                slot("§aHeal Pool", 1, "§7Cost: §b1 Diamond", "§aUNLOCKED")));
+        assertFalse(snap.tiers.containsKey("Reinforced Armor"));
+        assertEquals(Integer.valueOf(1), snap.tiers.get("Heal Pool"));
+    }
+
+    @Test
     public void fullWindowGivesTiersCostsAndQueue() {
         Snapshot snap = TeamUpgradeShop.parse("§8" + TITLE, fullWindow());
         assertNotNull(snap);
@@ -226,5 +235,78 @@ public class TeamUpgradeShopTest {
         s.add(new Slot("§aHeal Pool", null, 1));
         Snapshot snap = TeamUpgradeShop.parse(TITLE, s);
         assertEquals(Integer.valueOf(1), snap.tiers.get("Heal Pool"));
+    }
+
+    // --- reliability: what counts as the whole queue ---
+
+    @Test
+    public void theQueueIsCompleteOnlyWithAllThreeEntries() {
+        assertTrue(TeamUpgradeShop.parse(TITLE, fullWindow()).queueComplete);
+
+        List<Slot> two = new ArrayList<Slot>();
+        two.add(slot("§aHeal Pool", 1));
+        two.add(slot("§aTrap #1: Miner Fatigue Trap", 1));
+        two.add(slot("§cTrap #2: No Trap!", 2));
+        Snapshot snap = TeamUpgradeShop.parse(TITLE, two);
+        assertFalse(snap.queueComplete);
+        assertEquals(Collections.singletonList("Miner Fatigue Trap"), snap.traps);
+
+        List<Slot> none = new ArrayList<Slot>();
+        none.add(slot("§aHeal Pool", 1));
+        assertFalse(TeamUpgradeShop.parse(TITLE, none).queueComplete);
+    }
+
+    @Test
+    public void aTrapAfterAnEmptyEntryIsNotACompleteQueue() {
+        List<Slot> s = new ArrayList<Slot>();
+        s.add(slot("§aHeal Pool", 1));
+        s.add(slot("§cTrap #1: No Trap!", 1));
+        s.add(slot("§aTrap #2: Miner Fatigue Trap", 2));
+        s.add(slot("§cTrap #3: No Trap!", 3));
+        assertFalse(TeamUpgradeShop.parse(TITLE, s).queueComplete);
+    }
+
+    @Test
+    public void aCompleteQueueAloneIsASnapshot() {
+        List<Slot> s = new ArrayList<Slot>();
+        s.add(slot("§c???", 1, "§7Cost: §b2 Diamonds"));
+        s.add(slot("§aTrap #1: Reveal Trap", 1));
+        s.add(slot("§cTrap #2: No Trap!", 2));
+        s.add(slot("§cTrap #3: No Trap!", 3));
+        Snapshot snap = TeamUpgradeShop.parse(TITLE, s);
+        assertTrue(snap.queueComplete);
+        assertEquals(Collections.singletonList("Reveal Trap"), snap.traps);
+    }
+
+    @Test
+    public void newsIsOnlyWhatALaterLookChanged() {
+        List<Slot> first = new ArrayList<Slot>();
+        first.add(slot("§aHeal Pool", 1, "§7Cost: §b1 Diamond", "§aUNLOCKED"));
+        Snapshot a = TeamUpgradeShop.parse(TITLE, first);
+        assertTrue(TeamUpgradeShop.news(null, a) == a);
+        assertNull(TeamUpgradeShop.news(a, TeamUpgradeShop.parse(TITLE, first)));
+
+        Snapshot b = TeamUpgradeShop.parse(TITLE, fullWindow());
+        Snapshot news = TeamUpgradeShop.news(a, b);
+        assertFalse(news.tiers.containsKey("Heal Pool"));          // unchanged
+        assertEquals(Integer.valueOf(2), news.tiers.get("Reinforced Armor"));
+        assertFalse(news.costs.containsKey("Heal Pool"));
+        assertTrue(news.queueComplete);
+        assertNull(TeamUpgradeShop.news(TeamUpgradeShop.seen(a, b), b));
+        // a later partial look takes nothing back
+        assertNull(TeamUpgradeShop.news(TeamUpgradeShop.seen(a, b), a));
+    }
+
+    @Test
+    public void aLongerCostTableIsNewsEvenAtTheSameTier() {
+        List<Slot> one = new ArrayList<Slot>();
+        one.add(slot("§eSharpened Swords", 1, "§7Cost: §b4 Diamonds"));
+        List<Slot> two = new ArrayList<Slot>();
+        two.add(slot("§eSharpened Swords", 1,
+                "§7Tier 1: Sharpness I§7, §b4 Diamonds", "§7Tier 2: Sharpness II§7, §b16 Diamonds"));
+        Snapshot news = TeamUpgradeShop.news(TeamUpgradeShop.parse(TITLE, one), TeamUpgradeShop.parse(TITLE, two));
+        assertTrue(news.tiers.isEmpty());
+        assertArrayEquals(new int[]{4, 16}, news.costs.get("Sharpened Swords"));
+        assertFalse(news.queueComplete);
     }
 }

@@ -1,5 +1,250 @@
 [
   {
+    "version": "0.20.0",
+    "channel": "stable",
+    "date": "2026-12-26",
+    "sections": [
+      ["New", [
+        "Duels stats: in a Hypixel Duels match the tab list and name tags show each player's division, wins in the mode you are playing and win/loss ratio. Hover a name in chat or run /bw stats for a full card, and /bw duels <player> shows it from anywhere. Urchin tags and alerts work there too.",
+        "Spotify: a HUD card with the song playing in the Spotify app. Open the chat to skip, pause, turn it down or change its volume. It is off by default: turn it on in the HUD settings, last in the list. No Spotify login.",
+        "Practice, which was Clutch Practice, has a dummy player to hit. In a singleplayer world press V while looking at a block to place it. It takes knockback measured from real Hypixel Bed Wars hits.",
+        "Rewind: choose how many games are saved with Games Kept, from 10 to 100, or Unlimited. A game is about 3 MB.",
+        "Rewind: Down steps one game tick back and Up one forward."
+      ]],
+      ["Changes", [
+        "Rewind: going back is now almost instant, even late in a long game.",
+        "Rewind: every kill gets a marker on the timeline, not only final kills. Games recorded before this update keep the markers they have.",
+        "Rewind now saves your 50 newest games instead of 10. Starred games are still kept forever and do not count.",
+        "Rewind Export: drag Start or End and a picture of that moment shows at once. I starts the clip at the moment you are watching, O ends it there.",
+        "Practice no longer hands out pearls, fire charges or wool. Bring your own items.",
+        "Launcher updates are checked more strictly."
+      ]],
+      ["Fixes", [
+        "Team Upgrades: purchases and traps no longer go missing or come back.",
+        "Rewind: leaving a Bed Wars game and coming back to it gives one recording, not two.",
+        "Rewind: your hand no longer jerks sideways when your view turns through south.",
+        "Rewind Export: on Mac the preview plays while it exports, and a sound that starts just before your clip carries on into it."
+      ]],
+      ["Good to know", [
+        "Mac: when you turn Spotify on, macOS asks whether Cobblify Music Helper may control Spotify. Allow it to get the buttons and the volume.",
+        "Windows: the Spotify card has not been tried with the real Spotify app yet. If something does not work, tell us and turn it off for now.",
+        "Session Stats, Rewind labels and Nick Utils do not cover Duels yet."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.150",
+    "channel": "dev",
+    "date": "2026-12-26",
+    "sections": [
+      [
+        "Changes",
+        [
+          "Rewind: going back is now almost instant, even late in a long game. The world stays on screen instead of loading again.",
+          "Rewind: every kill gets a marker on the timeline, a small sword, not only final kills. Games recorded before this update keep the markers they have.",
+          "Rewind: two new keys. Down steps one game tick back and Up one forward, and both pause the game."
+        ]
+      ],
+      [
+        "Fixes",
+        [
+          "Rewind Export: a sound that starts just before your clip, like an explosion, carries on into it. Before, it was missing.",
+          "Rewind: jumping ahead no longer flashes empty sky before the map shows."
+        ]
+      ],
+      [
+        "Good to know",
+        [
+          "A few jumps back still load the world again, such as from a game into its waiting lobby."
+        ]
+      ]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.149",
+    "channel": "dev",
+    "date": "2026-12-26",
+    "sections": [
+      ["Changes", [
+        "Updates are checked more strictly: a launcher that has not ticked Test dev builds never takes one, and a download can never grow past its expected size.",
+        "Stats and tags keep coming at a steady pace for everyone when one player sends a flood of lookups.",
+        "/cobblify urchinkey now says when the key is set on the stats server and cannot be changed from the game."
+      ]],
+      ["Fixes", [
+        "Launcher: an update that is refused now says so. Before, it could stay on Downloading or Ready."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.148",
+    "channel": "dev",
+    "date": "2026-12-24",
+    "sections": [
+      ["Changes", [
+        "Rewind Export: the timeline always shows the whole game again, at full width. It no longer zooms in on your clip.",
+        "Rewind Export: drag Start or End anywhere in the game and a picture of that moment shows at once, then turns sharp."
+      ]],
+      ["Good to know", [
+        "For an exact frame, pause on it and press I to start the clip there or O to end it there."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.146",
+    "channel": "dev",
+    "date": "2026-12-24",
+    "sections": [
+      ["Changes", [
+        "Rewind Export: drag Start or End and the picture shows the exact frame your video will begin or end on, with its time above the handle.",
+        "Rewind Export: the timeline zooms in around your clip, so small moves are easy. Hold a handle against the edge to reach further.",
+        "Rewind Export: Play stops at the end of your clip, and pressing it again there starts the clip over.",
+        "Rewind Export: two new keys. I starts the clip at the moment you are watching, O ends it there. The Export button shows how long the clip is."
+      ]],
+      ["Good to know", [
+        "Going back needs a moment, longer late in a long game. A slightly soft picture shows at once and turns sharp when it is ready."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.145",
+    "channel": "dev",
+    "date": "2026-12-23",
+    "sections": [
+      ["Fixes", [
+        "Spotify on Mac: the card stayed empty when a song was already playing and macOS had not allowed access yet. It now shows at once and says where to allow it, and the song takes its place as soon as you do."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.144",
+    "channel": "dev",
+    "date": "2026-12-23",
+    "sections": [
+      ["Fixes", [
+        "Spotify on Mac: the card had no buttons and no volume when the launcher had closed after starting the game. macOS now asks whether Cobblify Music Helper may control Spotify; allow it and they appear.",
+        "Spotify on Mac: the song shows without restarting Spotify, and the card comes back by itself when you close Spotify and open it again."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.142",
+    "channel": "dev",
+    "date": "2026-12-23",
+    "sections": [
+      ["New", [
+        "Spotify: a card on your HUD with the song playing in the Spotify app: its cover, title, artist and progress. It is off by default: turn it on in the HUD settings, last in the list. No Spotify login, and only the Spotify app on your computer counts, not a browser.",
+        "Open the chat to use the card: previous, play or pause, next, quiet, and a volume slider for Spotify alone.",
+        "Four new keys in Minecraft's Controls, under Cobblify, with nothing set at first: Spotify Previous Song, Play/Pause, Next Song and Quiet. Quiet turns Spotify down to a fifth so you can hear the game; press it again and your volume is back."
+      ]],
+      ["Good to know", [
+        "Mac: when you turn Spotify on, macOS asks whether Cobblify Music Helper may control Spotify. Without it the card still shows songs, but has no buttons.",
+        "Windows: if Windows shows its own music pop-up when you change songs, turn off \"Show desktop overlay when using media keys\" in Spotify's settings.",
+        "Windows: the card has not been tried with the real Spotify app yet. If something does not work, tell us and turn it off for now.",
+        "What you listen to is never saved in Rewind."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.141",
+    "channel": "dev",
+    "date": "2026-12-22",
+    "sections": [
+      ["New", [
+        "Rewind: choose how many games are saved. Games Kept, in Rewind's settings, goes from 10 to 100, then Unlimited. A game is about 3 MB."
+      ]],
+      ["Changes", [
+        "Rewind now saves your 50 newest games instead of 10, unless you pick another number. Starred games are still kept forever and do not count."
+      ]],
+      ["Good to know", [
+        "If you lower the number, the extra older games are deleted when your next game ends, or the next time you start Minecraft and join a server."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.140",
+    "channel": "dev",
+    "date": "2026-12-21",
+    "sections": [
+      ["Fixes", [
+        "Team Upgrades: purchases, traps and set-off traps no longer go missing or come back. A second purchase right after the first, or a trap going off while the shop is open, could be undone until your next shop visit. The list also no longer carries over from an earlier game or drops events when the scoreboard blinks.",
+        "Rewind: leaving a Bed Wars game and coming back to it now really gives one recording. The version in dev.139 could not read Hypixel's game timer, so you still got two.",
+        "Rewind Export: on Mac the preview now plays while it exports, and the Export key fills, instead of staying stuck on one frame."
+      ]],
+      ["Good to know", [
+        "If you return after a game crash or quit, or the game cannot be matched to the one you left, you still get two recordings. Nothing is lost either way."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.139",
+    "channel": "dev",
+    "date": "2026-12-20",
+    "sections": [
+      ["Fixes", [
+        "Rewind: leaving a Bed Wars game and coming back to it now gives one recording, not two. This covers a disconnect followed by /rejoin, and /lobby followed by /rejoin. The time you were away is cut out, so playback runs straight through."
+      ]],
+      ["Good to know", [
+        "If you return after a game crash or quit, or the game cannot be matched to the one you left, you still get two recordings as before. Nothing is lost either way."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.137",
+    "channel": "dev",
+    "date": "2026-12-18",
+    "sections": [
+      ["Fixes", [
+        "Rewind: your hand and held item no longer jerk sideways for a moment when your view turns through south while watching your own view."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.136",
+    "channel": "dev",
+    "date": "2026-12-10",
+    "sections": [
+      ["New", [
+        "Clutch Practice is now Practice, and it has a dummy player to hit. In a singleplayer world with Practice on, press V (change it under Controls, Place Practice Dummy) while looking at a block: the dummy appears on it, facing you. Press again on another block to move it, or while aiming at the dummy to remove it.",
+        "The dummy takes knockback measured from real Hypixel Bed Wars hits, so combos, W-taps and knocking it off a bridge behave like they do there. It never dies, and walks back to its spot about a second and a half after it lands or when it falls into the void."
+      ]],
+      ["Changed", [
+        "Practice no longer hands out pearls, fire charges or wool. Bring your own items; throwable fire charges, the fireball blast and your own void reset are unchanged. If Clutch Practice was on, Practice is on."
+      ]],
+      ["Good to know", [
+        "Measured from 614 recorded hits: the base push (0.4 away from the attacker, 0.36 up), the sprint hit (0.5 more along the attacker's aim, 0.07 more up, where plain Minecraft gives 0.1) and the lower lift of a hit taken in the air. The rule matches 169 of 195 recorded sprint hits; the rest were stronger or turned in ways it does not explain, so treat it as close, not exact.",
+        "Guesses: the Knockback enchantment (only 3 recorded hits), and reach and hit timing, which are plain singleplayer with no ping.",
+        "The dummy exists only in singleplayer. It is removed when Practice is switched off, when you die, change dimension, leave the world or open it to LAN, and it is never saved."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.135",
+    "channel": "dev",
+    "date": "2026-12-08",
+    "sections": [
+      ["New", [
+        "Duels stats, first version. In a Hypixel Duels match the tab list and name tags show each player's division, their wins in the mode you are playing and their overall win/loss ratio, from the moment the match starts.",
+        "Hover a name in chat while in Duels, or run /bw stats, for a Duels card with best winstreak and kill/death ratio. /bw duels <player> shows that card from anywhere.",
+        "Urchin tags and alerts work in Duels matches."
+      ]],
+      ["Good to know", [
+        "Divisions are worked out from the wins Hypixel's player page lists for each mode, so a player with many team-mode wins can show one step lower than their in-game title.",
+        "Session Stats, Rewind labels and Nick Utils do not cover Duels yet.",
+        "HUD modules set to In Game Only now also show during a Duels match."
+      ]]
+    ]
+  },
+  {
+    "version": "0.20.0-dev.134",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Changed", [
+        "Preview builds are now numbered 0.20.0, because 0.19.0 is out as the stable release. This build is the last preview (0.19.0-dev.131: Duels groundwork and the settings tidy-up) plus one change under the hood: Rewind's HUD recording is ready for new HUD modules. Nothing should look or work differently from dev.131, and old recordings play as before."
+      ]]
+    ]
+  },
+  {
     "version": "0.19.0",
     "channel": "stable",
     "date": "2026-12-07",
@@ -23,6 +268,27 @@
       ]],
       ["Fixes", [
         "Session Stats no longer reset when Hypixel moves you between servers."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.131",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Changed", [
+        "Tidying under the hood: the settings menu's code was simplified and code nothing used was removed. Nothing should look or work differently. Tell us if a setting does not stick, or if the settings menu or Edit HUD looks off."
+      ]]
+    ]
+  },
+  {
+    "version": "0.19.0-dev.130",
+    "channel": "dev",
+    "date": "2026-12-07",
+    "sections": [
+      ["Changed", [
+        "Groundwork for Duels stats. Nothing should look or work differently in Bed Wars: tab, nametag, chat hover, /bw stats, tags, Height Limit and Team Upgrades behave as before. Tell us if anything does.",
+        "While you are in Duels, Cobblify notes what Hypixel shows there (location, sidebar, tab and early chat lines) in the file duels-probe.log in your .cobblify folder. The file stays on your computer and this is temporary."
       ]]
     ]
   },

@@ -15,6 +15,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getBedwars, streamBedwarsBatch, LANE_HIGH, LANE_LOW } from "../src/scrape.js";
+import worker from "../src/worker.js";
 
 const MIN_SPACING_MS = 620; // SPACING_MS - the tightest spacing the gate ever grants at
 const BACKOFF_SPACING_MS = 1300; // ELEVATED_SPACING_MS while elevated
@@ -245,6 +246,79 @@ test("the low lane is not starved: the fairness floor holds under a saturated hi
       `${g} ms between low grants: the low lane slipped past its 1-in-${HIGH_STREAK_MAX + 1} slot`
     );
   }
+});
+
+test("clients take turns: one caller's flood cannot hold up another caller's lobby", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: nextClock() });
+  const calls = recordFetch(() => new Response(NICKED_HTML));
+  const w = makeCtx();
+  const track = tracker();
+  const lobby = (prefix, n, client) => {
+    const names = Array.from({ length: n }, (_, i) => prefix + i);
+    track.add(streamBedwarsBatch(names, env, w.ctx, undefined, undefined, LANE_LOW, client).text());
+  };
+  for (let i = 0; i < 10; i++) lobby(`Flood${i}x`, 12, "203.0.113.66"); // 120 names, about 75 s of slots
+  let arrivedAt = null;
+  const mine = () => calls.filter((c) => c.url.includes("Mine"));
+  await drive(t, () => mine().length === 6, () => {
+    if (arrivedAt === null && calls.length >= 3) { arrivedAt = Date.now(); lobby("Mine", 6, "203.0.113.7"); }
+  });
+  assert.equal(mine().length, 6);
+  const wait = mine()[5].at - arrivedAt;
+  assert.ok(wait <= 12 * MIN_SPACING_MS + EPS_MS * 6, `6 names took ${wait} ms; every second slot is the bound`);
+  for (const g of gaps(calls)) assert.ok(g >= MIN_SPACING_MS, `${g} ms apart: turns must not add grants`);
+  await drive(t, track.idle, null, 120_000);
+  assert.equal(calls.length, 126, "the flood is served too, just not first");
+});
+
+/** The real routes, called as two players: the same token, different addresses. */
+const TOKEN = "Player_scrape_gate_01";
+function visit(w, path, ip) {
+  const headers = { "X-BedwarsQol-Token": TOKEN, "CF-Connecting-IP": ip };
+  const routeEnv = { STATS_TOKEN: `Owner_scrape_gate_01,${TOKEN}` };
+  return worker.fetch(new Request("https://x" + path, { headers }), routeEnv, w.ctx).then((res) => res.text());
+}
+
+for (const [what, flood, mine] of [
+  ["batches", (i) => `/bedwars/batch?names=Flood${i}a,Flood${i}b`, (i) => `/bedwars/batch?names=Mine${i}`],
+  ["single lookups", (i) => `/bedwars/Flood${i}?fresh=1`, (i) => `/bedwars/Mine${i}?fresh=1`],
+  ["probes", (i) => `/test/Flood${i}`, (i) => `/test/Mine${i}`],
+  ["a high-lane flood against a low-lane lobby", (i) => `/bedwars/Flood${i}?fresh=1&prio=1`, (i) => `/bedwars/batch?names=Mine${i}`],
+]) {
+  test(`every route tells the gate who is asking: ${what}`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: nextClock() });
+    const calls = recordFetch(() => new Response(NICKED_HTML));
+    const w = makeCtx();
+    const track = tracker();
+    for (let i = 0; i < 16; i++) track.add(visit(w, flood(i), "203.0.113.66"));
+    let before = null;
+    await drive(t, track.idle, () => {
+      if (before !== null || calls.length < 3) return;
+      before = calls.length;
+      for (let i = 0; i < 4; i++) track.add(visit(w, mine(i), "203.0.113.7"));
+    });
+    const last = calls.findLastIndex((c) => c.url.includes("Mine"));
+    assert.equal(calls.filter((c) => c.url.includes("Mine")).length, 4);
+    assert.ok(last - before < 9, `4 lookups were done after ${last - before + 1} slots; every second slot is the bound`);
+  });
+}
+
+test("one caller can only have so many lookups waiting; the rest are refused, not queued", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: nextClock() });
+  const calls = recordFetch(() => new Response(NICKED_HTML));
+  const w = makeCtx();
+  const track = tracker();
+  const answers = [];
+  const ask = (path, ip) => track.add(visit(w, path, ip).then((text) => answers.push({ path, body: JSON.parse(text) })));
+  for (let i = 0; i < 60; i++) ask(`/bedwars/Many${i}?fresh=1`, "203.0.113.66");
+  for (let i = 0; i < 5; i++) ask(`/test/Probe${i}`, "203.0.113.66");
+  ask("/bedwars/Other?fresh=1", "203.0.113.7");
+  await drive(t, track.idle);
+  const refused = answers.filter((a) => a.body.error === "rate_limited").map((a) => a.path);
+  const served = 1 + 32; // the first is served at once, 32 wait
+  assert.equal(refused.length, 60 + 5 - served);
+  assert.ok(!refused.includes("/bedwars/Other?fresh=1"), "another address is unaffected");
+  assert.equal(calls.length, served + 1, "a refused lookup costs no origin request");
 });
 
 test("429 elevation covers the high lane too: a later high single inherits the elevated spacing", async (t) => {

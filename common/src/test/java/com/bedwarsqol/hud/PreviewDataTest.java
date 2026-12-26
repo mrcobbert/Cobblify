@@ -10,7 +10,7 @@ public class PreviewDataTest {
 
     private static PreviewData.Facts facts(boolean player, int potions, boolean legs, int diamond, int emerald,
                                            boolean map) {
-        return new PreviewData.Facts(player, potions, legs, diamond, emerald, map);
+        return new PreviewData.Facts(player, potions, legs, diamond, emerald, map, false);
     }
 
     private static final PreviewData.Facts LIVE = facts(true, 2, true, 23, 47, true);
@@ -37,6 +37,12 @@ public class PreviewDataTest {
         assertTrue(PreviewData.sample("armor", NOTHING));
         assertFalse(PreviewData.sample("armor", facts(true, 0, true, -1, -1, false)));
         assertTrue(PreviewData.sample("armor", facts(false, 0, true, -1, -1, false)));
+    }
+
+    @Test
+    public void spotifySamplesWithNoSong() {
+        assertTrue(PreviewData.sample("spotify", LIVE));
+        assertFalse(PreviewData.sample("spotify", new PreviewData.Facts(false, 0, false, -1, -1, false, true)));
     }
 
     @Test

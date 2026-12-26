@@ -24,7 +24,7 @@ public class SettingsSheetRowsTest {
     /** The modules each category lists, in order. */
     private static final String[][] MODULES = {
             {"hud", "potion", "armor", "inventory", "genTimers", "keystrokes", "fps", "cps", "ping", "mapInfo",
-                    "teamUpgrades", "session"},
+                    "teamUpgrades", "session", "spotify"},
             {"combat", "handPos", "tnt", "noEsc", "zoom", "noHurtCam", "dynamicFov", "toggleSprint", "clutch"},
             {"visuals", "blockOverlay", "fullbright", "itemPhysics", "oldAnimations", "particles", "motionBlur",
                     "ownNametag", "tabHF", "scoreboardBg", "tabListBg"},

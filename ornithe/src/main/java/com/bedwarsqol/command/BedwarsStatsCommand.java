@@ -4,25 +4,32 @@ import com.mojang.authlib.GameProfile;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.feature.FeatureTasks;
 import com.bedwarsqol.feature.ModChat;
+import com.bedwarsqol.game.GameModule;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.game.SurfaceGate;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
-import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.MojangNameResolver;
+import com.bedwarsqol.stats.PlayerStats;
+import com.bedwarsqol.stats.StatText;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsGame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.IChatComponent;
 
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Prints a player's BedWars stats card to local chat. No longer a command of its own — {@link
- * BedwarsQolCommand} ({@code /bw}) is the single entry point and calls {@link #showStats(String[])}
- * for {@code /bw <player>} and {@code /bw stats [player]} (no player defaults to yourself).
+ * Prints a player's stats card to local chat: the game the player is in, else Bed Wars, or a named game. No longer
+ * a command of its own — {@link BedwarsQolCommand} ({@code /bw}) is the single entry point and calls
+ * {@link #showStats(String[])} for {@code /bw <player>} and {@code /bw stats [player]}, and
+ * {@link #showStats(GameModule, String[])} with Duels for {@code /bw duels [player]} (no player defaults to
+ * yourself). The game's lookup rule is asked first ({@link StatsCommandFlow}): a name it refuses prints the
+ * not-found card with no Mojang and no backend request.
  */
 public final class BedwarsStatsCommand {
 
@@ -34,8 +41,19 @@ public final class BedwarsStatsCommand {
         return t;
     });
 
-    /** Fetch and print the stats card for {@code args[0]}, or the local player when {@code args} is empty. */
+    /**
+     * Fetch and print the stats card for {@code args[0]}, or the local player when {@code args} is empty, for the
+     * game the player is in (else Bed Wars).
+     */
     public static void showStats(String[] args) {
+        showStats(null, args);
+    }
+
+    /**
+     * Fetch and print {@code forGame}'s stats card for {@code args[0]}, or the local player when {@code args} is
+     * empty; a null {@code forGame} is the game the player is in (else Bed Wars).
+     */
+    public static void showStats(GameModule forGame, String[] args) {
         // Every line of this card, including those printed when the lookup finishes, carries the ticket of the
         // command (Rewind's lifetime rule, FeatureTasks): none prints during or after a recording's playback.
         final PlaybackGate.Ticket ticket = PlaybackGate.ticket();
@@ -54,16 +72,22 @@ public final class BedwarsStatsCommand {
                 ? args[0]
                 : Minecraft.getMinecraft().getSession().getUsername();
 
-        sendChat(ticket, "§7Fetching Bedwars stats for §f" + name + "§7...");
+        // The game, its stats and its text are chosen here, on the client thread, never on EXEC.
+        final GameModule game = forGame != null
+                ? forGame
+                : Games.forSurface(SurfaceGate.Surface.STATS_COMMAND); // no gate; never null
+        final StatsGame<? extends PlayerStats> statsGame = game.stats();
+        final StatText text = game.text(BedwarsQol.config);
         final UUID local = localUuid(name); // client state is read here, never on EXEC
+        // The game's lookup rule decides here, before either resolution path (tab or Mojang) runs.
+        final StatsCommandFlow.Remote remote = StatsCommandFlow.start(name, local, game::looksUp, text,
+                statsGame.nicked(), MojangNameResolver::resolve,
+                (uuid, n) -> StatsCache.fetchNow(statsGame, uuid, n, true),
+                line -> sendChat(ticket, line));
+        if (remote == null) return; // refused: the not-found card is printed, nothing is requested
         EXEC.submit(() -> {
             try {
-                UUID uuid = local != null ? local : MojangNameResolver.resolve(name);
-                if (uuid == null) {
-                    printCard(ticket, name, BedwarsStats.nicked());
-                    return;
-                }
-                printCard(ticket, name, StatsCache.fetchNow(uuid, name, true));
+                remote.run();
             } catch (StatsCache.RateLimitedException e) {
                 String msg = e.getMessage();
                 sendChat(ticket, "§eRate limited. " + (msg != null ? msg : "Try again shortly."));
@@ -106,83 +130,6 @@ public final class BedwarsStatsCommand {
             }
         }
         return null;
-    }
-
-    private static void printCard(PlaybackGate.Ticket ticket, String name, BedwarsStats stats) {
-        String header = "§7§m----------§r §6§lBedwars §r§7§m----------";
-        String footer = "§7§m------------------------------";
-        sendChat(ticket, header);
-        switch (stats.state) {
-            case NICKED:
-                sendChat(ticket, "§e" + name + " §7is nicked or not found.");
-                sendChat(ticket, footer);
-                return;
-            case ERROR:
-                sendChat(ticket, "§cCould not fetch stats for §e" + name + "§c.");
-                sendChat(ticket, footer);
-                return;
-            case NEVER_PLAYED:
-                sendChat(ticket, "§e" + (stats.displayName != null ? stats.displayName : name) + " §7has never played Bedwars.");
-                sendChat(ticket, footer);
-                return;
-            default: break;
-        }
-
-        String displayName = stats.displayName != null ? stats.displayName : name;
-        StringBuilder nameLine = new StringBuilder("§e").append(displayName);
-        if (!stats.rankPrefix.isEmpty()) nameLine.append(" ").append(stats.rankPrefix);
-        sendChat(ticket, nameLine.toString());
-
-        BedwarsStats.ModeStats o = stats.overall;
-        sendChat(ticket, "§6Overall");
-        sendChat(ticket, line("Final Kills", num(o.finalKills))
-                + sep() + label("Final Deaths") + ": §f" + num(o.finalDeaths)
-                + sep() + label("FKDR") + ": " + BedwarsStats.fkdrColor(o.fkdr) + fmt2(o.fkdr));
-        sendChat(ticket, line("Wins", num(o.wins))
-                + sep() + label("Losses") + ": §f" + num(o.losses)
-                + sep() + label("WLR") + ": §f" + fmt2(o.wlr));
-        sendChat(ticket, line("Kills", num(o.kills))
-                + sep() + label("Deaths") + ": §f" + num(o.deaths)
-                + sep() + label("K/D") + ": §f" + fmt2(o.kd));
-
-        if (stats.solo.hasGames() || stats.doubles.hasGames()
-                || stats.threes.hasGames() || stats.fours.hasGames()) {
-            sendChat(ticket, "§6Modes");
-            if (stats.solo.hasGames())    sendChat(ticket, modeLine("Solo", stats.solo));
-            if (stats.doubles.hasGames()) sendChat(ticket, modeLine("Doubles", stats.doubles));
-            if (stats.threes.hasGames())  sendChat(ticket, modeLine("3v3v3v3", stats.threes));
-            if (stats.fours.hasGames())   sendChat(ticket, modeLine("4v4v4v4", stats.fours));
-        }
-        sendChat(ticket, footer);
-    }
-
-    /** One compact line summarizing a single mode. */
-    private static String modeLine(String label, BedwarsStats.ModeStats m) {
-        return "§7" + label
-                + " §8| §7FKDR " + BedwarsStats.fkdrColor(m.fkdr) + fmt2(m.fkdr)
-                + " §8| §7WLR §f" + fmt2(m.wlr)
-                + " §8| §7Finals §f" + num(m.finalKills)
-                + " §8| §7Wins §f" + num(m.wins);
-    }
-
-    private static String line(String name, String value) {
-        return label(name) + ": " + (value.startsWith("§") ? value : "§f" + value);
-    }
-
-    private static String label(String s) {
-        return "§7" + s;
-    }
-
-    private static String sep() {
-        return " §8| ";
-    }
-
-    private static String num(int n) {
-        return String.format(Locale.US, "%,d", n);
-    }
-
-    private static String fmt2(double d) {
-        return String.format(Locale.US, "%.2f", d);
     }
 
     /**

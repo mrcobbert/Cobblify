@@ -33,8 +33,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SHOTS = os.path.join(HOME, ".cache", "cobdev", "shots")
 REPORTS = os.path.join(HOME, ".cache", "cobdev", "smoke")
 LOCK = os.path.join(SHARED, "LOCK")
-# The dev agent, built by `cobdev setup` and copied into every staged runtime.
-AGENT_JAR = os.path.join(SHARED, "agent", "devagent.jar")
+# The dev agent jar is named after its sources (ensure_agent); every staged runtime gets a copy. The old shared
+# SHARED/agent/devagent.jar belongs to worktrees whose cobdev predates that and is never written here.
+SETUP_FROM_CHECKOUT = "no dev agent for this cobdev; run tools/devloop/cobdev setup from a checkout"
 MODS = os.path.join(SHARED, "cache", "mods")
 KEEP_RUNTIMES = 3
 SCREENS = {
@@ -97,12 +98,26 @@ PINS = [
 EXPECTED_MODS = {"dev": ["bedwarsqol", "cobdev-bridge", "pylon", "sarcio", "slipstream", "osl-entrypoints"],
                  "prod": ["bedwarsqol", "cobdev-bridge", "pylon", "argentum", "sarcio", "slipstream", "osl-entrypoints"]}
 
-# 127.0.0.1 must never go through an HTTP proxy from the environment.
+# 127.0.0.1 must never go through an HTTP proxy from the environment. The agent serves only requests that carry
+# X-Cobdev: 1 (agent/src/cobdev/Guard.java), so every API call goes through this one opener.
 _http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_http.addheaders = [("X-Cobdev", "1")]
 
 
 class ApiError(Exception):
     pass
+
+
+class Refusal(dict):
+    """api_quiet's answer when the agent refuses the request (HTTP 403): as falsy as None for every caller that
+    only asks whether the game is reachable; `status` prints its message."""
+
+    def __init__(self, message):
+        super().__init__()
+        self.message = message
+
+    def __bool__(self):
+        return False
 
 
 def die(msg):
@@ -138,10 +153,20 @@ def api(path, params=None, post=None, timeout=30, raw=False):
 
 
 def api_quiet(path, timeout=3):
-    """Status-style call that returns None instead of exiting when the game is unreachable."""
+    """Status-style call that returns None instead of exiting when the game is unreachable, and a (falsy) Refusal
+    when the agent refuses the request."""
     try:
         with _http.open(API + path, timeout=timeout) as r:
             return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        with e:
+            if e.code != 403:
+                return None
+            body = e.read()
+        try:
+            return Refusal(json.loads(body).get("error") or "HTTP 403")
+        except (ValueError, AttributeError):
+            return Refusal("HTTP 403 from " + path)
     except (urllib.error.URLError, OSError, ValueError):
         return None
 
@@ -233,10 +258,12 @@ def pins_for(mode):
 
 
 def require_setup():
-    missing = [p for p in (AGENT_JAR, START, JAVA_HOME + "/bin/java") if not os.path.exists(p)]
+    """Stage's preflight; returns this cobdev's agent jar (built here when only its sources exist)."""
+    missing = [p for p in (START, JAVA_HOME + "/bin/java") if not os.path.exists(p)]
     missing += [pin_path(p["name"]) for p in PINS if not os.path.exists(pin_path(p["name"]))]
     if missing:
         die("not set up yet (missing %s); run: tools/devloop/cobdev setup" % ", ".join(missing))
+    return ensure_agent()
 
 
 def gradle(wt, *args, init=True, extra_props=None):
@@ -296,7 +323,9 @@ def cmd_setup(args):
     for sub in ("bin", "cache", "runtimes", "agent", "cache/mods"):
         os.makedirs(os.path.join(SHARED, sub), mode=0o755, exist_ok=True)
     check_java()
-    build_agent()
+    jar = ensure_agent()
+    # The copy installed in SHARED/bin has no agent sources beside it; it stages the agent ensured here.
+    write_text(os.path.join(SHARED, "agent", "installed"), agent_jar_hash(jar) + "\n")
     fetch_pins()
     for name, mode in (("start.sh", 0o755), ("cobdev", 0o755), ("devloop.init.gradle", 0o644)):
         dst = os.path.join(SHARED, "bin", name)
@@ -317,10 +346,74 @@ def check_java():
     print("Java: %s %s (%s)" % (props.get("java.vendor"), props.get("java.version"), props.get("os.arch")))
 
 
-def build_agent():
+def agent_src():
+    return os.path.join(HERE, "agent", "src")
+
+
+def agent_sources_hash(src_dir):
+    """First 16 hex digits of SHA-256 over the sorted relative paths and bytes of every .java under src_dir;
+    None when there is none. Mtimes do not count."""
+    rels = sorted(os.path.relpath(os.path.join(r, n), src_dir).replace(os.sep, "/")
+                  for r, _, fs in os.walk(src_dir) for n in fs if n.endswith(".java"))
+    if not rels:
+        return None
+    h = hashlib.sha256()
+    for rel in rels:
+        with open(os.path.join(src_dir, *rel.split("/")), "rb") as f:
+            data = f.read()
+        h.update(b"%s\0%d\0" % (rel.encode("utf-8"), len(data)))
+        h.update(data)
+    return h.hexdigest()[:16]
+
+
+def snapshot_agent_sources(src_dir, dst_dir):
+    """Copies every .java under src_dir into dst_dir, keeping relative paths: the one read of the live tree."""
+    for r, _, fs in os.walk(src_dir):
+        for n in fs:
+            if n.endswith(".java"):
+                dst = os.path.join(dst_dir, os.path.relpath(os.path.join(r, n), src_dir))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(r, n), dst)
+
+
+def agent_jar_for(h):
+    return os.path.join(SHARED, "agent", "devagent-%s.jar" % h)
+
+
+def agent_jar_hash(jar):
+    return re.fullmatch(r"devagent-([0-9a-f]{16})\.jar", os.path.basename(jar)).group(1)
+
+
+def ensure_agent():
+    """SHARED/agent/devagent-<hash>.jar for this cobdev, built when it does not exist yet. With agent sources beside
+    this script, they are copied once to a snapshot that both names and builds the jar, so a save during the build
+    cannot put other bytes under the name. The copy setup installed in SHARED/bin (no sources beside it) uses the
+    hash setup recorded in SHARED/agent/installed and never runs javac."""
+    src = agent_src()
+    if not os.path.isdir(src):
+        try:
+            with open(os.path.join(SHARED, "agent", "installed")) as f:
+                h = f.read().strip()
+        except OSError:
+            h = None
+        if not h or not re.fullmatch(r"[0-9a-f]{16}", h) or not os.path.exists(agent_jar_for(h)):
+            die(SETUP_FROM_CHECKOUT)
+        return agent_jar_for(h)
+    with tempfile.TemporaryDirectory(prefix="cobdev-agent-src-") as snap:
+        snapshot_agent_sources(src, snap)
+        h = agent_sources_hash(snap)
+        if not h:
+            die(SETUP_FROM_CHECKOUT)
+        jar = agent_jar_for(h)
+        if not os.path.exists(jar):
+            build_agent(snap, jar)
+    return jar
+
+
+def build_agent(src_dir, jar_path):
+    """Compiles the agent from src_dir (ensure_agent's snapshot) into jar_path: temp file, then rename."""
     with tempfile.TemporaryDirectory() as tmp:
-        src = os.path.join(HERE, "agent", "src")
-        sources = [os.path.join(r, n) for r, _, fs in os.walk(src) for n in fs if n.endswith(".java")]
+        sources = [os.path.join(r, n) for r, _, fs in os.walk(src_dir) for n in fs if n.endswith(".java")]
         out = os.path.join(tmp, "classes")
         os.makedirs(out)
         # Pure JDK: the agent never links against Minecraft, LWJGL or Pylon (see Game.java).
@@ -331,11 +424,12 @@ def build_agent():
             die("devagent compile failed")
         manifest = os.path.join(tmp, "MANIFEST.MF")
         write_text(manifest, "Premain-Class: cobdev.DevAgent\nCan-Redefine-Classes: true\n")
-        jar = AGENT_JAR + ".tmp-cobdev"
+        # Per process: two worktrees with the same agent sources may build the same jar at once.
+        jar = "%s.tmp-cobdev-%d" % (jar_path, os.getpid())
         subprocess.run([JAVA_HOME + "/bin/jar", "cfm", jar, manifest, "-C", out, "."], check=True)
         os.chmod(jar, 0o644)
-        os.replace(jar, AGENT_JAR)
-    print("devagent.jar: built")
+        os.replace(jar, jar_path)
+    print("%s: built" % os.path.basename(jar_path))
 
 
 def fetch_pins():
@@ -488,7 +582,7 @@ def make_exports_dir():
 
 def cmd_stage(args, wt=None):
     wt = wt or worktree(args)
-    require_setup()
+    agent_jar = require_setup()
     take_lock(wt, args.steal)
     mode = "prod" if getattr(args, "prod", False) else "dev"
     started = time.time()
@@ -517,7 +611,7 @@ def cmd_stage(args, wt=None):
         cfg = f.read()
 
     agent = os.path.join(launch, "devagent.jar")
-    copy_file(AGENT_JAR, agent)
+    copy_file(agent_jar, agent)
     bridge = os.path.join(runtime, "bridge", "cobdev-bridge.jar")
     copy_file(dump["bridgeJar"], bridge)
     if mode == "prod" and jar_has_encode_helper(dump["releaseJar"]):
@@ -757,6 +851,9 @@ def cmd_status(args):
     else:
         print("staged:  nothing")
     st = api_quiet("/status")
+    if isinstance(st, Refusal):
+        print("game:    refused by the control API: " + st.message)
+        return
     if not st:
         print("game:    not running (user starts it with " + START + ")")
         return
@@ -2043,6 +2140,104 @@ def smoke_ov_chatclick(s, cfg):
         s.try_call("/probe", post={"name": "chat-clear"})
 
 
+# The card's own numbers (common SpotifyCard), in its pixels.
+SPOTIFY_W, SPOTIFY_H = 152, 36
+SPOTIFY_BUTTONS = [("previous", 43, "previous"), ("toggle", 57, "toggle"), ("next", 71, "next"), ("quiet", 87, "quiet on")]
+SPOTIFY_BUTTON_Y = 20
+SPOTIFY_FRAME = (0xE0, 0x3C, 0x31)  # the made-up cover's frame (SpotifyProbes)
+
+
+def smoke_spotify(s, cfg):
+    """The Spotify card with a made-up song: what it shows, one size for every song, its buttons and slider, and that a
+    click on it never reaches the chat line behind it. The real helper and the real Spotify are not part of this."""
+    s.begin("SY", "Spotify card: song, paused, quiet, one size, buttons, slider, a chat link behind it")
+    if not cfg or not s.has("com.bedwarsqol.spotify.Spotify", "get"):
+        s.unavailable("this build has no Spotify card")
+        return
+    scene = OvScene(s, cfg)
+
+    def box():
+        return next((b for b in s.probe("hud-boxes")["boxes"] if b["id"] == "spotify"), None)
+
+    def sent():
+        time.sleep(0.4)
+        return s.probe("spotify-sent")["sent"]
+
+    try:
+        scene.setup()
+        scene.place("spotifyHud", (0, 120, 60, 1.0))
+        scene.set("spotifyEnabled", True)
+        time.sleep(0.3)
+        _, empty = s.shot("spotify-none")
+        s.probe("spotify-song", "playing", "Night Drive", "The Example Band", 60)
+        time.sleep(0.6)
+        _, playing = s.shot("spotify-playing")
+        sf, _, _ = ov_boxes(s)
+        b = box()
+        e = b["w"] / float(SPOTIFY_W)
+        rect = (int(b["x"] * sf), int(b["y"] * sf), int((b["x"] + b["w"]) * sf), int((b["y"] + b["h"]) * sf))
+        cover = (int((b["x"] + 4 * e) * sf), int((b["y"] + 4 * e) * sf), int((b["x"] + 32 * e) * sf), int((b["y"] + 32 * e) * sf))
+        s.check("the card shows with a song", not frames_match(empty, playing, rect), rect)
+        s.check("its cover is drawn", color_count(playing, cover, SPOTIFY_FRAME) > 0)
+        s.probe("spotify-song", "none", "", "", -1)
+        time.sleep(0.4)
+        _, gone = s.shot("spotify-gone")
+        s.check("no song, no card", frames_match(empty, gone, rect))
+
+        looks = [("paused", ("paused", "Night Drive", "The Example Band", 60)),
+                 ("quiet", ("playing", "Night Drive", "The Example Band", 12, "quiet")),
+                 ("paused-quiet", ("paused", "Night Drive", "The Example Band", 12, "quiet")),
+                 ("long", ("playing", "A Song Title That Is Much Too Long For Any Card On Any Screen", "And a band with a very long name too", 60)),
+                 ("japanese", ("playing", "\u591c\u306b\u99c6\u3051\u308b", "\u30e8\u30eb\u30b7\u30ab", 60)),
+                 ("hebrew", ("playing", "\u05e9\u05d9\u05e8 \u05dc\u05d9\u05dc\u05d4", "\u05d4\u05dc\u05d4\u05e7\u05d4", 60)),
+                 ("no-level", ("playing", "Night Drive", "The Example Band", -1))]
+        for tag, song in looks:
+            s.probe("spotify-song", *song)
+            time.sleep(0.5)
+            s.shot("spotify-" + tag)
+            now = box()
+            s.check("%s: the same size and place" % tag, (now["x"], now["y"], now["w"], now["h"]) == (b["x"], b["y"], b["w"], b["h"]), now)
+
+        # over a chat line that is a link
+        scene.place("chatHud", ov_chat_places(ov_boxes(s)[1][0])[0][1])
+        s.probe("chat-clear")
+        s.probe("chat-fixture", "overlays")
+        s.probe("spotify-song", "playing", "Night Drive", "The Example Band", 60)
+        s.probe("chat-open")
+        time.sleep(0.4)
+        chat, scale = ov_boxes(s)[2]["chat"], ov_chat_places(ov_boxes(s)[1][0])[0][1][3]
+        gx = int(round(chat["x"] + 120 * scale))
+        gy = int(round(chat["y"] + chat["h"] - 9 * scale * (CHAT_FIXTURE_ROWS["link"] + 0.5)))
+        hit = s.probe("chat-at", gx, gy)
+        s.check("a link is there before the card is", ((hit.get("component") or {}).get("click") or {}).get("value") == CHAT_LINK, hit)
+        # its title over the link: the point is 60 card pixels from the left and 8 from the top
+        scene.place("spotifyHud", (0, int(gx - 60 * e), int(gy - 8 * e), 1.0))
+        time.sleep(0.4)
+        b = box()
+        s.shot("spotify-chat")
+        sent()
+        click = s.probe("chat-click", gx, gy)
+        s.check("a click on the card's title does not open the link behind it", click.get("screenAfter") == "chat", click)
+        s.check("and presses nothing", sent() == [])
+        for name, x, want in SPOTIFY_BUTTONS:
+            click = s.probe("chat-click", int(round(b["x"] + x * e)), int(round(b["y"] + SPOTIFY_BUTTON_Y * e)))
+            got = sent()
+            s.check("%s sends %s once" % (name, want), got == [want] and click.get("screenAfter") == "chat", got)
+            s.shot("spotify-chat-" + name)
+        s.probe("chat-click", int(round(b["x"] + 121 * e)), int(round(b["y"] + SPOTIFY_BUTTON_Y * e)))
+        got = sent()
+        level = int(got[0].split()[1]) if len(got) == 1 and got[0].startswith("volume ") else -1
+        s.check("the slider's middle is about half", 45 <= level <= 55, got)
+        s.shot("spotify-chat-volume")
+        click = s.probe("chat-click", gx, int(round(b["y"] + b["h"] + 3)))
+        s.check("a click beside the card is not the card's", sent() == [], click)
+    finally:
+        s.try_call("/close")
+        s.try_call("/probe", post={"name": "spotify-end"})
+        scene.restore()
+        s.try_call("/probe", post={"name": "chat-clear"})
+
+
 def overlay_steps(s, cfg_box):
     return [lambda: smoke_ov_scoreboard(s, cfg_box.get("cfg")),
             lambda: smoke_ov_tab(s, cfg_box.get("cfg")),
@@ -2180,9 +2375,10 @@ def smoke_hud(s, cfg):
 
 
 def smoke_clutch(s, cfg):
-    s.begin("A2-clutch", "Clutch Practice: blast damage/knockback, block damage, isolation, fire charge")
+    s.begin("A2-clutch", "Practice (was Clutch Practice): no refills, blast damage/knockback, block damage,"
+                         " isolation, fire charge, owner void reset")
     if not s.has("com.bedwarsqol.feature.ClutchPractice") or not cfg:
-        return s.unavailable("Clutch Practice is not in this build (Track A port)")
+        return s.unavailable("Practice (ClutchPractice) is not in this build (Track A port)")
     ready = s.call("/invoke", post={"path": CLUTCH_GET, "args": ""}).get("value")
     if not s.check("ClutchPractice.get() is set (READY reached)", ready is not None, ready):
         return
@@ -2205,6 +2401,26 @@ def smoke_clutch(s, cfg):
     s.field(bd, False)
     s.cmd("/gamemode 0")
     s.cmd("/tp @p ~ ~ ~ 0 0")
+    # No refills (Practice, 2026-12-10): a partial pearl stack, one fire charge and no wool stay exactly as
+    # they are for 100 server ticks (the old top-up made them 16, 64 and added a stack of wool).
+    s.cmd("/clear @p")
+    s.cmd("/give @p minecraft:ender_pearl 1")
+    s.cmd("/give @p minecraft:fire_charge 1")
+    inv0 = s.probe("player")["server"]
+    deadline = time.time() + 30
+    inv1 = inv0
+    while time.time() < deadline:
+        time.sleep(1)
+        inv1 = s.probe("player")["server"]
+        if inv1["worldTime"] - inv0["worldTime"] >= 100:
+            break
+    ticks = inv1["worldTime"] - inv0["worldTime"]
+    held = [x for x in inv0["inventory"] if x]
+    s.check("Practice on: the inventory is unchanged over 100 ticks (no refills)",
+            ticks >= 100 and inv1["inventory"] == inv0["inventory"] and sorted(held) == sorted(
+                ["minecraft:ender_pearl:0 x1", "minecraft:fire_charge:0 x1"]),
+            "%d ticks: %s -> %s" % (ticks, held, [x for x in inv1["inventory"] if x]))
+    s.cmd("/clear @p")
     heal()
     r = s.probe("clutch-blast", 3, 0, 0)
     drop = r["before"]["health"] - r["after"]["health"]
@@ -2263,10 +2479,1039 @@ def smoke_clutch(s, cfg):
     u = s.probe("use-item", "minecraft:fire_charge")
     s.check("use-item with a fire charge spawns a Clutch fireball",
             any(c.endswith("ClutchFireball") for c in u.get("spawned", [])), u.get("spawned"))
+    smoke_clutch_void_reset(s, heal)
     s.field(cp, False)
     s.cmd("/gamerule naturalRegeneration true")
     s.cmd("/gamemode 1")
     heal()
+
+
+def smoke_clutch_void_reset(s, heal):
+    """The owner's void reset (plan R1-B2): survival on solid ground, one column cleared down to y 0 beside the
+    player, a teleport above it; the owner must come back to the recorded ground, alive, at full health with zero
+    motion. The column is put back afterwards."""
+    for c in ("/fill -24 1 -24 24 2 24 minecraft:dirt", "/fill -24 3 -24 24 3 24 minecraft:grass",
+              "/fill -24 4 -24 24 9 24 minecraft:air", "/gamemode 0", "/tp @p 0.5 4 0.5 0 0"):
+        s.cmd(c)
+    heal()
+    s.cmd("/effect @p clear")
+    time.sleep(1)  # on the ground for a while: Practice records this spot
+    ground = s.probe("player")["server"]
+    if not s.check("void reset: the owner stands on the ground first", ground["onGround"], ground["pos"]):
+        return
+    hx, hz = 3, 0
+    column = [(hx, y, hz, s.probe("block", "at", hx, y, hz)["block"]) for y in range(0, 4)]
+    try:
+        for x, y, z, _ in column:
+            s.cmd("/setblock %d %d %d minecraft:air" % (x, y, z))
+        s.check("void reset: the column is open down to y 0",
+                all(s.probe("block", "at", x, y, z)["block"] == "minecraft:air" for x, y, z, _ in column),
+                [c[3] for c in column])
+        s.cmd("/tp @p %.1f 6 %.1f" % (hx + 0.5, hz + 0.5))
+        time.sleep(3)  # falls under y 0 in about a second, then is put back
+        after = s.probe("player")["server"]
+        gx, gy, gz = ground["pos"]
+        ax, ay, az = after["pos"]
+        s.check("void reset: the owner is back on the recorded ground",
+                close_enough(ax, gx, 1e-3) and close_enough(ay, gy, 1e-3) and close_enough(az, gz, 1e-3),
+                "at %s, ground %s" % (after["pos"], ground["pos"]))
+        s.check("void reset: alive at full health", not after["dead"] and after["health"] > 0
+                and close_enough(after["health"], after["maxHealth"], 1e-3),
+                "%.2f / %.2f, dead %s" % (after["health"], after["maxHealth"], after["dead"]))
+        # The reset zeroes the motion; every server tick on the ground after it gives a standing player the
+        # vanilla resting motion (0, -0.0784, 0), so "zero motion" reads as: exactly what it had standing there.
+        s.check("void reset: zero motion (no fall speed left, the standing motion it had before)",
+                all(close_enough(m, g, 1e-6) for m, g in zip(after["motion"], ground["motion"]))
+                and close_enough(after["motion"][0], 0.0, 1e-6) and close_enough(after["motion"][2], 0.0, 1e-6),
+                "%s, standing %s" % (after["motion"], ground["motion"]))
+    finally:
+        for x, y, z, block in column:
+            s.cmd("/setblock %d %d %d %s" % (x, y, z, block))
+    s.check("void reset: the column is put back",
+            all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in column), [c[3] for c in column])
+
+
+# Practice dummy (cycle 2026-12-10-practice, PLAN Phase 3): the key, the dummy as the client sees it, Hypixel's
+# melee knockback on a real client attack, durability and the walk home, other pushes, and when it must disappear.
+PRACTICE_DUMMIES = "com.bedwarsqol.feature.practice.PracticeDummies"
+PRACTICE_KEY = "Place Practice Dummy"
+PRACTICE_REPAIR = ("/fill -24 1 -24 24 2 24 minecraft:dirt", "/fill -24 3 -24 24 3 24 minecraft:grass",
+                   "/fill -24 4 -24 24 9 24 minecraft:air")
+
+
+def f32(x):
+    """A Java float."""
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def practice_flight(p0, v, ground_y, ticks=120):
+    """Vanilla 1.8 physics of a player with no input from p0 on flat ground at ground_y, set moving at v on the
+    ground (the dummy's first tick after a melee hit): small motion zeroed, the move, then gravity, drag and the
+    friction of the tick's starting ground state. Returns [(x, y, z, onGround)] after each tick."""
+    x, y, z = p0
+    vx, vy, vz = v
+    on_ground = True
+    ground_f = f32(f32(0.6) * f32(0.91))
+    air_f = f32(0.91)
+    out = []
+    for _ in range(ticks):
+        vx = 0.0 if abs(vx) < 0.005 else vx
+        vy = 0.0 if abs(vy) < 0.005 else vy
+        vz = 0.0 if abs(vz) < 0.005 else vz
+        f = ground_f if on_ground else air_f
+        if y + vy < ground_y:
+            y, landed = ground_y, True
+            vy = 0.0
+        else:
+            y, landed = y + vy, False
+        on_ground = landed or (vy == 0.0 and y == ground_y)
+        x += vx
+        z += vz
+        vy = (vy - 0.08) * 0.98
+        vx *= f
+        vz *= f
+        out.append((x, y, z, on_ground))
+    return out
+
+
+def practice_shadow(ticks_after_liftoff):
+    """The shadow motion Y a 1.8 server keeps for a player n ticks after a lift-off it took for a jump."""
+    s = 0.42
+    for _ in range(ticks_after_liftoff):
+        s = (s - 0.08) * 0.98
+    return s
+
+
+def practice_lift(shadow, extra):
+    return min(shadow / 2 + 0.4, 0.4) + (0.07 if extra else 0.0)
+
+
+def practice_home(s):
+    """The owner back in the overworld (the End's exit respawn when elsewhere), on the smoke's spot, creative."""
+    r = s.peek("practice-dummy")
+    if r and r["server"]["owner"]["dimension"] != 0:
+        s.probe("practice-travel", 0)
+        for _ in range(30):
+            time.sleep(0.5)
+            r = s.peek("practice-dummy")
+            if r and r["client"].get("dimension") == 0 and r["server"]["owner"]["dimension"] == 0:
+                break
+        time.sleep(1)
+    s.cmd("/gamemode 1")
+    s.cmd("/tp @p 0.5 4 0.5 0 0")
+    for c in PRACTICE_REPAIR:
+        s.cmd(c)
+
+
+def practice_press(s):
+    """One press of the Practice key through its binding; the dummy as `probe practice-dummy` reads it after."""
+    s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
+    time.sleep(0.15)
+    s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+    time.sleep(0.5)  # the client tick takes the press, the server's next tick acts on it
+    return s.probe("practice-dummy")
+
+
+# Practice Phase 4 (A11): the switches every Cobblify feature that could look a player up needs on, the stats client's
+# own counters, and the loopback the stats backend and the chat relay point at during the check, so that even a lookup
+# that slipped past its gate could not leave this Mac (nothing listens on the discard port).
+PRACTICE_LOOKUP_SWITCHES = ("playerStats", "playerStatsTab", "playerStatsNametag", "playerStatsChatHover",
+                            "tagUtils", "urchinTags", "tagBadgeTab", "tagBadgeNametag", "tagChatAlert",
+                            "nickUtils", "chatParty", "chatGlobal")
+PRACTICE_QUEUED = "com.bedwarsqol.stats.StatsCache.SEQ"            # one per lookup queued
+PRACTICE_REQUESTS = "com.bedwarsqol.stats.ScraperBackendClient.REQUESTS"  # one per request opened
+PRACTICE_LOOPBACK = "http://127.0.0.1:9"
+PRACTICE_QUIET_SECONDS = 5
+
+
+def practice_quiet_field(path, value=None):
+    """A field read or write kept out of the smoke report (the stats backend URL and the relay URL are the user's)."""
+    post = {"path": path}
+    if value is not None:
+        post["value"] = value
+    return api_try("/field", None, post).get("value")
+
+
+def practice_lookups_quiet(s, cfg, dummy):
+    """A11: with Stats (tab, nametag, chat hover), Urchin (badges, alert), Nick Utils and the chat relay (party and
+    global) on, and the dummy in the tab list, in the world and in view with the tab list held open for 5 s, no stats
+    lookup is queued and no request is opened (StatsCache.SEQ, ScraperBackendClient.REQUESTS), the relay opens no
+    socket and the party roster stays empty. The stats backend and the relay point at a loopback port meanwhile."""
+    if not s.has("com.bedwarsqol.stats.ScraperBackendClient", "REQUESTS"):
+        return s.note("A11 lookup counters: ScraperBackendClient.REQUESTS is not in this build")
+    switches = {name: s.field(cfg + "." + name).get("value") for name in PRACTICE_LOOKUP_SWITCHES}
+    urls = {}
+    held = False
+    try:
+        for key in ("statsBackendUrl", "chatUrl"):
+            urls[key] = practice_quiet_field(cfg + "." + key)
+            practice_quiet_field(cfg + "." + key, PRACTICE_LOOPBACK)
+        for name in PRACTICE_LOOKUP_SWITCHES:
+            s.field(cfg + "." + name, True)
+        backend = s.call("/invoke", post={"path": "com.bedwarsqol.stats.StatsCache.useBackend", "args": ""})
+        hypixel = s.call("/invoke", post={"path": "com.bedwarsqol.stats.HypixelContext.isOnHypixel", "args": ""})
+        s.check("A11 setup: a stats backend is configured (a loopback port), not on Hypixel",
+                backend.get("value") is True and hypixel.get("value") is False,
+                {"useBackend": backend.get("value"), "isOnHypixel": hypixel.get("value")})
+        relay = "com.bedwarsqol.feature.ChatRelay.INSTANCE.socket"
+        roster = "com.bedwarsqol.feature.PartyRosterWatch.ROSTER.members"
+        q0, r0 = s.field(PRACTICE_QUEUED).get("value"), s.field(PRACTICE_REQUESTS).get("value")
+        s.call("/keyhold", {"name": PLAYER_LIST_KEY, "state": "on"})  # the binding: vanilla draws the tab list in game
+        held = True
+        first = dummy()
+        time.sleep(PRACTICE_QUIET_SECONDS / 2.0)
+        s.shot("practice-lookups", wait=0)  # the tab list with Dummy in it, the dummy's nametag ahead
+        time.sleep(PRACTICE_QUIET_SECONDS / 2.0)
+        last = dummy()
+        q1, r1 = s.field(PRACTICE_QUEUED).get("value"), s.field(PRACTICE_REQUESTS).get("value")
+        s.check("A11 the dummy stood in the world, on the client and in the tab list for the whole %d s"
+                % PRACTICE_QUIET_SECONDS,
+                all(r["server"]["present"] and r["client"]["present"] and r["client"]["tabEntry"] for r in (first, last))
+                and first["server"]["dummy"]["id"] == last["server"]["dummy"]["id"],
+                {"first": first["client"].get("name"), "last": last["client"].get("name")})
+        s.check("A11 no stats lookup queued (StatsCache.SEQ unchanged)", q0 is not None and int(q1) == int(q0),
+                {"before": q0, "after": q1})
+        s.check("A11 no stats or Urchin request opened (ScraperBackendClient.REQUESTS unchanged)",
+                r0 is not None and int(r1) == int(r0), {"before": r0, "after": r1})
+        sock = s.field(relay).get("value")
+        members = s.call("/invoke", post={"path": roster, "args": ""}).get("value")
+        s.check("A11 no chat-relay socket and an empty party roster", sock is None and members == [],
+                {"relaySocket": sock, "partyMembers": members})
+    finally:
+        if held:
+            s.try_call("/keyhold", {"name": PLAYER_LIST_KEY, "state": "off"})
+        for name, value in switches.items():
+            s.try_call("/field", post={"path": cfg + "." + name,
+                                       "value": str(value).lower() if isinstance(value, bool) else str(value)})
+        restored = True
+        for key, value in urls.items():
+            try:
+                practice_quiet_field(cfg + "." + key, value or "")
+                restored = restored and practice_quiet_field(cfg + "." + key) == (value or "")
+            except ApiError:
+                restored = False
+        s.check("A11 the stats backend and relay URLs are put back", restored, None)
+
+
+def practice_poll(fn, ok, seconds, step=0.25):
+    """Calls fn() (a peek, unrecorded) until ok(its answer) or the time is up: (whether it got there, last answer)."""
+    end = time.time() + seconds
+    while True:
+        v = fn()
+        if v is not None and ok(v):
+            return True, v
+        if time.time() >= end:
+            return False, v
+        time.sleep(step)
+
+
+def practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, head_check):
+    """Code review round 1 of the Practice dummy (rounds/code-1.md I1-I4), from a dummy resting at home (0.5 4 3.5)
+    back to the same:
+    - I2: a dummy resting next to the world spawn (a spawn chunk, always loaded, so I1 stays out of it); the owner goes
+      beyond tracking distance and comes back without touching it: the client's re-created entity gets the server's
+      head yaw (180 here; a new client entity starts with a random head yaw within 0-6.3 degrees, vanilla's
+      radians-for-degrees slip).
+    - I4: a fresh dummy placed on a pickup-ready XP orb and a pickup-ready item, the owner a spectator (an orb flies to
+      the closest non-spectator player, and the key reaches 6 blocks, inside an orb's 8): 40 ticks later both still
+      lie there and the dummy has no experience and no items.
+    - I3: a floating two-high wall whose face cell has nothing under it down to y 0: no dummy is placed; with only a sign
+      under it (no collision box: outcome round 1 I1) nothing is placed either and an existing dummy stays home; the
+      never-stood fallback: a dummy placed over a real block that is broken while it falls is removed below y 0.
+    - I1: a dummy outside the spawn chunks, the owner 1,000 blocks away: its chunk unloads, the dummy is gone on the
+      server, the client and the tab list, and the key places exactly one new one.
+    """
+    def peek():
+        return s.peek("practice-dummy")
+
+    # ---- I2: tracker re-entry, by a dummy next to the world spawn (vanilla keeps spawn chunks loaded, apart from I1)
+    aim(0.5, 4, 0.5, 0, 0)
+    r = press()
+    s.check("I2 setup: the dummy at home is removed (aimed at)", gone(r), summary(r))
+    sx, sy, sz = s.probe("practice-chunk", 0, 0)["spawn"]
+    aim(sx + 0.5, sy, sz + 0.5, 0, 28.37)
+    time.sleep(1.0)
+    press()
+    aim(sx + 0.5, sy, sz + 0.5, 0, 0)
+    r0 = rest()
+    spot = (sx + 0.5, float(sy), sz + 3.5)
+    ck = s.probe("practice-chunk", sx, sz + 3)
+    if s.check("I2 setup: a dummy rests at home 3 blocks from the world spawn %s, in a spawn chunk (always loaded)"
+               % (spot,), r0 and at(r0, spot) and ck["loaded"] and ck["spawnChunk"],
+               {"dummy": r0 and summary(r0), "chunk": ck}):
+        d0 = r0["server"]["dummy"]
+        aim(sx + 1000.5, sy, sz + 0.5, 0, 0)
+        left, _ = practice_poll(peek, lambda r: not r["client"]["present"], 15)
+        r1 = dummy()
+        s.check("I2 the owner 1,000 blocks away: its client dropped the dummy, the server kept the same one in its"
+                " world", left and not r1["client"]["present"] and r1["server"]["present"]
+                and r1["server"]["dummy"]["id"] == d0["id"] and r1["server"]["dummiesInWorlds"] == 1,
+                dict(summary(r1), clientDropped=left))
+        aim(sx + 0.5, sy, sz + 0.5, 0, 0)
+        back, _ = practice_poll(peek, lambda r: r["client"]["present"], 15)
+        time.sleep(0.5)
+        r2 = dummy()
+        d2 = r2["server"].get("dummy") or {}
+        s.check("I2 back: the same dummy, untouched (at home, server head yaw unchanged), on the client again",
+                back and r2["client"]["present"] and d2.get("id") == d0["id"] and at(r2, spot)
+                and close_enough(d2.get("headYaw"), d0["headYaw"], 1e-6),
+                {"serverHeadYaw": [d0["headYaw"], d2.get("headYaw")], "pos": d2.get("pos"), "clientBack": back})
+        head_check("I2 back in tracking range: the re-created client entity's head yaw is the server's (within"
+                   " 360/256)", r2)
+    aim(sx + 0.5, sy, sz + 0.5, 0, 0)
+    r = press()
+    s.check("I2 the dummy is removed (aimed at)", gone(r), summary(r))
+
+    # ---- I4: no XP orb or item pickups from the first tick on
+    aim(0.5, 4, 0.5, 0, 0)
+
+    def on_spot(e):
+        return abs(e["pos"][0] - 0.5) < 0.75 and abs(e["pos"][2] - 3.5) < 0.75 and 3.9 < e["pos"][1] < 4.6
+
+    s.cmd("/kill @e[type=XPOrb]")
+    s.cmd("/kill @e[type=Item]")
+    s.cmd("/gamemode 3")
+    try:
+        s.cmd("/summon XPOrb 0.5 4 3.5 {Value:7}")
+        s.cmd("/summon Item 0.5 4 3.5 {Item:{id:minecraft:stone,Count:1},PickupDelay:0}")
+        time.sleep(1.0)
+        p0 = s.probe("practice-pickups")
+        orbs = [o for o in p0["orbs"] if on_spot(o) and not o["dead"]]
+        items = [i for i in p0["items"] if on_spot(i) and not i["dead"]]
+        if s.check("I4 setup: one pickup-ready XP orb and one pickup-ready item lie on the spot (0.5 4 3.5), the owner"
+                   " (a spectator) draws neither", len(orbs) == 1 and orbs[0]["pickupReady"] and len(items) == 1
+                   and items[0]["pickupReady"] and len(p0["orbs"]) == 1 and len(p0["items"]) == 1,
+                   {"orbs": p0["orbs"], "items": p0["items"]}):
+            aim(0.5, 4, 0.5, 0, 28.37)
+            r = press()
+            s.check("I4 a fresh dummy is placed on them (0.5 4 3.5)", at(r, (0.5, 4.0, 3.5))
+                    and r["server"]["dummiesInWorlds"] == 1, summary(r))
+            t0 = r["server"]["worldTime"]
+            waited, _ = practice_poll(lambda: s.peek("practice-pickups"), lambda p: p["worldTime"] >= t0 + 40, 10)
+            p1 = s.probe("practice-pickups")
+            dpos = (r["server"].get("dummy") or {}).get("pos") or (0.5, 4.0, 3.5)
+            orb = next((o for o in p1["orbs"] if o["id"] == orbs[0]["id"] and not o["dead"]), None)
+            item = next((i for i in p1["items"] if i["id"] == items[0]["id"] and not i["dead"]), None)
+            xp = p1.get("dummy") or {}
+
+            def in_reach(e):  # inside the dummy's box grown by (1, 0.5, 1), where vanilla runs a pickup
+                return e is not None and abs(e["pos"][0] - dpos[0]) < 1.3 and abs(e["pos"][2] - dpos[2]) < 1.3 \
+                    and dpos[1] - 0.5 < e["pos"][1] < dpos[1] + 2.3
+
+            s.check("I4 XP orb: 40 ticks after the dummy was placed on it the same orb still lies within its pickup"
+                    " reach, and the dummy has no experience",
+                    waited and in_reach(orb) and xp.get("experienceTotal") == 0 and xp.get("experienceLevel") == 0
+                    and close_enough(xp.get("experience"), 0.0, 0.0),
+                    {"ticks": p1["worldTime"] - t0, "orb": orb, "dummyXp": xp, "dummyPos": dpos})
+            s.check("I4 item: the stack on the spot is not picked up (still there, the dummy's inventory empty)",
+                    in_reach(item) and xp.get("inventoryStacks") == 0, {"item": item, "dummyXp": xp})
+    finally:
+        s.cmd("/kill @e[type=XPOrb]")
+        s.cmd("/kill @e[type=Item]")
+        s.cmd("/gamemode 1")
+
+    # ---- I3: an unsupported face cell
+    aim(0.5, 4, 0.5, 0, 0)
+    r = press()
+    s.check("I3 setup: no dummy (the I4 one removed, aimed at)", gone(r), summary(r))
+    column = [(0, y, 2) for y in range(0, 16)]
+    built = [(0, 15, 0, "minecraft:stone"), (0, 16, 3, "minecraft:stone"), (0, 17, 3, "minecraft:stone")]
+    cells = column + [b[:3] for b in built]
+    before = [(x, y, z, s.probe("block", "at", x, y, z)["block"]) for x, y, z in cells]
+    on_pillar = (0.5, 16, 0.5, 0, 24.13)  # aims at the lower wall block's front face (0.5 16.5 3), as A5's face cell
+    side_yaw = round(math.degrees(math.atan2(-2.0, 3.0)), 3)
+    try:
+        for x, y, z in column:
+            if y < 4:
+                s.cmd("/setblock %d %d %d minecraft:air" % (x, y, z))
+        for x, y, z, b in built:
+            s.cmd("/setblock %d %d %d %s" % (x, y, z, b))
+        s.check("I3 setup: a floating two-high wall (0 16 3, 0 17 3), nothing under the cell in front of it (0 16 2)"
+                " down to y 0, the owner's stand at 0 15 0",
+                all(s.probe("block", "at", x, y, z)["block"] == "minecraft:air" for x, y, z in column)
+                and all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in built), None)
+        aim(*on_pillar)
+        r = press()
+        s.check("I3 no dummy: aimed at the wall's lower front face (its top taken, nothing under the face cell),"
+                " nothing is placed", gone(r), summary(r))
+        # A sign has no collision box: it lies under the face cell but would not stop a fall (outcome round 1 I1).
+        s.cmd("/setblock 0 1 2 minecraft:standing_sign")
+        sign = s.probe("block", "at", 0, 1, 2)["block"]
+        aim(*on_pillar)
+        r = press()
+        s.check("I3 only a sign under the face cell (0 1 2): nothing is placed", sign == "minecraft:standing_sign"
+                and gone(r), dict(summary(r), under=sign))
+        aim(0.5, 4, 0.5, side_yaw, round(math.degrees(math.atan2(1.62, math.hypot(2.0, 3.0))), 3))
+        press()
+        aim(0.5, 4, 0.5, 0, 0)
+        r = rest()
+        if s.check("I3 setup: a dummy rests at home on (2.5 4 3.5)", r and at(r, (2.5, 4.0, 3.5)), r and summary(r)):
+            d = r["server"]["dummy"]
+            aim(*on_pillar)
+            press()
+            time.sleep(1.0)
+            r = dummy()
+            e = r["server"].get("dummy") or {}
+            s.check("I3 with a dummy, only the sign under the face cell: the same press leaves it where it was, its"
+                    " home kept", at(r, (2.5, 4.0, 3.5)) and e.get("id") == d["id"] and e.get("hasHome")
+                    and [e.get("homeX"), e.get("homeY"), e.get("homeZ")] == [2.5, 4.0, 3.5],
+                    {"pos": e.get("pos"), "hasHome": e.get("hasHome"),
+                     "home": [e.get("homeX"), e.get("homeY"), e.get("homeZ")]})
+        aim(0.5, 4, 0.5, side_yaw, 0)
+        r = press()
+        s.check("I3 the dummy is removed (aimed at)", gone(r), summary(r))
+        # The never-stood fallback: a stone under the face cell makes the spot valid; the stone is broken while the
+        # placed dummy is still falling, so it never stands and falls out of the world.
+        s.cmd("/setblock 0 1 2 minecraft:stone")
+        aim(*on_pillar)
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
+        time.sleep(0.15)
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+        samples = []
+        placed, p = practice_poll(peek, lambda x: x["server"]["present"], 2, 0.02)
+        if p:
+            samples.append(p)
+        s.call("/command", post={"command": "/setblock 0 1 2 minecraft:air"})
+        end = time.time() + 5
+        while time.time() < end:
+            p = peek()
+            if p:
+                samples.append(p)
+                if gone(p) and any(x["server"]["present"] for x in samples):
+                    break
+            time.sleep(0.02)
+        r = dummy()
+        under = s.probe("block", "at", 0, 1, 2)["block"]
+        seen = [x["server"]["dummy"] for x in samples if x["server"]["present"]]
+        fell = [e for e in seen if close_enough(e["pos"][0], 0.5, 1e-6) and close_enough(e["pos"][2], 2.5, 1e-6)]
+        s.check("I3 fallback: placed over a stone that is broken while it falls, the dummy never stands and is removed"
+                " below y 0 (server, every dimension, client, tab entry)",
+                fell and len(fell) == len(seen) and not any(e["hasHome"] for e in seen) and gone(r)
+                and under == "minecraft:air",
+                {"samples": len(samples), "placedSamples": len(fell), "sampledY": [round(e["pos"][1], 3) for e in seen],
+                 "after": summary(r), "under": under})
+    finally:
+        aim(0.5, 4, 0.5, 0, 0)
+        changed = [c[:3] for c in built] + [c for c in column if c[1] < 4]
+        for x, y, z, b in before:
+            if (x, y, z) in changed:
+                s.cmd("/setblock %d %d %d %s" % (x, y, z, b))
+        s.check("I3: the column, the wall and the stand are put back",
+                all(s.probe("block", "at", x, y, z)["block"] == b for x, y, z, b in before), [c[3] for c in before])
+
+    # ---- I1: a chunk unload
+    aim(0.5, 4, 0.5, 0, 0)
+    s.field(cp, False)  # whatever an earlier failure left behind
+    time.sleep(0.3)
+    s.field(cp, True)
+    time.sleep(0.3)
+    r = dummy()
+    s.check("I1 setup: no dummy (Practice switched off and on)", gone(r), summary(r))
+    aim(300.5, 4, 0.5, 0, 28.37)
+    time.sleep(1.0)
+    r = press()
+    ck = s.probe("practice-chunk", 300, 3)
+    if s.check("I1 setup: exactly one dummy on (300.5 4 3.5), in a loaded chunk that is not a spawn chunk",
+               at(r, (300.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1
+               and ck["loaded"] and not ck["spawnChunk"], dict(summary(r), chunk=ck)):
+        first = r["server"]["dummy"]["id"]
+        aim(300.5, 4, 0.5, 0, 0)
+        rest()
+        ck0 = s.probe("practice-chunk", 300, 3)
+        aim(1300.5, 4, 0.5, 0, 28.37)
+        # Unloaded, or unloaded and loaded again (a new Chunk object): vanilla's block ticking loads the chunks around
+        # every entry of the world's player list, which the detached dummy stays in until it is removed.
+        unloaded, _ = practice_poll(lambda: s.peek("practice-chunk", 300, 3),
+                                    lambda c: not c["loaded"] or c["instance"] != ck0["instance"], 30, 0.5)
+        ck = s.probe("practice-chunk", 300, 3)
+        practice_poll(peek, gone, 5)
+        r = dummy()
+        s.check("I1 the owner 1,000 blocks away: the dummy's chunk unloads and the dummy is gone (server, every"
+                " dimension, client, tab entry)", unloaded and gone(r),
+                dict(summary(r), chunkBefore=ck0["instance"], chunkAfter=ck["instance"], chunkLoaded=ck["loaded"]))
+        r = press()
+        s.check("I1 the key then places exactly one new dummy (1300.5 4 3.5), seen by the client, in the tab list",
+                at(r, (1300.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1
+                and r["client"]["tabEntry"] and r["server"]["dummy"]["inWorld"] and r["server"]["dummy"]["id"] != first,
+                summary(r))
+        aim(1300.5, 4, 0.5, 0, 0)
+        r = press()
+        s.check("I1 the new dummy is removed (aimed at)", gone(r), summary(r))
+
+    # Back home, the dummy resting on (0.5 4 3.5) for A9.
+    aim(0.5, 4, 0.5, 0, 28.37)
+    press()
+    aim(0.5, 4, 0.5, 0, 0)
+    r = rest()
+    s.check("back home: exactly one dummy rests on (0.5 4 3.5) again, seen by the client",
+            r and at(r, (0.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1,
+            r and summary(r))
+
+
+def practice_melee_then_blast(s, rest):
+    """Code review round 2 I1: a melee hit and, later in the same tick before the dummy's own update, an explosion
+    (`practice-combo`: both in one server task, where a client's attack packet runs; no source entity, as unplaced TNT;
+    no block damage; 1.5 blocks east of the dummy at its feet). The dummy's first-tick displacement must be the melee
+    rule's knock plus the blast's push, the push the same as a blast alone gives there (measured the same way), and not
+    the melee knock alone."""
+    vec_eq = lambda a, b, tol: a is not None and b is not None and all(close_enough(x, y, tol) for x, y in zip(a, b))
+    off = (1.5, 0, 0)
+    rest()
+    b = s.probe("practice-combo", "blast", *off)
+    s.check("A9 blast alone (1.5 blocks east): the first-tick displacement is the motion the blast left, which it pushed"
+            " west and up", vec_eq(b.get("firstTick"), b["motionAfterBlast"], 1e-6) and b["push"][0] < -0.1
+            and b["push"][1] > 0.1, {k: b.get(k) for k in ("firstTick", "motionAfterBlast", "push")})
+    rest()
+    c = s.probe("practice-combo", "both", *off)
+    k, p = c.get("knock"), c["push"]
+    want = None if k is None else [k[i] + p[i] for i in range(3)]
+    s.check("A9 melee then blast in one tick: the hit landed with a pending knock, and the blast pushed as it does alone",
+            c.get("hitLanded") and c.get("pendingKnock") is not None and vec_eq(p, b["push"], 1e-9),
+            {"pendingKnock": c.get("pendingKnock"), "push": p, "pushAlone": b["push"]})
+    s.check("A9 melee then blast: the first-tick displacement is the melee knock plus the blast's push",
+            vec_eq(c.get("firstTick"), want, 1e-6), {"firstTick": c.get("firstTick"), "knockPlusPush": want, "knock": k})
+    s.check("A9 melee then blast: not the melee knock alone",
+            c.get("firstTick") is not None and k is not None and not vec_eq(c["firstTick"], k, 0.1),
+            {"firstTick": c.get("firstTick"), "knock": k})
+    rest()
+
+
+def practice_sheet(s):
+    """A1: the settings sheet (Combat page, scrolled to the row) shows the row as "Practice", nowhere "Clutch Practice"
+    (the page and a search for "clutch"), and Block Damage as its sub-switch: the label and toggle `clutchBlocks` in the
+    well under the module's own switch. Read from the drawn frame (`probe sheet-texts`), plus a shot."""
+    fields = ("category", "scroll", "scrollShown", "query")
+    kept = {f: s.field(SHEET_STATE + "." + f).get("value") for f in fields}
+    expanded = False
+
+    def texts():
+        return s.probe("sheet-texts")["nodes"]
+
+    def click_open():
+        r = s.probe("sheet-node", "clutch", "OPEN")
+        if not r.get("visible"):
+            top = max(0.0, r["contentY"] - 20)
+            s.field(SHEET_STATE + ".scroll", top)
+            s.field(SHEET_STATE + ".scrollShown", top)
+            time.sleep(0.3)
+            r = s.probe("sheet-node", "clutch", "OPEN")
+        s.call("/click", {"x": r["centre"][0], "y": r["centre"][1]})
+        time.sleep(0.4)
+
+    try:
+        s.field(SHEET_STATE + ".category", "combat")
+        s.field(SHEET_STATE + ".query", "")
+        s.field(SHEET_STATE + ".scroll", 0)
+        s.field(SHEET_STATE + ".scrollShown", 0)
+        s.call("/open", {"class": SCREENS["settings"]})
+        time.sleep(0.8)  # the sheet slides in
+        n = texts()
+        if not any(x["type"] == "LABEL" and x["id"] == "clutchBlocks" for x in n):
+            click_open()
+            expanded = True
+            n = texts()
+        else:
+            r = s.probe("sheet-node", "clutch", "OPEN")
+            if not r.get("visible"):
+                top = max(0.0, r["contentY"] - 20)
+                s.field(SHEET_STATE + ".scroll", top)
+                s.field(SHEET_STATE + ".scrollShown", top)
+                time.sleep(0.4)
+                n = texts()
+        i = next((k for k, x in enumerate(n) if x["type"] == "OPEN" and x["id"] == "clutch"), None)
+        name = None if i is None else next((x["text"] for x in n[i + 1:] if x["type"] == "NAME"), None)
+        tg = next((k for k, x in enumerate(n) if x["type"] == "MODULE_TOGGLE" and x["id"] == "clutch"), None)
+        well = n[tg + 1] if tg is not None and tg + 1 < len(n) and n[tg + 1]["type"] == "WELL" else None
+
+        def in_well(t):
+            x = next((x for x in n if x["type"] == t and x["id"] == "clutchBlocks"), None)
+            return x is not None and well is not None and well["y"] <= x["y"] and x["y"] + x["h"] <= well["y"] + well["h"]
+
+        label = next((x["text"] for x in n if x["type"] == "LABEL" and x["id"] == "clutchBlocks"), None)
+        old = [x["text"] for x in n if "clutch practice" in (x["text"] or "").lower()]
+        s.check("A1 settings, Combat page: the row is labelled \"Practice\"", name == "Practice", name)
+        s.check("A1 settings, Combat page: no text reads \"Clutch Practice\"", not old, old)
+        s.check("A1 settings: Block Damage is the Practice row's sub-switch (label and toggle in its well)",
+                label == "Block Damage" and in_well("LABEL") and in_well("TOGGLE"),
+                {"label": label, "labelInWell": in_well("LABEL"), "toggleInWell": in_well("TOGGLE")})
+        top = max(0.0, s.probe("sheet-node", "clutch", "OPEN")["contentY"] - 20)  # the row and its well in view
+        s.field(SHEET_STATE + ".scroll", top)
+        s.field(SHEET_STATE + ".scrollShown", top)
+        time.sleep(0.4)
+        v = s.probe("sheet-texts")
+        sw = next((x for x in v["nodes"] if x["type"] == "TOGGLE" and x["id"] == "clutchBlocks"), None)
+        s.check("A1 settings: the Block Damage switch is in view for the shot",
+                sw is not None and 0 <= sw["y"] - v["scroll"] and sw["y"] - v["scroll"] + sw["h"] <= v["bodyHeight"],
+                {"switchY": sw and sw["y"], "scroll": v["scroll"], "bodyHeight": v["bodyHeight"]})
+        s.shot("practice-sheet")
+        s.field(SHEET_STATE + ".query", "clutch")
+        s.field(SHEET_STATE + ".scroll", 0)
+        s.field(SHEET_STATE + ".scrollShown", 0)
+        time.sleep(0.4)
+        q = texts()
+        names = [x["text"] for x in q if x["type"] == "NAME"]
+        old = [x["text"] for x in q if "clutch practice" in (x["text"] or "").lower()]
+        s.check("A1 settings, search \"clutch\": it finds \"Practice\", and nothing reads \"Clutch Practice\"",
+                "Practice" in names and not old, {"names": names, "clutchPractice": old})
+    finally:
+        s.try_call("/field", post={"path": SHEET_STATE + ".query", "value": kept.get("query") or ""})
+        if expanded:
+            try:
+                s.field(SHEET_STATE + ".category", "combat")
+                time.sleep(0.3)
+                click_open()  # fold the row back
+            except ApiError:
+                pass
+        s.try_call("/close")
+        for f in ("category", "scroll", "scrollShown"):
+            if kept.get(f) is not None:
+                s.try_call("/field", post={"path": SHEET_STATE + "." + f, "value": str(kept[f])})
+
+
+def smoke_practice(s, cfg):
+    s.begin("PR", "Practice dummy: key place/move/remove (A5), seen as a player (A6), Hypixel knockback (A7),"
+                  " durability and walk home (A8), other pushes (A9), when it disappears (A10), no lookups (A11)")
+    if not cfg or not s.has(PRACTICE_DUMMIES):
+        return s.unavailable(PRACTICE_DUMMIES + " is not in this build")
+    cp = cfg + ".clutchPractice"
+    was = s.field(cp).get("value")
+
+    def dummy():
+        return s.probe("practice-dummy")
+
+    def press():
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "on"})
+        time.sleep(0.15)
+        s.call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+        time.sleep(0.5)  # the client tick takes the press, the server's next tick acts on it
+        return dummy()
+
+    def aim(x, y, z, yaw, pitch):
+        s.cmd("/tp @p %s %s %s %s %s" % (x, y, z, yaw, pitch))
+        time.sleep(0.5)
+
+    def gone(r):
+        sv, cl = r["server"], r["client"]
+        return (not sv["present"] and sv["dummiesInWorlds"] == 0 and not cl["present"] and not cl["tabEntry"])
+
+    def where(r):
+        return r["server"]["dummy"]["pos"] if r["server"]["present"] else None
+
+    def at(r, pos, tol=1e-6):
+        p = where(r)
+        return p is not None and all(close_enough(a, b, tol) for a, b in zip(p, pos))
+
+    def yaw_is(r, yaw):
+        y = r["server"]["dummy"]["yaw"] if r["server"]["present"] else None
+        return y is not None and abs((y - yaw + 180) % 360 - 180) < 0.01
+
+    def head_check(name, r):
+        """The client's head yaw equals the server's within the head-look packet's 360/256 step (a client that never got
+        one keeps vanilla's random spawn head yaw)."""
+        sv = (r["server"].get("dummy") or {}).get("headYaw")
+        cl = r["client"].get("headYaw")
+        diff = None if sv is None or cl is None else abs((cl - sv + 180) % 360 - 180)
+        s.check(name, diff is not None and diff < 360.0 / 256 + 1e-4, {"server": sv, "client": cl, "diff": diff})
+
+    def summary(r):
+        sv, cl = r["server"], r["client"]
+        return {"server": where(r), "worlds": sv["dummiesInWorlds"], "client": cl.get("count"), "tab": cl["tabEntry"]}
+
+    def rest():
+        """Waits until the dummy stands still at home (after a hit it lands and walks back within ~2.5 s)."""
+        r = None
+        for _ in range(40):
+            r = dummy()
+            d = r["server"].get("dummy") or {}
+            if d.get("hasHome") and d.get("onGround") and d.get("groundedTicks", 0) >= 5 and close_enough(
+                    (d["pos"][0] - d["homeX"]) ** 2 + (d["pos"][1] - d["homeY"]) ** 2 + (d["pos"][2] - d["homeZ"]) ** 2,
+                    0.0, 1e-4) and d.get("ticksSinceHit", 0) >= 30:
+                return r
+            time.sleep(0.25)
+        return r
+
+    def first_tick_ok(hit, tol=1e-6):
+        return all(close_enough(a, b, tol) for a, b in zip(hit["firstTick"], hit["expected"]))
+
+    def home_return(samples, i0, home):
+        """From sample i0 (after a hit): (first sample on the ground, first sample back at home) indexes or None."""
+        land = next((i for i in range(i0, len(samples)) if samples[i]["onGround"]), None)
+        if land is None:
+            return None, None
+        back = next((i for i in range(land, len(samples)) if all(
+            close_enough(a, b, 1e-6) for a, b in zip(samples[i]["pos"], home))), None)
+        return land, back
+
+    try:
+        practice_sheet(s)
+        practice_home(s)
+        s.cmd("/effect @p clear")
+        s.cmd("/clear @p")
+        s.cmd("/difficulty 2")
+        s.field(cp, False)
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A10 Practice off: the key places nothing", gone(r), summary(r))
+        s.field(cp, True)
+
+        # ---- A5: the key
+        aim(0.5, 4, 0.5, 0, -90)
+        r = press()
+        s.check("A5 aiming at nothing (the sky): no dummy", gone(r), summary(r))
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A5 place: exactly one dummy on the aimed block's top centre (0.5 4 3.5)",
+                at(r, (0.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1,
+                summary(r))
+        if not r["server"]["present"]:
+            return
+        d = r["server"]["dummy"]
+        s.check("A5 place: it faces the player (yaw 180)", yaw_is(r, 180.0), d["yaw"])
+        head_check("A6 place: the client's head yaw is the server's (within 360/256)", r)
+        s.check("A10 the dummy is not in the server's player list (one player counted)",
+                r["server"]["inServerPlayerList"] == 0 and r["server"]["serverPlayerCount"] == 1,
+                {k: r["server"][k] for k in ("inServerPlayerList", "serverPlayerCount")})
+        s.check("the dummy is a survival player in its world", d["inWorld"] and d["inWorldPlayers"] and d["survival"],
+                {k: d[k] for k in ("inWorld", "inWorldPlayers", "survival")})
+        cl = r["client"]
+        # instanceof EntityOtherPlayerMP, checked by the bridge (a release jar runs remapped class names)
+        s.check("A6 the client sees another player: EntityOtherPlayerMP named Dummy, 0.6 x 1.8, with a tab entry",
+                cl.get("otherPlayer") is True and cl.get("name") == "Dummy" and close_enough(
+                    cl.get("width"), 0.6, 1e-6) and close_enough(cl.get("height"), 1.8, 1e-6) and cl["tabEntry"],
+                {k: cl.get(k) for k in ("otherPlayer", "class", "name", "width", "height", "tabEntry")})
+        first_id = d["id"]
+        yaw = math.degrees(math.atan2(-2.0, 3.0))
+        aim(0.5, 4, 0.5, round(yaw, 3), round(math.degrees(math.atan2(1.62, math.hypot(2.0, 3.0))), 3))
+        r = press()
+        s.check("A5 move: pressing again elsewhere moves the same dummy to (2.5 4 3.5), still exactly one",
+                at(r, (2.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1
+                and r["server"]["dummy"]["id"] == first_id, summary(r))
+        s.check("A5 move: it faces the player", yaw_is(r, math.degrees(math.atan2(2.0, -3.0))),
+                r["server"].get("dummy", {}).get("yaw"))
+        head_check("A6 move: the client's head yaw is the server's (within 360/256)", r)
+        aim(0.5, 4, 0.5, 0, -90)
+        r = press()
+        s.check("A5 aiming at nothing with a dummy: it stays where it is", at(r, (2.5, 4.0, 3.5)), summary(r))
+        aim(0.5, 4, 0.5, round(yaw, 3), 0)
+        r = press()
+        s.check("A5 remove: pressing while aiming at the dummy removes it (server, client, tab entry)", gone(r),
+                summary(r))
+        # The aimed block's top is taken (a two-high wall): the dummy goes in the cell on the aimed face.
+        s.cmd("/fill 0 4 3 0 5 3 minecraft:stone")
+        aim(0.5, 4, 0.5, 0, 24.13)
+        r = press()
+        s.check("A5 place: the aimed block's top is taken, so the cell on the aimed face (0.5 4 2.5)",
+                at(r, (0.5, 4.0, 2.5)), summary(r))
+        aim(0.5, 4, 0.5, 0, 0)
+        r = press()
+        s.check("A5 remove again (aimed at)", gone(r), summary(r))
+        s.cmd("/fill 0 4 3 0 5 3 minecraft:air")
+
+        # ---- A6 + A7 on a resting dummy 3 blocks ahead, the player facing it
+        aim(0.5, 4, 0.5, 0, 28.37)
+        press()
+        aim(0.5, 4, 0.5, 0, 0)
+        r = rest()
+        s.check("the dummy rests at home before the hits", r and at(r, (0.5, 4.0, 3.5)), r and summary(r))
+        # ---- A11: Cobblify's own features ignore the dummy (Phase 4)
+        practice_lookups_quiet(s, cfg, dummy)
+        h = s.probe("practice-hit", "ticks", 2)
+        r = dummy()
+        s.check("A6 hurt flash: the client's dummy shows hurtTime after a client attack",
+                (r["client"].get("hurtTime") or 0) > 0 and h["client"].get("otherPlayer") is True,
+                {"hurtTime": r["client"].get("hurtTime"), "attackedOtherPlayer": h["client"].get("otherPlayer"),
+                 "attackedClass": h["client"]["class"]})
+        s.shot("practice-hurt", wait=0)
+        rest()
+        for sprint in (False, True):
+            label = "sprint" if sprint else "standing"
+            h = s.probe("practice-hit", *(["sprint"] if sprint else []), "ticks", 80)
+            samples, hits = h["samples"], h["hits"]
+            s.step.setdefault("practiceHits", []).append({"kind": label, "hits": hits,
+                                                         "ownerSprintingBefore": h["ownerSprintingBefore"],
+                                                         "ownerSprintingAfter": h["ownerSprintingAfter"]})
+            if not s.check("A7 %s hit: the client attack landed once" % label, len(hits) == 1, len(hits)):
+                continue
+            hit = hits[0]
+            e = hit["expected"]
+            want = (0.0, 0.4308, 0.9) if sprint else (0.0, 0.3608, 0.4)
+            s.check("A7 %s hit: the rule gives %s (0.4 away%s)" % (label, want,
+                    ", + 0.5 along the yaw, lift + 0.07" if sprint else ", lift 0.3608"),
+                    all(close_enough(a, b, 1e-6) for a, b in zip(e, want)), e)
+            s.check("A7 %s hit: the dummy's first-tick motion equals the rule" % label, first_tick_ok(hit),
+                    {"firstTick": hit["firstTick"], "expected": e})
+            i0 = hit["index"] + 1
+            land, back = home_return(samples, i0, samples[hit["index"]]["pos"])
+            sim = practice_flight(samples[hit["index"]]["pos"], e, 4.0)
+            stop = next(i for i in range(1, len(sim)) if sim[i][:3] == sim[i - 1][:3] and sim[i][3])
+            if land is None or back is None:
+                s.check("A7 %s hit: lands and walks home within the trace" % label, False, {"land": land, "back": back})
+                continue
+            rested = samples[back - 1]["pos"]
+            s.check("A7 %s hit: resting spot equals vanilla flight from the rule's knock (%.4f blocks on)"
+                    % (label, sim[stop][2] - samples[hit["index"]]["pos"][2]),
+                    all(close_enough(a, b, 1e-3) for a, b in zip(rested, sim[stop][:3])),
+                    {"rested": rested, "simulated": sim[stop][:3], "flightTicks": land - i0 + 1,
+                     "simFlightTicks": next(i for i, p in enumerate(sim) if p[3] and i > 0) + 1})
+            grounded = samples[back]["t"] - samples[land]["t"] + 1  # ticks on the ground, the landing tick included
+            s.check("A8 %s hit: back home 1.5 s after landing (30 ticks on the ground), not before" % label,
+                    grounded in (30, 31) and all(not close_enough(samples[i]["pos"][2], samples[hit["index"]]["pos"][2],
+                                                                  0.5) for i in range(land, back)),
+                    {"groundTicksBeforeReturn": grounded, "landedAt": samples[land]["t"], "homeAt": samples[back]["t"]})
+            if sprint:
+                s.check("A7 sprint hit: the attacker's sprint is cleared",
+                        h["ownerSprintingBefore"] is True and h["ownerSprintingAfter"] is False,
+                        {"before": h["ownerSprintingBefore"], "after": h["ownerSprintingAfter"]})
+            r = rest()
+            head_check("A6 %s hit, back home: the client's head yaw is the server's (within 360/256)" % label, r)
+        # Airborne second hit: the player looks away (yaw 180), so the sprint hit's 0.5 along the yaw nearly cancels
+        # the 0.4 push and the dummy stays in reach; the second (standing) hit lands when the hurt window ends.
+        aim(0.5, 4, 0.5, 180, 0)
+        rest()
+        h = s.probe("practice-hit", "sprint", "again", "ticks", 80)
+        hits, samples = h["hits"], h["samples"]
+        s.step.setdefault("practiceHits", []).append({"kind": "sprint then airborne", "hits": hits,
+                                                     "secondSentAt": h.get("secondSentAt")})
+        if s.check("A7 airborne second hit: two hits landed", len(hits) == 2, len(hits)):
+            h1, h2 = hits
+            s.check("A7 airborne: the first (sprint) hit's first-tick motion equals the rule", first_tick_ok(h1),
+                    {"firstTick": h1["firstTick"], "expected": h1["expected"]})
+            airborne = not samples[h2["index"]]["onGround"]
+            n = h2["t"] - h1["t"] - 1
+            lift = practice_lift(practice_shadow(n), 0)
+            s.check("A7 airborne: the second hit came while the dummy was in the air", airborne,
+                    {"ticksAfterFirst": h2["t"] - h1["t"], "pos": samples[h2["index"]]["pos"]})
+            s.check("A7 airborne: its lift is the shadow motion's (%d ticks after lift-off: %.4f), not 0.3608"
+                    % (n, lift), close_enough(h2["firstTick"][1], lift, 1e-6) and not close_enough(lift, 0.3608, 1e-3),
+                    {"measured": h2["firstTick"][1], "shadowLift": lift, "dummyShadowY": h2["shadowY"]})
+            s.check("A7 airborne: the second hit's first-tick motion equals the rule", first_tick_ok(h2),
+                    {"firstTick": h2["firstTick"], "expected": h2["expected"]})
+        aim(0.5, 4, 0.5, 0, 0)
+        rest()
+        # A return home that turns the dummy: hit it, step 2 blocks east while it flies; back home it faces the new spot.
+        s.probe("practice-hit", "ticks", 2)
+        s.cmd("/tp @p 2.5 4 0.5 0 0")
+        r = rest()
+        want = math.degrees(math.atan2(-2.0, -3.0))
+        s.check("A8 return home after the owner moved: it faces the owner's new spot", r and yaw_is(r, want),
+                r and r["server"].get("dummy", {}).get("yaw"))
+        head_check("A6 return home that turned it: the client's head yaw is the server's (within 360/256)", r)
+        aim(0.5, 4, 0.5, 0, 0)
+
+        # ---- A8: 100 hits, the void, a long fall
+        for slot in range(9):
+            s.cmd("/replaceitem entity @p slot.hotbar.%d minecraft:diamond_sword" % slot)
+        b = s.probe("practice-hit", "burst", 100)
+        a = b["after"]
+        s.check("A8 100 damaging hits (diamond sword): alive at full health after every one",
+                b["damaged"] == 100 and close_enough(b["minHealthAfterHit"], a["maxHealth"], 1e-6)
+                and close_enough(a["health"], a["maxHealth"], 1e-6) and not a["dead"],
+                {k: b[k] for k in ("hits", "damaged", "minHealthAfterHit", "held")})
+        s.cmd("/clear @p")
+        r = rest()
+        s.check("A8 after 100 hits: still there, alive, home", r and at(r, (0.5, 4.0, 3.5)) and not r["server"]["dummy"]["dead"],
+                r and summary(r))
+        # The void: a hole beyond where a standing hit lands, cleared down through the bedrock.
+        s.cmd("/fill -1 0 5 1 3 8 minecraft:air")
+        try:
+            h = s.probe("practice-hit", "ticks", 60)
+            smp = h["samples"]
+            ys = [p["pos"][1] for p in smp]
+            home = smp[0]["pos"]
+            low = min(range(len(ys)), key=lambda i: ys[i])
+            # The reset runs in the tick the dummy crosses y 0, so no sample shows it below 0: the lowest sample's own
+            # motion must carry it below y 0 on the next move, and the next sample must be home.
+            below = ys[low] + smp[low]["motion"][1]
+            back = next((i for i in range(low, len(ys)) if all(close_enough(a, b, 1e-6)
+                                                               for a, b in zip(smp[i]["pos"], home))), None)
+            s.check("A8 void: knocked into a hole to the void, its next move takes it below y 0 and it is put back"
+                    " home in that tick", ys[low] < 3.0 and below < 0 and back == low + 1
+                    and not any(p["dead"] for p in smp),
+                    {"lowestSampledY": ys[low], "motionY": smp[low]["motion"][1], "nextY": below,
+                     "homeAgainAfterTicks": None if back is None else back - low})
+            # The same hole with signs under its fall line (no collision box; not side by side, or one would drop the
+            # other on its neighbour update): only blocks that stop a player count as ground, so it comes back as above.
+            s.cmd("/setblock 0 1 5 minecraft:standing_sign")
+            s.cmd("/setblock 0 2 6 minecraft:standing_sign")
+            rest()
+            h = s.probe("practice-hit", "ticks", 60)
+            smp = h["samples"]
+            ys = [p["pos"][1] for p in smp]
+            home = smp[0]["pos"]
+            low = min(range(len(ys)), key=lambda i: ys[i])
+            below = ys[low] + smp[low]["motion"][1]
+            back = next((i for i in range(low, len(ys)) if all(close_enough(a, b, 1e-6)
+                                                               for a, b in zip(smp[i]["pos"], home))), None)
+            signs = [s.probe("block", "at", 0, y, z)["block"] for y, z in ((1, 5), (2, 6))]
+            path = sorted({round(p["pos"][2], 2) for p in smp[:low + 1] if p["pos"][1] < 3.0})
+            s.check("A8 void over signs only (0 1 5, 0 2 6): its next move takes it below y 0 and it is put back home"
+                    " in that tick", signs == ["minecraft:standing_sign"] * 2 and ys[low] < 3.0 and below < 0
+                    and back == low + 1 and not any(p["dead"] for p in smp),
+                    {"signs": signs, "zInTheHole": path, "lowestSampledY": ys[low], "nextY": below,
+                     "homeAgainAfterTicks": None if back is None else back - low})
+        finally:
+            s.cmd("/fill -1 0 5 1 0 8 minecraft:bedrock")
+            s.cmd("/fill -1 1 5 1 2 8 minecraft:dirt")
+            s.cmd("/fill -1 3 5 1 3 8 minecraft:grass")
+        rest()
+        # A long fall: off a platform 25 blocks up (a standing hit flies 33 ticks), it stays where it landed for
+        # 30 ticks and only then walks home.
+        s.cmd("/fill 8 28 0 10 28 0 minecraft:stone")
+        try:
+            aim(8.5, 29, 0.5, -90, round(math.degrees(math.atan2(1.62, 2.0)), 3))
+            r = press()
+            s.check("A8 platform: the dummy moves onto the platform edge (10.5 29 0.5)", at(r, (10.5, 29.0, 0.5)),
+                    summary(r))
+            aim(8.5, 29, 0.5, -90, 0)
+            rest()
+            h = s.probe("practice-hit", "ticks", 100)
+            samples, hits = h["samples"], h["hits"]
+            if s.check("A8 platform: the hit landed", len(hits) == 1, len(hits)):
+                i0 = hits[0]["index"] + 1
+                home = samples[hits[0]["index"]]["pos"]
+                land, back = home_return(samples, i0, home)
+                flight = None if land is None else samples[land]["t"] - samples[hits[0]["index"]]["t"]
+                if s.check("A8 platform: the measured flight lasts more than 30 ticks", flight is not None and flight > 30,
+                           {"flightTicks": flight, "landedAt": None if land is None else samples[land]["pos"]}):
+                    spot = samples[land]["pos"]
+                    stayed = back is not None and all(
+                        all(close_enough(a, b, 0.05) for a, b in zip(samples[i]["pos"], spot)) for i in range(land, back))
+                    grounded = None if back is None else samples[back]["t"] - samples[land]["t"] + 1
+                    s.check("A8 platform: it stays where it landed for 30 ticks, then is back on the platform",
+                            stayed and grounded in (30, 31),
+                            {"groundTicksBeforeReturn": grounded, "landed": spot,
+                             "home": None if back is None else samples[back]["pos"]})
+            aim(0.5, 4, 0.5, 0, 28.37)
+            r = press()
+            s.check("the dummy moves back to the ground (0.5 4 3.5)", at(r, (0.5, 4.0, 3.5)), summary(r))
+        finally:
+            s.cmd("/fill 8 28 0 10 28 0 minecraft:air")
+        aim(0.5, 4, 0.5, 0, 0)
+        rest()
+
+        # ---- Code review round 1 (I1-I4); the dummy rests at home again before A9
+        practice_review_round1(s, cp, dummy, press, aim, gone, at, summary, rest, head_check)
+        # ---- Code review round 2 (I1): a melee hit, then a blast before the dummy's next tick
+        practice_melee_then_blast(s, rest)
+
+        # ---- A9: the Practice fireball, an arrow, TNT
+        before = dummy()["server"]["dummy"]
+        blast = s.probe("clutch-blast", 0, 0, 2.2)
+        time.sleep(0.15)
+        r = dummy()
+        d = r["server"].get("dummy")
+        s.check("A9 Practice fireball blast 1.3 blocks away: it survives at full health and is pushed",
+                d and not d["dead"] and close_enough(d["health"], d["maxHealth"], 1e-6)
+                and (abs(d["pos"][2] - before["pos"][2]) > 0.05 or abs(d["motion"][2]) > 0.05),
+                {"before": before["pos"], "after": d and d["pos"], "motion": d and d["motion"],
+                 "blastAt": blast["blastAt"]})
+        rest()
+        s.cmd("/summon Arrow 0.5 5.2 1.5 {Motion:[0.0,0.0,1.5]}")
+        time.sleep(0.2)
+        r = dummy()
+        d = r["server"].get("dummy")
+        s.check("A9 arrow: it takes the hit and survives at full health",
+                d and not d["dead"] and d["hurtResistantTime"] > 0 and close_enough(d["health"], d["maxHealth"], 1e-6),
+                d and {k: d[k] for k in ("hurtResistantTime", "health", "pos")})
+        s.cmd("/kill @e[type=Arrow]")
+        rest()
+        before = dummy()["server"]["dummy"]
+        s.cmd("/summon PrimedTnt 0.5 4 5 {Fuse:0}")
+        time.sleep(0.3)
+        r = dummy()
+        d = r["server"].get("dummy")
+        s.check("A9 TNT 1.5 blocks behind it: it survives at full health and is pushed",
+                d and not d["dead"] and close_enough(d["health"], d["maxHealth"], 1e-6)
+                and d["pos"] != before["pos"], {"before": before["pos"], "after": d and d["pos"]})
+
+        # ---- A10: Practice off, then the area put back
+        s.field(cp, False)
+        time.sleep(0.3)
+        r = dummy()
+        s.check("A10 Practice off: the dummy is gone (server, every dimension, client, tab entry)", gone(r), summary(r))
+        for c in PRACTICE_REPAIR:
+            s.cmd(c)
+        s.field(cp, True)
+        time.sleep(0.3)
+        r = dummy()
+        s.check("A10 Practice on again: no dummy comes back by itself", gone(r), summary(r))
+
+        # The owner dies (/kill): gone; the death screen's Respawn; a new player object places a new one.
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("a dummy before the owner's death", r["server"]["present"], summary(r))
+        s.cmd("/kill @p")
+        time.sleep(0.6)
+        r = dummy()
+        s.check("A10 the owner dies: the dummy is gone", gone(r) and r["server"]["owner"]["health"] <= 0,
+                dict(summary(r), ownerHealth=r["server"]["owner"]["health"]))
+        s.probe("practice-respawn")
+        time.sleep(1.5)
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A10 after respawning (a new player object) the key places a dummy again",
+                at(r, (0.5, 4.0, 3.5)) and r["server"]["dummiesInWorlds"] == 1, summary(r))
+
+        # Dimension change (B1): the owner to the End (transferPlayerToDimension, creative so the dragon cannot hurt it)
+        # and back the way vanilla leaves the End (the respawn after the credits).
+        s.cmd("/gamemode 1")
+        try:
+            s.probe("practice-travel", 1)
+            r = None
+            for _ in range(30):
+                time.sleep(0.5)
+                r = s.peek("practice-dummy")
+                if r and r["client"].get("dimension") == 1 and r["server"]["owner"]["dimension"] == 1:
+                    break
+            time.sleep(0.5)
+            r = dummy()
+            s.check("A10 dimension change (to the End): no dummy in any dimension, none on the client, no tab entry",
+                    gone(r) and r["server"]["owner"]["dimension"] == 1 and all(
+                        n == 0 for n in r["server"]["dummiesByDimension"].values()),
+                    dict(summary(r), byDimension=r["server"]["dummiesByDimension"],
+                         ownerDimension=r["server"]["owner"]["dimension"]))
+        finally:
+            practice_home(s)
+        r = dummy()
+        s.check("back in the overworld: still no dummy", gone(r) and r["server"]["owner"]["dimension"] == 0, summary(r))
+
+        # Leave and rejoin (A10): never in the save, and the reopened world (a second server) starts with none.
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("a dummy before leaving the world, seen by the client (after the End trip too)",
+                r["server"]["present"] and r["client"]["count"] == 1, summary(r))
+        tu_reopen_world(s)
+        r = dummy()
+        s.check("A10 leave and rejoin: no dummy in the reopened world (not saved), none on the client, no tab entry",
+                gone(r), summary(r))
+        aim(0.5, 4, 0.5, 0, 28.37)
+        r = press()
+        s.check("A10 the reopened world (a new server) places exactly one dummy", at(r, (0.5, 4.0, 3.5))
+                and r["server"]["dummiesInWorlds"] == 1 and r["client"]["count"] == 1, summary(r))
+
+        # Open to LAN (B1): the dummy is gone within 2 ticks and the key places nothing; leaving closes the port.
+        lan = s.probe("practice-lan")
+        try:
+            s.check("A10 LAN: the world is open to LAN", lan["public"] and lan["opened"],
+                    {k: lan.get(k) for k in ("wasPublic", "opened", "public")})
+            s.check("A10 LAN: the dummy is gone on the server within 2 ticks",
+                    lan.get("goneAfterTicks") is not None and lan["goneAfterTicks"] <= 2, lan.get("goneAfterTicks"))
+            time.sleep(0.3)
+            r = dummy()
+            s.check("A10 LAN: gone on the client too, no tab entry", gone(r), summary(r))
+            r = press()
+            s.check("A10 LAN: the key places nothing while the world is public", gone(r) and r["server"]["public"],
+                    summary(r))
+        finally:
+            tu_reopen_world(s)
+        r = dummy()
+        s.check("A10 LAN: leaving the world closed it (the reopened world is not public)",
+                not r["server"]["public"] and gone(r), {"public": r["server"]["public"]})
+    finally:
+        s.try_call("/keyhold", {"name": PRACTICE_KEY, "state": "off"})
+        s.try_call("/field", post={"path": cp, "value": str(was).lower() if isinstance(was, bool) else str(was)})
+        for c in ("/gamemode 1", "/clear @p", "/effect @p clear", "/tp @p 0.5 4 0.5 0 0") + PRACTICE_REPAIR:
+            s.try_call("/command", post={"command": c})
 
 
 # Edit HUD (A4-edithud): each module's position fields in ClientSettings (prefix + X, Y, Anchor, Scale).
@@ -4353,7 +5598,6 @@ TU_WATCH = "com.bedwarsqol.feature.TeamUpgradesWatch"
 TU_LIFE = TU_WATCH + ".LIFECYCLE"
 TU_SIDEBAR, TU_BELOW = "cobtusb", "cobtubn"
 TU_SIZES = [(854, 480), (1280, 720), (1920, 1080), (2560, 1440)]
-TU_LOCATION_WAIT = 10.0  # TeamUpgradeLifecycle.LOCATION_WAIT_MS
 TU_DEDUPE = 5.0  # TeamUpgradeState.FIRED_DEDUPE_MS
 TU_EMPTY = {"tiers": {}, "traps": []}
 
@@ -4528,7 +5772,7 @@ def smoke_team_upgrades(s, cfg):
         s.field(lay, 0)
         s.check("pregame queue: no game tracked", tu_queue(s) is None)
 
-        # An "active game" (no location in singleplayer: pending with an empty state for 10 s).
+        # An "active game" (no location in singleplayer: it stays pending, showing its own events).
         tu_board(s, True, True)
         s.check("active game: ingestion allowed", tu_call(s, "", "ingestionAllowed") is True)
         s.check("no location yet: pending", tu_call(s, "", "pending") is True)
@@ -4586,8 +5830,24 @@ def smoke_team_upgrades(s, cfg):
         st = tu_state(s) or {}
         s.check("removal line takes the trap out", st.get("traps") == [], st.get("traps"))
         tu_try(s, "/title @p clear")
+        # The free-upgrade wording counts like a purchase.
+        tu_chat(s, "&aSteve unlocked &6Maniac Miner I")
+        time.sleep(0.4)
+        tiers = (tu_state(s) or {}).get("tiers") or {}
+        s.check("unlocked line counted", tiers.get("Maniac Miner") == 1, tiers)
+        # Title first, then the name: with two different traps queued the named one goes, not the head.
+        tu_purchase(s, "Blindness Trap")
+        tu_purchase(s, "Miner Fatigue Trap")
+        time.sleep(TU_DEDUPE + 0.3)  # clear of the last trigger
+        tu_title(s, "title", "TRAP TRIGGERED!")
+        tu_title(s, "subtitle", "Your Miner Fatigue Trap has been set off!", "white")
+        time.sleep(0.4)
+        st = tu_state(s) or {}
+        s.check("title then subtitle fire the named trap, not the head", st.get("traps") == ["Blindness Trap"],
+                st.get("traps"))
+        tu_try(s, "/title @p clear")
 
-        # The shop window: one look replaces the state exactly.
+        # The shop window: one look sets everything it shows (this fixture shows all of it).
         s.probe("open-shop", "full")
         time.sleep(0.8)
         s.shot("tu-shop-window")
@@ -4627,19 +5887,20 @@ def smoke_team_upgrades(s, cfg):
         s.cmd("/scoreboard objectives setdisplay belowName")
         time.sleep(0.4)
         s.check("objective gone: nothing visible", tu_call(s, "", "visible") is None)
+        tu_purchase(s, "Cushioned Boots I")  # arrives while the game is not seen active
         tu_board(s, False, True)
         tiers = (tu_state(s) or {}).get("tiers") or {}
         s.check("objective back, same world: state kept", tiers.get("Future Upgrade") == 1, tiers)
+        s.check("purchase during the gap is kept", tiers.get("Cushioned Boots") == 1, tiers)
 
         # A world load into another game. No location in singleplayer: the old game must never show.
         tu_reopen_world(s)
         tu_board(s, True, True)  # the save keeps the objectives; adding them again is harmless
         st = tu_state(s)
         s.check("after a world load: a new, empty game", st == TU_EMPTY, st)
-        time.sleep(TU_LOCATION_WAIT + 1)
-        s.check("decided after 10 s without a location", tu_call(s, "", "pending") is False)
+        s.check("no location names this game: it stays pending", tu_call(s, "", "pending") is True)
         st = tu_state(s)
-        s.check("still empty: the previous game was dropped", st == TU_EMPTY, st)
+        s.check("still empty: the previous game never shows", st == TU_EMPTY, st)
         s.shot("tu-new-world")
 
         # Game end: VICTORY! clears, and nothing is taken in afterwards.
@@ -4888,6 +6149,10 @@ def smoke_rewind(s, cfg):
         return s.unavailable(REWIND + " is not in this build")
     on, rec, fps = cfg + ".rewind", cfg + ".rewindRecordGames", cfg + ".fpsEnabled"
     was = s.field(on).get("value"), s.field(rec).get("value"), s.field(fps).get("value")
+    # Practice Phase 4 (A11): a Practice dummy stands in the recorded world, placed after this step's own reopen.
+    dummy = s.has(PRACTICE_DUMMIES)
+    cp = cfg + ".clutchPractice"
+    was_cp = s.field(cp).get("value") if dummy else None
     acted = None
     try:
         s.field(on, True)
@@ -4896,6 +6161,18 @@ def smoke_rewind(s, cfg):
         tu_reopen_world(s)  # recording starts with a connection made while it is on
         cleared = s.probe("rewind-clear")
         s.check("cobdev's own Rewind folder starts with no closed recording", cleared.get("left") == 0, cleared)
+        if dummy:
+            # North of the player, away from the actions (stone east, chests south) and behind the swing.
+            s.field(cp, True)
+            s.cmd("/tp @p 0.5 4 0.5 180 28.37")
+            time.sleep(0.5)
+            r = practice_press(s)
+            s.check("RW a Practice dummy placed in the recorded world (0.5 4 -2.5), on the client with a tab entry",
+                    r["server"]["present"] and r["client"]["present"] and r["client"]["tabEntry"]
+                    and all(close_enough(a, b, 1e-6) for a, b in zip(r["server"]["dummy"]["pos"], (0.5, 4.0, -2.5))),
+                    {"server": r["server"].get("dummy", {}).get("pos"), "client": r["client"].get("name"),
+                     "tab": r["client"]["tabEntry"]})
+            s.cmd("/tp @p 0.5 4 0.5 0 0")
         # RWW 3b (Rev 3 amendment 1): survival, hotbar slot 2 holding a sword, one swing, so the watched
         # recording has a held item, a selected slot, hearts and a swing to compare.
         watch = s.has(REWIND_PLAYBACK, "open")
@@ -4928,6 +6205,11 @@ def smoke_rewind(s, cfg):
         time.sleep(0.5)
         if watch:
             s.cmd("/gamemode 1")  # the smoke save stays creative for every other step
+        if dummy:
+            d = s.probe("practice-dummy")
+            s.check("RW the dummy is still in the world (server, client, tab entry) when the recording ends",
+                    d["server"]["present"] and d["client"]["present"] and d["client"]["tabEntry"],
+                    {"server": d["server"].get("dummy", {}).get("pos"), "client": d["client"].get("present")})
         s.call("/world", {"leave": "1"}, timeout=90)
         r = rewind_latest(s)
         s.check("leaving the world closed one recording", r.get("found") and r.get("closed") == 1, r)
@@ -4948,6 +6230,8 @@ def smoke_rewind(s, cfg):
         s.field(on, was[0])
         s.field(rec, was[1])
         s.field(fps, was[2])
+        if dummy:
+            s.field(cp, was_cp)
         tu_save(s, cfg)
 
 
@@ -5685,6 +6969,35 @@ def ffprobe_json(path):
         return None
 
 
+def rwe_frame(path, index, w, h):
+    """Frame `index` of an MP4 as w*h*3 RGB bytes (ffmpeg), or None."""
+    exe = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+    try:
+        p = subprocess.run([exe, "-v", "error", "-i", path, "-vf", "select=eq(n\\,%d)" % index, "-frames:v", "1",
+                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout if p.returncode == 0 and len(p.stdout) == w * h * 3 else None
+
+
+def rwe_frame_diff(a, b):
+    """(mean absolute difference 0-255 of two equal-size RGB frames, b is one colour), sampled every 7th byte."""
+    if not a or not b or len(a) != len(b):
+        return None, None
+    sa, sb = a[::7], b[::7]
+    return sum(abs(x - y) for x, y in zip(sa, sb)) / float(len(sa)), min(sb) == max(sb)
+
+
+def rwe_presenter(s):
+    """Who shows the picture now (rewind-export-gl): direct = Slipstream presents the main framebuffer itself."""
+    return (s.peek("rewind-export-gl") or {}).get("presenter")
+
+
+def rwe_all_direct(samples):
+    """The export checks that must run on Slipstream's direct presentation: every sample, or they fail."""
+    return bool(samples) and all(x == "direct" for x in samples)
+
+
 def rwe_streams(info):
     v = next((x for x in (info or {}).get("streams", []) if x.get("codec_type") == "video"), {})
     a = next((x for x in (info or {}).get("streams", []) if x.get("codec_type") == "audio"), {})
@@ -5880,6 +7193,49 @@ def smoke_rewind_export_pipeline(s, cfg, mode):
                     re.match(r"^(.+ - )?\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}( \(\d+\))?\.mp4$", files_a[0])
                     is not None, files_a[0])
         st_b, lines_b, files_b = rwe_export(s, base)
+        # the presented preview advances with the frames: two shots of one export, the second once the frame log's
+        # camera pose has changed (this stretch holds the fixture's turn), differ in the top of the preview
+        adv = {"pres": []}
+
+        def advancing():
+            def last():
+                fr = rwe_state(s, "frames").get("frames") or []
+                return fr[-1] if fr else {}
+            until = time.time() + 120
+            while time.time() < until and not last():
+                time.sleep(0.05)
+            adv["pres"].append(rwe_presenter(s))
+            s.probe("rewind-export-shot", "rwe", "preview-a", "window")
+            l0 = last()
+            while time.time() < until:
+                l1 = last()
+                if l1.get("i") != l0.get("i") and l1.get("pose") != l0.get("pose"):
+                    adv["moved"] = [l0.get("i"), l1.get("i")]
+                    break
+                if not (rwe_state(s).get("export") or {}).get("active"):
+                    break
+                time.sleep(0.03)
+            s.probe("rewind-export-shot", "rwe", "preview-b", "window")
+            adv["active"] = (rwe_state(s).get("export") or {}).get("active")
+            adv["pres"].append(rwe_presenter(s))
+
+        g_adv = s.probe("rewind-export-gl")
+        adv["pres"].append(g_adv.get("presenter"))
+        st_c, _, _ = rwe_export(s, base, on_running=advancing)
+        adv["pres"].append(rwe_presenter(s))
+        dw, dh = g_adv.get("displayWidth") or 0, g_adv.get("displayHeight") or 0
+        fit = min(dw / 1920.0, dh / 1080.0)
+        top = [(dw - 1920 * fit) / 2, (dh - 1080 * fit) / 2, 1920 * fit, 1080 * fit * 0.3]  # the preview's top 30%
+        spike_dir = os.path.join(EXPORTS, "spike", "rwe")
+        moved_px = rwu_changed(os.path.join(spike_dir, "preview-a.png"), os.path.join(spike_dir, "preview-b.png"),
+                               top, 1, inside=True)
+        s.check("U5 the presented preview advances: two shots of one export, the camera pose changed between them, "
+                "differ in the preview's top 30%", st_c.get("outcome") == "done" and bool(adv.get("moved"))
+                and adv.get("active") is True and moved_px is not None and moved_px >= 500,
+                {"frames": adv.get("moved"), "changedPx": moved_px, "stillRunningAtSecondShot": adv.get("active"),
+                 "outcome": st_c.get("outcome")})
+        s.check("U5 the advancing preview ran on Slipstream's direct presentation (game windowed and visible)",
+                rwe_all_direct(adv["pres"]), {"presenter": adv["pres"]})
         diff = rwx_k7(lines_a, lines_b)
         s.check("P2 two exports give equal frame logs (P, ticks, partial, pose, HUD digest, view, screen)",
                 st_b.get("outcome") == "done" and not diff, {"differ": diff[:10], "frames": len(lines_a)})
@@ -5914,13 +7270,28 @@ def smoke_rewind_export_pipeline(s, cfg, mode):
 
         # 5: the route forced to WINDOW: the window's own size, rounded down to even
         g = s.probe("rewind-export-gl")
-        st5, _, f5 = rwe_export(s, dict(base, route="window"))
+        pres5 = [g.get("presenter")]
+        st5, _, f5 = rwe_export(s, dict(base, route="window"), on_running=lambda: pres5.append(rwe_presenter(s)))
+        pres5.append(rwe_presenter(s))
         v5, _ = rwe_streams(ffprobe_json(os.path.join(RWE_DIR, f5[0])) if f5 else None)
         ww, wh = (g.get("displayWidth") or 0) & ~1, (g.get("displayHeight") or 0) & ~1
         s.check("P9 forced WINDOW: the file is the window's even size %dx%d" % (ww, wh),
                 st5.get("outcome") == "done" and v5.get("width") == ww and v5.get("height") == wh
                 and st5.get("route") == "WINDOW", {"outcome": st5.get("outcome"), "size": "%sx%s" % (
                     v5.get("width"), v5.get("height")), "route": st5.get("route")})
+        # the WINDOW file holds the recording's frames and nothing of the window picture (the panel and its key are
+        # drawn into the same buffer the route reads): its middle frame equals an OWN export's at the window's size
+        st5o, _, f5o = rwe_export(s, dict(base, width=ww, height=wh))
+        mid5 = int(st5.get("frames") or 0) // 2
+        fr_w = rwe_frame(os.path.join(RWE_DIR, f5[0]), mid5, ww, wh) if f5 else None
+        fr_o = rwe_frame(os.path.join(RWE_DIR, f5o[0]), mid5, ww, wh) if f5o else None
+        mean5, flat5 = rwe_frame_diff(fr_o, fr_w)
+        s.check("P9 forced WINDOW: frame %d equals the OWN export's at %dx%d (mean <= 2/255), not one colour, no panel"
+                % (mid5, ww, wh), st5o.get("outcome") == "done" and mean5 is not None and mean5 <= 2.0
+                and flat5 is False, {"mean": mean5, "oneColour": flat5, "own": st5o.get("outcome"),
+                                     "decoded": [fr_o is not None, fr_w is not None]})
+        s.check("P9 ran on Slipstream's direct presentation (game windowed and visible) before, during and after",
+                rwe_all_direct(pres5), {"presenter": pres5})
 
         # 6: cancelled at about half: no file
         long_spec = dict(base, endUs=start + 8000000)
@@ -6020,8 +7391,8 @@ def rwu_click(s, r, settle=0.4):
 
 
 def rwu_shot(s, name, window=False):
-    """A shot of the last frame (or, with window, of what the window shows: an export draws its preview and key into
-    the window only) copied to RWU_SHOTS."""
+    """A shot of the last frame (or, with window, of the picture handed to presentation, where an export draws its
+    preview and key) copied to RWU_SHOTS."""
     os.makedirs(RWU_SHOTS, exist_ok=True)
     dst = os.path.join(RWU_SHOTS, "%s-%s.png" % (s.report["mode"], name))
     if window:
@@ -6033,6 +7404,61 @@ def rwu_shot(s, name, window=False):
     shutil.copyfile(path, dst)
     s.step.setdefault("results", {}).setdefault("shots", []).append(dst)
     return dst
+
+
+def rwu_changed(path_a, path_b, rect, scale, inside):
+    """How many pixels (every 2nd in x and y) differ by more than 24 between two shots of one size, inside the GUI
+    rect [x, y, w, h] (scaled to pixels) or outside it; None when a shot is missing or the sizes differ."""
+    try:
+        a, b = load_png(path_a), load_png(path_b)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not rect or a[0] != b[0] or a[1] != b[1] or scale <= 0:
+        return None
+    x0, y0 = int(rect[0] * scale), int(rect[1] * scale)
+    x1, y1 = int((rect[0] + rect[2]) * scale), int((rect[1] + rect[3]) * scale)
+    n = 0
+    for y in range(0, a[1], 2):
+        for x in range(0, a[0], 2):
+            if (x0 <= x < x1 and y0 <= y < y1) != inside:
+                continue
+            p, q = px(a, x, y), px(b, x, y)
+            if max(abs(p[0] - q[0]), abs(p[1] - q[1]), abs(p[2] - q[2])) > 24:
+                n += 1
+    return n
+
+
+def rwu_fill_width(path_a, path_b, rect, scale):
+    """The key's filled width in pixels in two shots: (columns of a, columns of b) of the GUI rect [x, y, w, h] whose
+    mean luma is above the midpoint of the darkest and lightest column of both shots (the fill is the light part);
+    None when a shot is missing, the sizes differ or the key is one shade in both."""
+    try:
+        a, b = load_png(path_a), load_png(path_b)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not rect or a[0] != b[0] or a[1] != b[1] or scale <= 0:
+        return None
+    x0, y0 = max(0, int(rect[0] * scale)), max(0, int(rect[1] * scale))
+    x1, y1 = min(a[0], int((rect[0] + rect[2]) * scale)), min(a[1], int((rect[1] + rect[3]) * scale))
+    if x1 <= x0 or y1 <= y0:
+        return None
+
+    def columns(img):
+        out = []
+        for x in range(x0, x1):
+            t = 0
+            for y in range(y0, y1):
+                p = px(img, x, y)
+                t += 299 * p[0] + 587 * p[1] + 114 * p[2]
+            out.append(t / (1000.0 * (y1 - y0)))
+        return out
+
+    ca, cb = columns(a), columns(b)
+    lo, hi = min(ca + cb), max(ca + cb)
+    if hi - lo < 24:
+        return None
+    mid = (lo + hi) / 2.0
+    return sum(1 for v in ca if v > mid), sum(1 for v in cb if v > mid)
 
 
 def rwu_export(s, ui, on_running=None, timeout=300):
@@ -6169,7 +7595,7 @@ def smoke_rewind_export_ui(s, cfg, mode):
         time.sleep(0.6)
         ui = rwu_until(s, lambda u: u.get("handle1") and u.get("panel"))
 
-        # U3: a drag of the end handle moves it and never seeks
+        # U3: a drag of the end handle moves it, and the picture is the range's last frame
         h0, h1 = ui["handle0"], ui["handle1"]
         before = ui.get("range")
         x0, x1, y = h0[0] + h0[2] / 2, h1[0] + h1[2] / 2, int(h1[1] + h1[3] / 2)
@@ -6181,9 +7607,9 @@ def smoke_rewind_export_ui(s, cfg, mode):
         time.sleep(0.4)
         ui = rwu_until(s, lambda u: u.get("range") and u["range"][1] < before[1])
         after = ui.get("range") or before
-        s.check("U3 dragging the end handle moves the end only, at least 1 s after the start, and does not seek",
+        s.check("U3 dragging the end handle moves the end only, at least 1 s after the start, and shows its last frame",
                 after[0] == before[0] and before[1] > after[1] >= after[0] + 1000000
-                and ui.get("playheadUs") == playhead and ui.get("paused") is True,
+                and after[1] - 100000 <= ui.get("playheadUs", -1) < after[1] and ui.get("paused") is True,
                 {"before": before, "after": after, "playheadUs": [playhead, ui.get("playheadUs")]})
         rwu_shot(s, "handle-drag")
 
@@ -6220,7 +7646,38 @@ def smoke_rewind_export_ui(s, cfg, mode):
 
         # U5: the key fills while the window shows the frames; then Open Folder (not pressed)
         ui = rwu_ui(s)
-        st_x, new, prog, mid = rwu_export(s, ui, on_running=lambda: rwu_shot(s, "progress", window=True))
+        gl0 = s.probe("rewind-export-gl")
+        pres = [gl0.get("presenter")]
+        shots = {"pre": rwu_shot(s, "pre-export", window=True)}
+
+        def running():
+            pres.append(rwe_presenter(s))
+            shots["a"] = rwu_shot(s, "progress", window=True)
+            p0 = float((rwe_state(s).get("export") or {}).get("progress") or 0)
+            until = time.time() + 10
+            while time.time() < until:
+                e = rwe_state(s).get("export") or {}
+                if not e.get("active") or float(e.get("progress") or 0) >= p0 + 0.1:
+                    break
+                time.sleep(0.05)
+            shots["b"] = rwu_shot(s, "progress-2", window=True)
+            shots["active"] = (rwe_state(s).get("export") or {}).get("active")
+            pres.append(rwe_presenter(s))
+
+        st_x, new, prog, mid = rwu_export(s, ui, on_running=running)
+        pres.append(rwe_presenter(s))
+        # what is handed to presentation (any presenter shows it): mid-export it is the preview, not the viewer's last
+        # frame, and the key's fill moves between two shots of one export
+        px_scale = (gl0.get("displayWidth") or 0) / float((ui.get("gui") or [0])[0] or 1)
+        outside = rwu_changed(shots.get("pre"), shots.get("a"), ui.get("panel"), px_scale, inside=False)
+        fill = rwu_fill_width(shots.get("a"), shots.get("b"), ui.get("key"), px_scale)
+        s.check("U5 mid-export the presented picture shows the preview (it differs from the viewer's outside the panel)",
+                outside is not None and outside >= 200, {"changedOutsidePanel": outside})
+        s.check("U5 the key's filled width is wider in the later of two shots of one export, in the presented picture",
+                fill is not None and fill[1] >= fill[0] + 2 and shots.get("active") is True,
+                {"filledPx": fill, "stillRunningAtSecondShot": shots.get("active")})
+        s.check("U5 ran on Slipstream's direct presentation (game windowed and visible) before, during and after",
+                rwe_all_direct(pres), {"presenter": pres})
         ui = rwu_until(s, lambda u: u.get("screen") == "RewindViewerScreen" and u.get("keyState") == "OPEN_FOLDER",
                        timeout=30)
         s.check("U5 while it runs the export screen is current and the key fills",
@@ -7154,6 +8611,9 @@ def cmd_smoke(args):
     elif args.only == "rewind" and not args.boot_only:
         steps += [lambda: smoke_world(s), lambda: cfg_box.setdefault("cfg", find_config(s)),
                   lambda: smoke_rewind(s, cfg_box.get("cfg"))]
+    elif args.only == "spotify" and not args.boot_only:
+        steps += [lambda: smoke_world(s), lambda: cfg_box.setdefault("cfg", find_config(s)),
+                  lambda: smoke_spotify(s, cfg_box.get("cfg"))]
     elif args.only == "split" and not args.boot_only:
         steps += [lambda: smoke_world(s), lambda: cfg_box.setdefault("cfg", find_config(s)),
                   lambda: smoke_split(s, cfg_box.get("cfg"), mode)]
@@ -7168,7 +8628,9 @@ def cmd_smoke(args):
                   lambda: smoke_hud(s, cfg_box.get("cfg")),
                   lambda: smoke_hud_look(s, cfg_box.get("cfg"), lambda: restart(wt, args, stage=False)),
                   lambda: smoke_overlays(s, cfg_box.get("cfg"))] + overlay_steps(s, cfg_box) + [
+                  lambda: smoke_spotify(s, cfg_box.get("cfg")),
                   lambda: smoke_clutch(s, cfg_box.get("cfg")),
+                  lambda: smoke_practice(s, cfg_box.get("cfg")),
                   lambda: smoke_team_upgrades(s, cfg_box.get("cfg")),
                   lambda: smoke_team_upgrades_look(s, cfg_box.get("cfg"), mode),
                   lambda: smoke_edithud(s, cfg_box.get("cfg"), mode),
@@ -7182,6 +8644,14 @@ def cmd_smoke(args):
             steps = steps[:1] + [lambda: smoke_world(s),
                                  lambda: cfg_box.setdefault("cfg", find_config(s)),
                                  lambda: smoke_motion_blur(s, cfg_box.get("cfg"))]
+        elif args.only == "clutch":
+            steps = steps[:1] + [lambda: smoke_world(s),
+                                 lambda: cfg_box.setdefault("cfg", find_config(s)),
+                                 lambda: smoke_clutch(s, cfg_box.get("cfg"))]
+        elif args.only == "practice":
+            steps = steps[:1] + [lambda: smoke_world(s),
+                                 lambda: cfg_box.setdefault("cfg", find_config(s)),
+                                 lambda: smoke_practice(s, cfg_box.get("cfg"))]
     for step in steps:
         try:
             step()
@@ -7213,7 +8683,20 @@ def cmd_smoke(args):
 # -------------------------------------------------------------------------------- self-test
 
 def cmd_selftest(args):
-    """Checks that need no game: the bridge's refusal rules, image helpers, launch.cfg rewriting, jar check."""
+    """Checks that need no game: the bridge's refusal rules, the agent's request guard (pure rule and a real HTTP
+    server running the agent's handler), image helpers, launch.cfg rewriting, jar check."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = [os.path.join(r, n) for r, _, fs in os.walk(agent_src()) for n in fs if n.endswith(".java")]
+        src += [os.path.join(HERE, "agent", "test", "cobdev", n) for n in ("GuardTest.java", "DevAgentHttpTest.java")]
+        p = subprocess.run([JAVA_HOME + "/bin/javac", "--release", "8", "-nowarn", "-Xlint:-options", "-d", tmp] + src,
+                           capture_output=True, text=True)
+        if p.returncode != 0:
+            die("agent test compile failed:\n" + p.stdout + p.stderr)
+        for test in ("cobdev.GuardTest", "cobdev.DevAgentHttpTest"):
+            p = subprocess.run([JAVA_HOME + "/bin/java", "-cp", tmp, test], capture_output=True, text=True)
+            print((p.stdout + p.stderr).strip())
+            if p.returncode != 0:
+                sys.exit(1)
     with tempfile.TemporaryDirectory() as tmp:
         src = [os.path.join(HERE, "bridge", "src", "cobdev", "bridge", n) for n in ("Policy.java", "Refused.java")]
         src.append(os.path.join(HERE, "bridge", "test", "cobdev", "bridge", "PolicyTest.java"))
@@ -7243,7 +8726,7 @@ def build_parser():
         p.set_defaults(fn=fn)
         return p
 
-    add("setup", cmd_setup, "one-time: check JDK 25, build devagent.jar, fetch pinned mods, install start.sh")
+    add("setup", cmd_setup, "one-time: check JDK 25, build the dev agent jar, fetch pinned mods, install start.sh")
     p = add("stage", cmd_stage, "build this worktree's ornithe/ client and stage it for the next game start")
     p.add_argument("--prod", action="store_true", help="the release jar in a production Fabric layout")
     p = add("swap", cmd_swap, "compile and hot-swap changed classes into the running game (dev mode)")
@@ -7324,18 +8807,21 @@ def build_parser():
     p.add_argument("--raw", action="store_true", help="hold the key's keyboard state, never the binding (also"
                                                       " key.forward/left/back/right/jump)")
     p = add("probe", cmd_probe, "named singleplayer probe: fov, hurt, player, block DX DY DZ [ID],"
-                                " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE],"
-                                " split-diag MARK;"
+                                " clutch-blast DX DY DZ, use-item [ITEM], open-shop FIXTURE, hud-boxes, sheet-node ID [TYPE], sheet-texts,"
+                                " split-diag MARK; practice-dummy, practice-hit [sprint] [again] [ticks N]|burst N,"
+                                " practice-travel 1|0, practice-lan, practice-respawn, practice-chunk X Z, practice-pickups,"
+                                " practice-combo blast|both DX DY DZ;"
                                 " overlay items: overlay-boxes,"
                                 " chat-fixture overlays, chat-clear, chat-open, chat-at GX GY, chat-click GX GY,"
                                 " tab-header-footer H F|clear, place-item ID X Y, chat-heights F U|restore,"
-                                " chat-defaults; Rewind (no world needed): rewind-latest, rewind-clear; Rewind watch: rewind-watch-swing,"
+                                " chat-defaults; Spotify: spotify-song playing|paused|none TITLE ARTIST [VOLUME [quiet]],"
+                                " spotify-sent, spotify-end; Rewind (no world needed): rewind-latest, rewind-clear; Rewind watch: rewind-watch-swing,"
                                 " rewind-watch-open, -state, -seek, -play-to, -snapshot, -quit, -stage;"
                                 " motion blur: mb-record [watch|log], mb-turn FROM TO DEG/S,"
                                 " mb-pose YAW PITCH, mb-shot [stopTurn]")
     p.add_argument("name")
     p.add_argument("args", nargs="*")
-    p = add("smoke", cmd_smoke, "in-game smoke checks (PLAN A3-A6, HUD look, Clutch, Team Upgrades, Edit HUD,"
+    p = add("smoke", cmd_smoke, "in-game smoke checks (PLAN A3-A6, HUD look, Practice, Team Upgrades, Edit HUD,"
                                 " Motion Blur),"
                                 " report in ~/.cache/cobdev/smoke")
     p.add_argument("--prod", action="store_true", help="boot the release jar in the production layout")
@@ -7343,11 +8829,13 @@ def build_parser():
     p.add_argument("--no-stage", action="store_true", help="use what is running if it is already this mode")
     p.add_argument("--keep", action="store_true", help="after --prod, leave the game in prod mode")
     p.add_argument("--only", choices=["overlays", "team-upgrades", "rewind", "motion-blur", "rewind-export-spike",
-                                      "rewind-export", "rewind-export-k11", "rewind-export-ui", "split"],
+                                      "rewind-export", "rewind-export-k11", "rewind-export-ui", "split", "clutch",
+                                      "practice", "spotify"],
                    help="boot, world, then only these steps (overlays: OV-*; team-upgrades: TU, TU-look;"
                         " rewind: RW, RWW, RWW-time; motion-blur: MB, MB-cut, MB-still, MB-turn;"
                         " rewind-export-spike: RWX; rewind-export: RWE then RWU; rewind-export-k11: RWX-K11;"
-                        " rewind-export-ui: RWU; split: SP, dev mode only)")
+                        " rewind-export-ui: RWU; split: SP, dev mode only; clutch: A2-clutch, Practice;"
+                        " practice: PR, the Practice dummy; spotify: SY, the Spotify card with a made-up song)")
     add("selftest", cmd_selftest, "checks that need no game (refusal rules, helpers, jar check)")
     p = add("jarcheck", cmd_jarcheck, "prove the release jar carries no bridge or dev runtime mods")
     p.add_argument("jar", nargs="?")

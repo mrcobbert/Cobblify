@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * The sounds of one export's range, in start order (Rewind Export PLAN Solution 3; TASK S2).
  *
- * <p>Only sounds starting in {@code [startUs, endUs)} are kept: nothing from the seek or the pre-roll before the range,
- * nothing at or after its end. A distance-delayed sound starts {@code delay x 50 ms} after the moment it was played.
+ * <p>Only sounds starting in {@code [startUs, endUs)} are kept: nothing at or after the range's end, and nothing from
+ * before {@code startUs}, which the export puts {@code ExportPlan.SOUND_LEAD_US} before its range. A distance-delayed sound starts {@code delay x 50 ms} after the moment it was played.
  * Sounds are mixed span by span, so {@link #takeBefore} hands each one out once.
  *
  * <p>Not thread-safe; the client thread logs and takes.
@@ -26,7 +26,7 @@ public final class SoundLog {
     private int undecodable;
 
     /**
-     * @param startUs the range start (frame 0's time)
+     * @param startUs the earliest start kept
      * @param endUs   the selected range end (the sound track's end)
      */
     public SoundLog(long startUs, long endUs) {

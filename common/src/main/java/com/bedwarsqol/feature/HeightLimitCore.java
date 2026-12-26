@@ -278,11 +278,6 @@ public final class HeightLimitCore {
         return okY;
     }
 
-    /** Lowest Y Hypixel refused with the height-limit line this game, or {@code Integer.MAX_VALUE}. */
-    public int observedDeniedY() {
-        return deniedY;
-    }
-
     public int learnedCount() {
         return learned.size();
     }

@@ -18,6 +18,7 @@ import com.bedwarsqol.hud.TextModules;
 import com.bedwarsqol.rewind.ExtCodec;
 import com.bedwarsqol.rewind.HudCapture;
 import com.bedwarsqol.rewind.RewindFormat;
+import com.bedwarsqol.spotify.SongState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.settings.GameSettings;
@@ -154,6 +155,32 @@ public class HudPlaybackTest {
             return hud(us, codec.end());
         }
 
+        /** An on-screen record of {@code module} with the smallest body its shape decodes. */
+        Rec smallest(long us, int module) {
+            codec.beginHud(module, RewindFormat.HUD_FLAG_ON_SCREEN);
+            switch (HudModel.shape(module)) {
+                case HudModel.SHAPE_NONE:
+                    break;
+                case HudModel.SHAPE_INT:
+                    codec.putVarInt(1);
+                    break;
+                case HudModel.SHAPE_INT2:
+                    codec.putVarInt(1).putVarInt(2);
+                    break;
+                case HudModel.SHAPE_TEXT:
+                    codec.putString("1");
+                    break;
+                case HudModel.SHAPE_ROWS:
+                case HudModel.SHAPE_LINES:
+                case HudModel.SHAPE_TEAM:
+                    codec.putVarInt(0);
+                    break;
+                default:
+                    throw new AssertionError("module " + module + " has a shape this helper does not know");
+            }
+            return hud(us, codec.end());
+        }
+
         Rec input(long us, int keys) {
             b.addEncoded(0, us, RewindFormat.TAG_INPUT, codec.buffer(), codec.input(keys));
             return this;
@@ -260,6 +287,8 @@ public class HudPlaybackTest {
                 BedwarsHudRenderer.KEYSTROKES_HUD}) {
             assertTrue(id + " was on screen", src.shows(id));
         }
+        assertFalse("never in a recording", src.shows(BedwarsHudRenderer.SPOTIFY_HUD));
+        assertFalse(src.song().visible());
         assertEquals(text(TextModules.fps(144)), text(src.textRuns(null, BedwarsHudRenderer.FPS_HUD)));
         assertEquals(text(TextModules.cps(7, 3)), text(src.textRuns(null, BedwarsHudRenderer.CPS_HUD)));
         assertEquals(text(TextModules.ping("27")), text(src.textRuns(null, BedwarsHudRenderer.PING_HUD)));
@@ -368,6 +397,32 @@ public class HudPlaybackTest {
         assertEquals("red", global.guiAccent);
         assertEquals(GuiTheme.FONT_MINECRAFT, global.guiFont);
         assertSame(global, HudSettings.active());
+    }
+
+    /**
+     * The source reads the record of every HUD module the format names, whatever its number (13-15 are the vanilla
+     * overlays, so the next module is 16). The walk covers a module added later.
+     */
+    @Test
+    public void everyModuleWithAShapeIsReadBack() {
+        Rec rec = new Rec().baseSettings(10 * MS);
+        int modules = 0;
+        for (int m = RewindFormat.HUD_POTION; m <= RewindFormat.HUD_LAST; m++) {
+            if (HudModel.shape(m) < 0) continue;
+            rec.smallest(100 * MS, m);
+            modules++;
+        }
+        assertTrue(modules >= 12);
+        RecordedHudSource src = new RecordedHudSource();
+        src.at(rec.track(), 0, 50 * MS);
+        for (int m = RewindFormat.HUD_POTION; m <= RewindFormat.HUD_LAST; m++) {
+            assertFalse(RewindFormat.hudModuleName(m) + " before its record", src.shows(RewindFormat.hudModuleName(m)));
+        }
+        src.at(rec.track(), 0, 200 * MS);
+        for (int m = RewindFormat.HUD_POTION; m <= RewindFormat.HUD_LAST; m++) {
+            assertEquals(RewindFormat.hudModuleName(m), HudModel.shape(m) >= 0,
+                    src.shows(RewindFormat.hudModuleName(m)));
+        }
     }
 
     /** No SETTINGS record (not a v2 HUD recording): nothing to draw with. */
@@ -744,6 +799,7 @@ public class HudPlaybackTest {
         @Override public List<TeamUpgradeRows.Row> teamUpgradesRows(TeamUpgradeRows.Layout layout) { return Collections.emptyList(); }
         @SuppressWarnings("rawtypes") @Override public List sessionLines() { return Collections.emptyList(); } // Line is package-private
         @Override public List<TextModules.Seg> textRuns(Minecraft mc, String id) { return in.textRuns(mc, id); }
+        @Override public SongState song() { return in.song(); }
         @Override public boolean[] keyStates(Minecraft mc) { return in.keyStates(mc); }
         @Override public KeyFade keyFade(int cap) { return in.keyFade(cap); }
         @Override public long now() { return in.now(); }

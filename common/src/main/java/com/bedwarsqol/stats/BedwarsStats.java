@@ -3,16 +3,7 @@ package com.bedwarsqol.stats;
 import java.util.Collections;
 import java.util.List;
 
-public final class BedwarsStats {
-
-    public enum State { OK, NEVER_PLAYED, NICKED, ERROR }
-
-    /**
-     * Whether this account's rank is known to be elevated (can use /nick), known not to be, or
-     * unknown. Used as the denick rank backstop. UNKNOWN forces a fresh lookup rather than a reject,
-     * so a warm/old cache entry that predates rank-code persistence is never falsely rejected.
-     */
-    public enum RankProvenance { ELEVATED, NON_ELEVATED, UNKNOWN }
+public final class BedwarsStats implements PlayerStats {
 
     /** The six raw Bedwars counters for one mode (or overall) plus derived ratios. */
     public static final class ModeStats {
@@ -46,7 +37,7 @@ public final class BedwarsStats {
         }
     }
 
-    public final State state;
+    public final StatsState state;
     public final String displayName;
     /** Real Bedwars star (level); 0 when not known. Present only on fallback-served lookups. */
     public final int bedwarsLevel;
@@ -79,7 +70,7 @@ public final class BedwarsStats {
     /** Community-reported Urchin tags (in-memory only, never persisted); unmodifiable, never null. */
     public final List<UrchinTag> urchinTags;
 
-    private BedwarsStats(State state, String displayName, int bedwarsLevel,
+    private BedwarsStats(StatsState state, String displayName, int bedwarsLevel,
                          String rankPrefix, String rankCode, ModeStats overall, ModeStats solo,
                          ModeStats doubles, ModeStats threes, ModeStats fours, List<UrchinTag> urchinTags) {
         this.urchinTags = urchinTags == null
@@ -108,31 +99,38 @@ public final class BedwarsStats {
     }
 
     public static BedwarsStats nicked() {
-        return new BedwarsStats(State.NICKED, null, 0, "", null, null, null, null, null, null, null);
+        return new BedwarsStats(StatsState.NICKED, null, 0, "", null, null, null, null, null, null, null);
     }
 
     public static BedwarsStats error() {
-        return new BedwarsStats(State.ERROR, null, 0, "", null, null, null, null, null, null, null);
+        return new BedwarsStats(StatsState.ERROR, null, 0, "", null, null, null, null, null, null, null);
     }
 
     public static BedwarsStats neverPlayed(String displayName) {
-        return new BedwarsStats(State.NEVER_PLAYED, displayName, 0, "", null, null, null, null, null, null, null);
+        return new BedwarsStats(StatsState.NEVER_PLAYED, displayName, 0, "", null, null, null, null, null, null, null);
     }
 
     public static BedwarsStats ok(String displayName, String rankPrefix,
                                   String rankCode, ModeStats overall, ModeStats solo, ModeStats doubles,
                                   ModeStats threes, ModeStats fours) {
-        return new BedwarsStats(State.OK, displayName, 0, rankPrefix, rankCode,
+        return new BedwarsStats(StatsState.OK, displayName, 0, rankPrefix, rankCode,
                 overall, solo, doubles, threes, fours, null);
     }
+
+    @Override public StatsState state() { return state; }
+    @Override public String displayName() { return displayName; }
+    @Override public String rankPrefix() { return rankPrefix; }
+    @Override public String rankCode() { return rankCode; }
+    @Override public List<UrchinTag> urchinTags() { return urchinTags; }
 
     /**
      * Elevation of this account's rank for the denick backstop. Only an {@code OK} account with a
      * known rank code yields ELEVATED/NON_ELEVATED; a null code (old cache / non-OK) is UNKNOWN so
      * the caller refetches rather than falsely rejecting a warm elevated entry.
      */
+    @Override
     public RankProvenance rankProvenance() {
-        if (state != State.OK) return RankProvenance.UNKNOWN;
+        if (state != StatsState.OK) return RankProvenance.UNKNOWN;
         if (rankCode == null) return RankProvenance.UNKNOWN;
         if (rankCode.isEmpty()) return RankProvenance.NON_ELEVATED; // fetched, rankless (Default)
         return HypixelRanks.isElevated(rankCode)
@@ -140,6 +138,7 @@ public final class BedwarsStats {
     }
 
     /** A copy carrying {@code tags} (Urchin resolution merge). Preserves all stats fields. */
+    @Override
     public BedwarsStats withUrchinTags(List<UrchinTag> tags) {
         return new BedwarsStats(state, displayName, bedwarsLevel, rankPrefix, rankCode,
                 overall, solo, doubles, threes, fours, tags);
@@ -151,12 +150,13 @@ public final class BedwarsStats {
      * states or a non-positive/unchanged level.
      */
     public BedwarsStats withLevel(int level) {
-        if (state != State.OK || level <= 0 || level == bedwarsLevel) return this;
+        if (state != StatsState.OK || level <= 0 || level == bedwarsLevel) return this;
         return new BedwarsStats(state, displayName, level, rankPrefix, rankCode,
                 overall, solo, doubles, threes, fours, urchinTags);
     }
 
     /** The highest-severity active Urchin tag at {@code nowMs}, or null when there is none. */
+    @Override
     public UrchinTag priorityUrchinTag(long nowMs) {
         return UrchinTag.priority(urchinTags, nowMs);
     }
@@ -213,7 +213,7 @@ public final class BedwarsStats {
     public String formatForNametag(BedwarsMode mode, boolean showRank, boolean labelMode) {
         // A transient fetch failure renders nothing (like a still-loading player) — see specialLabel;
         // falling through would paint a real player as a misleading "FKDR 0.00" for the error TTL.
-        if (state == State.ERROR) return null;
+        if (state == StatsState.ERROR) return null;
         String special = specialLabel();
         if (special != null) return special;
         ModeStats m = statsFor(mode);
@@ -232,7 +232,7 @@ public final class BedwarsStats {
 
     /** Tab-list cell; the same {@code labelMode} rule as {@link #formatForNametag(BedwarsMode, boolean, boolean)}. */
     public String formatForTab(BedwarsMode mode, boolean showRank, boolean labelMode) {
-        if (state == State.ERROR) return null; // same render-nothing contract as formatForNametag
+        if (state == StatsState.ERROR) return null; // same render-nothing contract as formatForNametag
         String special = specialLabel();
         if (special != null) return special;
         ModeStats m = statsFor(mode);
@@ -254,12 +254,12 @@ public final class BedwarsStats {
      * it can be spliced straight in front of the rank tag.
      */
     public String chatBracket(BedwarsMode mode, boolean labelMode) {
-        if (state == State.OK) {
+        if (state == StatsState.OK) {
             double v = statsFor(mode).fkdr;
             String label = labelFor(mode, labelMode);
             return "§7[" + (label == null ? "" : label + " ") + fkdrColor(v) + fmt2(v) + "§7]§r ";
         }
-        if (state == State.NEVER_PLAYED) return "§7[New]§r ";
+        if (state == StatsState.NEVER_PLAYED) return "§7[New]§r ";
         return "";
     }
 

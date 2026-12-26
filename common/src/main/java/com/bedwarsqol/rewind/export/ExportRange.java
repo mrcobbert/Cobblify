@@ -6,8 +6,8 @@ package com.bedwarsqol.rewind.export;
  *
  * <ul>
  *   <li>The handles start {@value #BEFORE_US} us before and {@value #AFTER_US} us after a point ({@link #around}):
- *       the marker last jumped to in this viewing, else the playhead ({@link #forViewer}); from the gallery the first
- *       marker, else the game's first 15 s ({@link #forGallery}).</li>
+ *       the marker last jumped to in this viewing, else the playhead ({@link #forViewer}); from the gallery
+ *       {@code MarkerNav.exportMarker}, else the game's first 15 s ({@link #forGallery}).</li>
  *   <li>Both stay inside the game, and the range is never shorter than {@value #MIN_US} us; dragging a handle past the
  *       other stops that far short of it. A game shorter than that is exported whole.</li>
  * </ul>
@@ -51,7 +51,7 @@ public final class ExportRange {
         return around(lengthUs, markerUs >= 0 ? markerUs : playheadUs);
     }
 
-    /** From the gallery: around the first marker ({@code firstMarkerUs}, -1 for none), else the first 15 s. */
+    /** From the gallery: around its marker ({@code firstMarkerUs}, -1 for none), else the first 15 s. */
     public static ExportRange forGallery(long lengthUs, long firstMarkerUs) {
         if (firstMarkerUs >= 0) {
             return around(lengthUs, firstMarkerUs);
@@ -86,6 +86,23 @@ public final class ExportRange {
     /** Handle 0 (start) or 1 (end) moved to {@code us}. */
     public ExportRange drag(int handle, long us) {
         return handle == 0 ? dragStart(us) : handle == 1 ? dragEnd(us) : this;
+    }
+
+    /**
+     * The start set to {@code us} by key: at or past the last second before the end, the whole range moves there with
+     * its length.
+     */
+    public ExportRange startAt(long us) {
+        if (lengthUs <= MIN_US) return this;
+        long s = clamp(us, 0, lengthUs - MIN_US);
+        return new ExportRange(lengthUs, s, s > endUs - MIN_US ? Math.min(lengthUs, s + endUs - startUs) : endUs);
+    }
+
+    /** The end set to {@code us} by key: at or before the first second after the start, the whole range moves there. */
+    public ExportRange endAt(long us) {
+        if (lengthUs <= MIN_US) return this;
+        long e = clamp(us, MIN_US, lengthUs);
+        return new ExportRange(lengthUs, e < startUs + MIN_US ? Math.max(0, e - (endUs - startUs)) : startUs, e);
     }
 
     private static long clamp(long v, long lo, long hi) {

@@ -1,7 +1,5 @@
 //! Serialized backend lifecycle: setup, preferences, and launch cannot overlap.
 
-use std::sync::Mutex;
-
 /// The preference a save is for. 0.18 saves only the External Overlay choice (0.17's
 /// auto-join key is preserved in the file, never set).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,35 +215,6 @@ impl Coordinator {
             Lifecycle::PreferenceUncertain { .. } => Err(LifecycleError::PreferenceUncertain),
             Lifecycle::Active => Err(LifecycleError::Active),
             _ => Err(LifecycleError::Busy),
-        }
-    }
-}
-
-pub type SharedCoordinator = Mutex<Coordinator>;
-
-/// Releases the coordinator back to [`Lifecycle::Idle`] on drop unless disarmed.
-pub struct ReleaseOnDrop<'a> {
-    coordinator: &'a mut Coordinator,
-    armed: bool,
-}
-
-impl<'a> ReleaseOnDrop<'a> {
-    pub fn new(coordinator: &'a mut Coordinator) -> Self {
-        ReleaseOnDrop {
-            coordinator,
-            armed: true,
-        }
-    }
-
-    pub fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for ReleaseOnDrop<'_> {
-    fn drop(&mut self) {
-        if self.armed {
-            self.coordinator.release();
         }
     }
 }

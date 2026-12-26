@@ -268,7 +268,7 @@ check_yaml 'every repository script a build job runs exists' '
     (job["steps"] || []).each do |step|
       next unless step["run"]
       base = step["working-directory"] || "."
-      step["run"].scan(%r{(?:^|[\s(;&|])(?:bash |node |python3 |\./)?((?:\.\./|launcher/|tools/|encoder/)[\w./-]+\.(?:sh|mjs|py))}).each do |(path)|
+      step["run"].scan(%r{(?:^|[\s(;&|])(?:bash |node |python3 |\./)?((?:\.\./|launcher/|tools/|encoder/|media/)[\w./-]+\.(?:sh|mjs|py))}).each do |(path)|
         full = File.expand_path(path, base)
         puts "#{job_name} / #{step["name"]}: #{path} does not exist" unless File.file?(full)
       end
@@ -285,6 +285,27 @@ check_yaml 'the resources step stages exactly the Ornithe jar and the version' '
     args = args.drop(args.index { |a| a.end_with?("stage-update-resources.mjs") } + 1)
     puts "#{job_name}: stages #{args.size - 1} jar(s): #{args.inspect}" unless args.size == 3
     puts "#{job_name}: stages #{args[1]}, not the Ornithe jar" unless args[1].to_s.include?("ornithe/build/libs/Cobblify-1.8.9-ornithe-")
+  end'
+
+check_yaml 'the helpers are checked, tested and built where no secret is' '
+  %w[macos windows].each do |job_name|
+    job = doc["jobs"][job_name]
+    steps = job["steps"]
+    at = steps.index { |s| s["name"] == "Build helpers" }
+    next puts("#{job_name}: no Build helpers step") unless at
+    step = steps[at]
+    puts "#{job_name}: a secret in reach of Build helpers" if [doc["env"], job["env"], step].any? { |x| x.to_s =~ /secrets\b/ }
+    lines = step["run"].lines.map(&:strip)
+    ["bash media/check.sh", "cargo test --locked --manifest-path encoder/Cargo.toml",
+     "cargo test --locked --features stand-in --manifest-path media/Cargo.toml",
+     "bash encoder/build.sh", "bash media/build.sh"].each do |line|
+      puts "#{job_name}: Build helpers does not run: #{line}" unless lines.include?(line)
+    end
+    puts "#{job_name}: the built helper is not checked" unless lines.rindex("bash media/check.sh").to_i > lines.index("bash media/build.sh").to_i
+    resources = steps.index { |s| s["name"] == "Build private mod resources" }
+    puts "#{job_name}: the helpers are built after the mod" unless resources && at < resources
+    puts "#{job_name}: a helper is built beside the secrets" if resources && steps[resources]["run"] =~ /cargo |(?:encoder|media)\/build\.sh/
+    puts "#{job_name}: the mod may lack a helper" unless resources && steps[resources]["run"] =~ /-PrequireEncodeHelper=true -PrequireMediaHelper=true/
   end'
 
 check_yaml 'the build jobs set up JDK 25 only' '
@@ -306,6 +327,45 @@ check_yaml 'the mod version is read from ornithe/gradle.properties' '
     reads = step["run"].scan(/sed -n .s\/\^mod_version=\/\/p. (\S+)\)/).flatten
     puts "#{job_name} / #{name}: reads #{reads.inspect}" unless reads == ["ornithe/gradle.properties"]
   end'
+
+echo "== A11: the signing key and upload tokens stay out of reach of package and build scripts =="
+label='release secrets are only in steps that run no package or build script'
+ruby launcher/tools/check-release-secrets.rb >"$tmp/out" 2>"$tmp/err"
+last_rc=$?
+if [ "$last_rc" -eq 0 ]; then ok "$label"; else bad "$label"; fi
+
+# Each line changes one thing in a copy of the update workflow; the check must refuse every copy.
+# `sign` and `mac` are the steps of those jobs, `key` and `build` the steps that sign and build.
+leaks=0
+while IFS='|' read -r label change; do
+  leaks=$((leaks + 1))
+  mkdir -p "$tmp/leak$leaks"
+  if ! ruby -ryaml -e "
+    doc = YAML.load_file(ARGV[0])
+    sign, mac = %w[sign macos].map { |name| doc['jobs'][name]['steps'] }
+    key = sign.find { |s| s['name'] == 'Sign both updater artifacts' }
+    build = mac.find { |s| s['name'] == 'Build universal updater artifact' }
+    $change
+    File.write(ARGV[1], YAML.dump(doc))" "$UPDATE" "$tmp/leak$leaks/launcher-update.yml" 2>"$tmp/err"; then
+    last_rc=1; bad "$label"; continue
+  fi
+  ruby launcher/tools/check-release-secrets.rb "$tmp/leak$leaks/launcher-update.yml" >"$tmp/out" 2>"$tmp/err"
+  last_rc=$?
+  if [ "$last_rc" -eq 1 ] && [ -s "$tmp/out" ]; then ok "refused: $label"; else bad "refused: $label"; fi
+done <<'LEAKS'
+package code in an earlier step of the signing job|sign.insert(1, { 'run' => 'npm test' })
+a repository script beside the key|key['run'] = 'bash encoder/build.sh'
+the key handed to an action|sign.push({ 'uses' => 'someone/action@v1', 'with' => { 'key' => '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}' } })
+the signing job moved to a local runner|doc['jobs']['sign']['runs-on'] = 'self-hosted'
+the key in a build job|build['env']['K'] = '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'
+the key by index|build['env']['K'] = %q(${{ secrets['TAURI_SIGNING_PRIVATE_KEY'] }})
+the key in lower case|build['env']['K'] = '${{ secrets.tauri_signing_private_key }}'
+all secrets at once|build['env']['K'] = '${{ toJSON(secrets) }}'
+a called workflow that inherits all secrets|doc['jobs']['more'] = { 'uses' => './.github/workflows/more.yml', 'secrets' => 'inherit' }
+the key for the whole workflow|doc['env']['K'] = '${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'
+install scripts, with the flag only in a comment|build['run'] = 'npm ci # --ignore-scripts'
+install scripts, with options before the command|build['run'] = 'npm --prefix . ci'
+LEAKS
 
 echo
 if [ "$fail" -ne 0 ]; then

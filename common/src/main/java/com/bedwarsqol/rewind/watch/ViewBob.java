@@ -61,6 +61,21 @@ public final class ViewBob {
     }
 
     /**
+     * As after a tick that ended at {@code (x, y, z)}, having walked {@code distance} so far, with the nausea warp at
+     * {@code portal}. The size of the bob is that of someone standing still; steps bring it back within seconds.
+     */
+    public void resume(double x, double y, double z, int flags, float distance, float portal) {
+        reset();
+        hasPrevious = true;
+        px = x;
+        py = y;
+        pz = z;
+        prevGround = flag(flags, RewindFormat.FLAG_ON_GROUND);
+        distanceWalked = prevDistanceWalked = distance;
+        timeInPortal = prevTimeInPortal = portal;
+    }
+
+    /**
      * One client tick that ended at {@code (x, y, z)} with the recorded {@code RewindFormat.FLAG_*} flags.
      *
      * @param alive the recorded health is above 0

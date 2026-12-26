@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -75,6 +76,41 @@ public final class FakeStatsBackend {
     private final List<List<String>> requestNames =
             Collections.synchronizedList(new ArrayList<List<String>>());
 
+    /** Every request as it arrived (method, raw path and query, headers), for the traffic test. */
+    private final List<RecordedRequest> recorded =
+            Collections.synchronizedList(new ArrayList<RecordedRequest>());
+
+    /** One request as the server saw it. Header names are lower-cased; repeated values are comma-joined. */
+    public static final class RecordedRequest {
+        public final String method;
+        public final String rawPath;
+        /** The raw query string without the {@code ?}, or null when the request had none. */
+        public final String rawQuery;
+        public final Map<String, String> headers;
+
+        RecordedRequest(String method, String rawPath, String rawQuery, Map<String, String> headers) {
+            this.method = method;
+            this.rawPath = rawPath;
+            this.rawQuery = rawQuery;
+            this.headers = Collections.unmodifiableMap(headers);
+        }
+
+        /** The header's value, or null when the request did not carry it. */
+        public String header(String name) {
+            return headers.get(name.toLowerCase(Locale.ROOT));
+        }
+
+        /** {@code METHOD /path?query}, the request line without the protocol. */
+        public String line() {
+            return method + " " + rawPath + (rawQuery == null ? "" : "?" + rawQuery);
+        }
+
+        @Override
+        public String toString() {
+            return line() + " " + headers;
+        }
+    }
+
     /** Shared origin timeline and its waiter lanes; guarded by {@link #gateLock}. */
     private final Object gateLock = new Object();
     private long lastStart;
@@ -104,7 +140,16 @@ public final class FakeStatsBackend {
             return t;
         });
         this.server.setExecutor(httpPool);
-        this.server.createContext("/bedwars/", this::handle);
+        this.server.createContext("/bedwars/", ex -> handle(ex, "/bedwars/"));
+    }
+
+    /**
+     * Also serve {@code /<segment>/<name>} and {@code /<segment>/batch}, recorded and answered exactly like the
+     * Bed Wars routes: a test game's route segment (game seam, A5).
+     */
+    public void serveRoute(String segment) {
+        final String prefix = "/" + segment + "/";
+        server.createContext(prefix, ex -> handle(ex, prefix));
     }
 
     public void start() {
@@ -165,22 +210,40 @@ public final class FakeStatsBackend {
         }
     }
 
-    private void handle(HttpExchange ex) throws IOException {
+    /** Every request so far, in arrival order. */
+    public List<RecordedRequest> recordedRequests() {
+        synchronized (recorded) {
+            return new ArrayList<RecordedRequest>(recorded);
+        }
+    }
+
+    private void handle(HttpExchange ex, String prefix) throws IOException {
+        record(ex);
         requests.incrementAndGet();
         String path = ex.getRequestURI().getPath();
         boolean high = isHighPriority(ex.getRequestURI().getRawQuery());
         if (high) highRequests.incrementAndGet(); else lowRequests.incrementAndGet();
         try {
-            if (path.equals("/bedwars/batch")) {
+            if (path.equals(prefix + "batch")) {
                 handleBatch(ex, high);
             } else {
-                handleSingle(ex, path.substring("/bedwars/".length()), high);
+                handleSingle(ex, path.substring(prefix.length()), high);
             }
         } catch (Exception e) {
             ex.sendResponseHeaders(500, -1);
         } finally {
             ex.close();
         }
+    }
+
+    private void record(HttpExchange ex) {
+        Map<String, String> headers = new java.util.TreeMap<String, String>();
+        for (Map.Entry<String, List<String>> h : ex.getRequestHeaders().entrySet()) {
+            if (h.getKey() == null) continue;
+            headers.put(h.getKey().toLowerCase(Locale.ROOT), String.join(",", h.getValue()));
+        }
+        recorded.add(new RecordedRequest(ex.getRequestMethod(), ex.getRequestURI().getRawPath(),
+                ex.getRequestURI().getRawQuery(), headers));
     }
 
     private void handleBatch(HttpExchange ex, boolean high) throws Exception {

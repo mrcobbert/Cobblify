@@ -6,6 +6,7 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.shader.Framebuffer;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
@@ -25,7 +26,8 @@ import java.nio.ByteBuffer;
  * framebuffer as vanilla left it at @269.
  *
  * <p><b>Per export</b> ({@link #saveExportSettings}): Motion Blur suppressed, vsync off and the frame limit at maximum,
- * all put back through one {@link ExportRestore}. The WINDOW route reads the window instead ({@link #readWindow}).
+ * all put back through one {@link ExportRestore}. The WINDOW route reads the frame the game drew instead: from the
+ * main framebuffer ({@link #readMain}) or, with framebuffers off, from the window ({@link #readWindow}).
  * Game thread only.
  */
 final class ExportFrames {
@@ -134,12 +136,25 @@ final class ExportFrames {
         }
     }
 
-    /** {@code updateDisplay} HEAD: the window's back buffer cleared to black (the spike shows no preview). */
-    static void clearWindow(Minecraft mc) {
-        OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, 0);
-        GlStateManager.viewport(0, 0, mc.displayWidth, mc.displayHeight);
+    /**
+     * The presented surface's colour cleared to black: the spike's window picture (it shows no preview), and the
+     * WINDOW route's main framebuffer before a frame. MAIN leaves the main framebuffer bound, WINDOW the window.
+     */
+    static void clearPicture(Minecraft mc, ExportPresent.Surface surface) {
+        bindSurface(mc, surface);
+        GlStateManager.colorMask(true, true, true, true);
         GlStateManager.clearColor(0f, 0f, 0f, 1f);
         GlStateManager.clear(GL11.GL_COLOR_BUFFER_BIT);
+    }
+
+    /** Binds what the game presents, with its viewport: the main framebuffer, or the window's back buffer. */
+    static void bindSurface(Minecraft mc, ExportPresent.Surface surface) {
+        if (surface == ExportPresent.Surface.MAIN) {
+            mc.getFramebuffer().bindFramebuffer(true);
+        } else {
+            OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, 0);
+            GlStateManager.viewport(0, 0, mc.displayWidth, mc.displayHeight);
+        }
     }
 
     /**
@@ -162,7 +177,7 @@ final class ExportFrames {
         restore.add("limitFramerate", () -> mc.gameSettings.limitFramerate = limitFramerate);
     }
 
-    /** {@link #readWindow}'s first GL error. */
+    /** The first GL error of the last {@link #readWindow} or {@link #readMain}. */
     static int lastWindowError;
     private static ByteBuffer windowPixels;
 
@@ -171,13 +186,34 @@ final class ExportFrames {
      * bottom-left corner (BGRA, bottom row first), in a reused direct buffer positioned at 0.
      */
     static ByteBuffer readWindow(Minecraft mc, int w, int h) {
+        OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, 0);
+        GL11.glReadBuffer(GL11.GL_BACK);
+        return readBound(w, h);
+    }
+
+    /**
+     * The WINDOW route's read-back right after {@code updateCameraAndRender}, when the game presents the main
+     * framebuffer: the frame the game just drew into it, {@code w x h} from its bottom-left corner (BGRA, bottom row
+     * first), in the same reused buffer. The main framebuffer stays bound.
+     *
+     * @throws IllegalStateException the main framebuffer is smaller than {@code w x h} (nothing is read)
+     */
+    static ByteBuffer readMain(Minecraft mc, int w, int h) {
+        Framebuffer main = mc.getFramebuffer();
+        if (main.framebufferWidth < w || main.framebufferHeight < h) {
+            throw new IllegalStateException("main framebuffer " + main.framebufferWidth + "x" + main.framebufferHeight
+                    + " smaller than " + w + "x" + h);
+        }
+        main.bindFramebuffer(true);
+        return readBound(w, h);
+    }
+
+    private static ByteBuffer readBound(int w, int h) {
         int n = w * h * 4;
         if (windowPixels == null || windowPixels.capacity() < n) {
             windowPixels = BufferUtils.createByteBuffer(n);
         }
         windowPixels.clear();
-        OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, 0);
-        GL11.glReadBuffer(GL11.GL_BACK);
         GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
         GL11.glReadPixels(0, 0, w, h, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, windowPixels);
         lastWindowError = GL11.glGetError();

@@ -8,6 +8,7 @@ import com.bedwarsqol.stats.BedwarsModeDetector;
 import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.HypixelContext;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.network.NetworkPlayerInfo;
@@ -122,7 +123,7 @@ public final class SweatReport {
     private static boolean countResolved(NetworkPlayerInfo info) {
         UUID id = info.getGameProfile().getId();
         BedwarsStats stats = StatsCache.getCached(id);
-        if (stats != null && stats.state != BedwarsStats.State.ERROR) return true;
+        if (stats != null && stats.state != StatsState.ERROR) return true;
         StatsCache.ensureFetched(id, StatsCache.PRIORITY_TAB);
         return false;
     }
@@ -200,7 +201,7 @@ public final class SweatReport {
     }
 
     private static SweatReportText.Entry toEntry(GameProfile prof, BedwarsStats stats, BedwarsMode mode) {
-        if (stats != null && stats.state == BedwarsStats.State.OK) {
+        if (stats != null && stats.state == StatsState.OK) {
             double fkdr = stats.statsFor(mode).fkdr;
             return new SweatReportText.Entry(prof.getName(), SweatReportText.fmt1(fkdr), fkdr, true);
         }

@@ -326,14 +326,41 @@ final class RewindExportProbes {
         out.put("exportActive", RewindWatchProbes.call(RewindWatchProbes.cls(EXPORT), "active"));
         out.put("screen", mc.currentScreen == null ? null : mc.currentScreen.getClass().getSimpleName());
         out.put("fps", Minecraft.getDebugFPS());
+        out.put("presenter", presenter(mc));
+        out.put("framebuffers", OpenGlHelper.isFramebufferEnabled());
         return out;
     }
 
     /**
+     * Who puts the game's picture on screen right now. {@code direct}: Slipstream presents the main framebuffer itself
+     * and the window's back buffer is never shown (its presenter exists, it has not failed, and the game is windowed
+     * and visible: Slipstream 0.1.0 falls back to GL swapping when fullscreen or not visible). {@code swap}: Slipstream
+     * is loaded but vanilla's draw into the window and GL swap show the picture. {@code none}: Slipstream is not
+     * loaded. {@code unknown}: its state could not be read.
+     */
+    private static String presenter(Minecraft mc) {
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("slipstream")) {
+            return "none";
+        }
+        try {
+            Class<?> c = Class.forName("dev.rdh.slipstream.ornithe.Presentation");
+            java.lang.reflect.Field p = c.getDeclaredField("presenter");
+            java.lang.reflect.Field f = c.getDeclaredField("failed");
+            p.setAccessible(true);
+            f.setAccessible(true);
+            boolean direct = p.get(null) != null && !f.getBoolean(null) && !mc.isFullScreen()
+                    && !mc.gameSettings.fullScreen && org.lwjgl.opengl.Display.isVisible();
+            return direct ? "direct" : "swap";
+        } catch (Throwable t) {
+            return "unknown";
+        }
+    }
+
+    /**
      * {@code rewind-export-shot RUN NAME [window]}: the main framebuffer (the last whole frame) as RUN/NAME.png; with
-     * {@code window}, what the window last showed: its back buffer between frames, which still holds the frame just
-     * swapped on this machine (an export's preview and filling key are drawn into the window only, never into the
-     * main framebuffer; Phase 7 step RWU).
+     * {@code window}, the picture the game last handed to presentation: the main framebuffer when framebuffers are on
+     * (an export draws its preview and filling key there, and it is what vanilla's swap and Slipstream both show), else
+     * the window's back buffer between frames. The reply's {@code source} says which ({@code main} or {@code window}).
      */
     private static Map<String, Object> shot(List<String> args) throws Exception {
         boolean window = args.size() == 3 && "window".equals(args.get(2));
@@ -341,7 +368,8 @@ final class RewindExportProbes {
         File dir = new File(Policy.exportFolder(args.get(0)));
         Refused.check(Policy.exportName(args.get(1)));
         prepare(dir);
-        Object[] f = window ? frontBuffer() : Bridge.readFrame();
+        boolean back = window && !OpenGlHelper.isFramebufferEnabled();
+        Object[] f = back ? frontBuffer() : Bridge.readFrame();
         int w = (Integer) f[0], h = (Integer) f[1];
         int[] px = (int[]) f[2];
         write(new File(dir, args.get(1) + ".png"), w, h, px);
@@ -356,10 +384,11 @@ final class RewindExportProbes {
         out.put("height", h);
         out.put("maxLuma", max);
         out.put("meanLuma", sum / (double) px.length);
+        out.put("source", back ? "window" : "main");
         return out;
     }
 
-    /** The window's back buffer between frames, as {@link Bridge#readFrame} returns a frame. */
+    /** The window's back buffer between frames (framebuffers off), as {@link Bridge#readFrame} returns a frame. */
     private static Object[] frontBuffer() {
         Minecraft mc = Minecraft.getMinecraft();
         int w = mc.displayWidth, h = mc.displayHeight;

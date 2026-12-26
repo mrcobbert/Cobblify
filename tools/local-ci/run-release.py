@@ -57,6 +57,16 @@ def validate_run(record, commit, title):
         raise RuntimeError('Workflow identity mismatch')
 
 
+# All a build needs from the owner's shell. Tokens, the SSH agent and session settings stay out of reach of the
+# package and build scripts the Mac runner starts.
+RUNNER_ENV = ('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'JAVA_HOME', 'CARGO_HOME',
+              'RUSTUP_HOME')
+
+
+def runner_env(environ):
+    return {name: environ[name] for name in RUNNER_ENV if name in environ}
+
+
 def stop(signum, frame):
     raise KeyboardInterrupt()
 
@@ -169,7 +179,7 @@ def main():
         runner = HOME / 'runner-macos'
         if (runner / '.runner').exists():
             raise RuntimeError('Mac runner already configured; inspect before reuse')
-        env = os.environ.copy()
+        env = runner_env(os.environ)
         env.update(COBBLIFY_LOCAL_CI='1', COBBLIFY_CI_CACHE=str(HOME / 'cache'))
         hook = HOME / 'job-started.sh'
         expected = {'GITHUB_RUN_ID': run, 'GITHUB_SHA': commit, 'GITHUB_REPOSITORY': REPO,

@@ -20,9 +20,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
@@ -169,7 +171,11 @@ public final class RecordingStore {
 
     private final File dir;
     private final Locker locker;
+    /** Unstarred, unmarked games {@link #prune} leaves; everything until the setting is known. */
+    private volatile int keep = PruneRules.KEEP_ALL;
     private final Set<String> openHere = Collections.synchronizedSet(new HashSet<String>());
+    /** Ids a reader of this process is reading, with how many readers ({@link #beginRead}). */
+    private final Map<String, Integer> readingHere = new HashMap<String, Integer>();
 
     public RecordingStore(File dir) {
         this(dir, FILE_LOCKS);
@@ -182,6 +188,16 @@ public final class RecordingStore {
 
     public File dir() {
         return dir;
+    }
+
+    /** How many unstarred, unmarked games {@link #prune} leaves ({@link PruneRules#KEEP_ALL}: all of them). */
+    public int keep() {
+        return keep;
+    }
+
+    /** Takes effect at the next {@link #prune}; deletes nothing itself. */
+    public void setKeep(int games) {
+        keep = games;
     }
 
     public File cbrFile(String id) {
@@ -199,6 +215,39 @@ public final class RecordingStore {
     /** True while this process's writer holds {@code id} open. */
     public boolean isOpenHere(String id) {
         return openHere.contains(id);
+    }
+
+    /**
+     * A reader of this process (the library's quick check) is about to read {@code id.cbr} through its own descriptor;
+     * pair with {@link #endRead}. Mark before checking {@link #isOpenHere}: the writer marks a file open before it
+     * asks {@link #isReadHere}, so of a reader and a writer racing for one closed file at least one sees the other.
+     */
+    public void beginRead(String id) {
+        synchronized (readingHere) {
+            Integer n = readingHere.get(id);
+            readingHere.put(id, n == null ? 1 : n + 1);
+        }
+    }
+
+    public void endRead(String id) {
+        synchronized (readingHere) {
+            Integer n = readingHere.get(id);
+            if (n == null || n <= 1) {
+                readingHere.remove(id);
+            } else {
+                readingHere.put(id, n - 1);
+            }
+        }
+    }
+
+    /**
+     * True while a reader of this process may have {@code id.cbr} open ({@link #beginRead}). The writer does not reopen
+     * such a file: closing the reader's descriptor would drop the writer's lock on POSIX systems.
+     */
+    public boolean isReadHere(String id) {
+        synchronized (readingHere) {
+            return readingHere.containsKey(id);
+        }
     }
 
     private static boolean isRegular(File f) {
@@ -331,10 +380,24 @@ public final class RecordingStore {
 
     /**
      * The format version in {@code id.cbr}'s file header, or -1 if the file is missing, a link, open here, or its
-     * header is short or damaged. Reads 28 bytes through a plain stream; never called for a file open here (closing a
-     * second channel would drop this process's lock on it).
+     * header is short or damaged. Reads 28 bytes through a plain stream; never for a file open here (closing a
+     * second channel would drop this process's lock on it), and registered as a read ({@link #beginRead}) meanwhile.
      */
     public int cbrVersion(String id) {
+        // Marked before the open-here check, like the library's quick check: this read uses its own descriptor, and
+        // the writer does not reopen (a return to) a file while one is open here (code review 1, I1).
+        beginRead(id);
+        try {
+            return readCbrVersion(id);
+        } finally {
+            endRead(id);
+        }
+    }
+
+    /** Test-only: runs inside {@link #cbrVersion} while the header stream is open. */
+    volatile Runnable headerReadHook;
+
+    private int readCbrVersion(String id) {
         File f = cbrFile(id);
         if (!PruneRules.isValidId(id) || openHere.contains(id) || !isRegular(f)) {
             return -1;
@@ -342,6 +405,10 @@ public final class RecordingStore {
         byte[] h = new byte[RewindFormat.FILE_HEADER_LENGTH];
         int n = 0;
         try (InputStream in = Files.newInputStream(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            Runnable hook = headerReadHook;
+            if (hook != null) {
+                hook.run();
+            }
             while (n < h.length) {
                 int r = in.read(h, n, h.length - n);
                 if (r < 0) {
@@ -407,7 +474,7 @@ public final class RecordingStore {
      * returns. A complete recording not open here has its 28-byte file header read; only CLOSED ones that
      * are not starred or key-marked are then probed for the lock. A recording whose {@code .cbr} header is not this build's format (a newer
      * or older version, or an unreadable header) is never a candidate, whatever its {@code .json} says: it is
-     * not counted toward the {@link PruneRules#KEEP} and never deleted (code review 2, I5). Returns the number
+     * not counted toward the {@link #keep} and never deleted (code review 2, I5). Returns the number
      * of recordings deleted. Runs under {@link #mutationLock()}.
      */
     public int prune() {
@@ -429,7 +496,7 @@ public final class RecordingStore {
                     keyMarked));
         }
         int deleted = 0;
-        for (String id : PruneRules.idsToDelete(all)) {
+        for (String id : PruneRules.idsToDelete(all, keep)) {
             if (delete(id)) {
                 deleted++;
             }

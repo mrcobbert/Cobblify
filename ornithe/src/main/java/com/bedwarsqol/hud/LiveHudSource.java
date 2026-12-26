@@ -13,7 +13,9 @@ import com.bedwarsqol.feature.TeamUpgradeCatalog;
 import com.bedwarsqol.feature.TeamUpgradeLifecycle;
 import com.bedwarsqol.feature.TeamUpgradeRows;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
-import com.bedwarsqol.stats.HypixelContext;
+import com.bedwarsqol.game.Games;
+import com.bedwarsqol.spotify.SongState;
+import com.bedwarsqol.spotify.Spotify;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.network.NetworkPlayerInfo;
@@ -43,7 +45,7 @@ public final class LiveHudSource implements HudSource {
 
     @Override
     public boolean inGame() {
-        return HypixelContext.isInActiveBedwarsGame();
+        return Games.inMatch();
     }
 
     @Override
@@ -147,6 +149,11 @@ public final class LiveHudSource implements HudSource {
         NetworkPlayerInfo info = net == null || mc.thePlayer == null ? null : net.getPlayerInfo(mc.thePlayer.getUniqueID());
         return PingDisplay.text(mc.isSingleplayer(), info != null, info == null ? 0 : info.getResponseTime(),
                 PingProbe.reading());
+    }
+
+    @Override
+    public SongState song() {
+        return Spotify.get().song();
     }
 
     @Override

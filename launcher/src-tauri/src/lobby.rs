@@ -16,7 +16,6 @@ use crate::process_liveness::{
     system_time_to_ns, BoundPresence, EpochNs, Liveness, ProcessObservation,
 };
 
-const LIVE_CONTEXTS: &[&str] = &["LOBBY", "QUEUE", "GAME"];
 const PLAYER_STATES: &[&str] = &["OK", "NICKED", "NEVER_PLAYED", "ERROR", "LOADING"];
 /// Standing in the current game; absent on older mod jars (= ACTIVE). Any other value is malformed.
 const PLAYER_PRESENCE: &[&str] = &["ACTIVE", "DISCONNECTED", "ELIMINATED", "MISSING"];
@@ -49,15 +48,8 @@ pub struct WriterProof {
 #[derive(Debug, Clone)]
 struct PendingProof {
     generation: u64,
-    classification: SnapshotClass,
     writer: WriterProof,
     token: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SnapshotClass {
-    Live,
-    NonLive,
 }
 
 /// Monotonic clock for the absence machine and the unproven-abort record. Production reads the real clock; tests drive
@@ -173,7 +165,6 @@ pub struct LobbySession {
     generation: u64,
     baseline: Option<SystemTime>,
     bound_writer: Option<WriterProof>,
-    live_seen: bool,
     pending: Option<PendingProof>,
     absence: AbsenceMachine,
     next_token: u32,
@@ -196,7 +187,6 @@ impl Default for LobbySession {
             generation: 0,
             baseline: None,
             bound_writer: None,
-            live_seen: false,
             pending: None,
             absence: AbsenceMachine::default(),
             next_token: 0,
@@ -216,7 +206,6 @@ impl LobbySession {
         self.generation = generation;
         self.baseline = Some(baseline);
         self.bound_writer = None;
-        self.live_seen = false;
         self.pending = None;
         self.absence.clear();
         self.terminal_reason = None;
@@ -243,7 +232,6 @@ impl LobbySession {
     fn clear_state(&mut self) {
         self.baseline = None;
         self.bound_writer = None;
-        self.live_seen = false;
         self.pending = None;
         self.absence.clear();
         self.terminal_reason = None;
@@ -312,7 +300,6 @@ impl LobbySession {
         self.clock = clock;
     }
 
-    #[cfg(test)]
     /// Test seam: binds a writer as if a snapshot from it had been acknowledged, with an
     /// arbitrary OS birth. This is how a test builds the PID-reuse state (L2): the bound
     /// proof carries an older birth than the live process that now owns that pid.
@@ -321,6 +308,7 @@ impl LobbySession {
         self.bound_writer = Some(writer);
     }
 
+    #[cfg(test)]
     pub fn latch_terminal_for_test(&mut self, reason: &'static str) {
         self.terminal_reason = Some(reason);
     }
@@ -458,11 +446,9 @@ impl LobbySession {
                 return self.latch_terminal("game_session_changed");
             }
         }
-        let class = classify(&value);
         let token = self.next_token();
         self.pending = Some(PendingProof {
             generation: self.generation,
-            classification: class,
             writer: writer.clone(),
             token,
         });
@@ -577,9 +563,6 @@ impl LobbySession {
         } else {
             self.bound_writer = Some(writer);
         }
-        if pending.classification == SnapshotClass::Live {
-            self.live_seen = true;
-        }
         self.pending = None;
         Ok(())
     }
@@ -619,10 +602,6 @@ pub fn writer_pid_and_start(value: &Value) -> Option<(u32, i64)> {
     parse_writer_fields(value).map(|f| (f.pid, f.jvm_start_ms))
 }
 
-pub fn parse_writer_identity(value: &Value) -> Option<WriterProof> {
-    verified_writer_from_snapshot(value, SystemTime::now())
-}
-
 /// Strict exported-writer predicate for identity-only preflight.
 pub fn verified_writer_from_snapshot(value: &Value, now: SystemTime) -> Option<WriterProof> {
     let fields = parse_writer_fields(value)?;
@@ -652,22 +631,6 @@ pub fn preexisting_writer(home: &Path) -> bool {
         return false;
     };
     verified_writer_from_snapshot(&value, SystemTime::now()).is_some()
-}
-
-fn classify(value: &Value) -> SnapshotClass {
-    let ctx = value
-        .get("context")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let in_hypixel = value
-        .get("inHypixel")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    if in_hypixel && LIVE_CONTEXTS.contains(&ctx) {
-        SnapshotClass::Live
-    } else {
-        SnapshotClass::NonLive
-    }
 }
 
 fn is_safe_int(n: i64) -> bool {
@@ -889,8 +852,6 @@ fn validate_snapshot_shape(value: &Value) -> bool {
     }
     true
 }
-
-pub type SharedLobbySession = Mutex<LobbySession>;
 
 #[cfg(test)]
 mod tests {

@@ -34,11 +34,14 @@ import com.bedwarsqol.feature.SweatReport;
 import com.bedwarsqol.feature.TeamUpgradesWatch;
 import com.bedwarsqol.feature.TntFuseDisplay;
 import com.bedwarsqol.feature.UrchinAlert;
+import com.bedwarsqol.feature.practice.PracticeKey;
+import com.bedwarsqol.game.DuelsGame;
 import com.bedwarsqol.hud.BedwarsHudRenderer;
 import com.bedwarsqol.ornithe.ClientCommands;
 import com.bedwarsqol.ornithe.ModEvents;
 import com.bedwarsqol.stats.BedwarsModeDetector;
 import com.bedwarsqol.stats.GameSessionTracker;
+import com.bedwarsqol.stats.HypixelLocationWatch;
 import net.minecraft.client.settings.KeyBinding;
 import net.ornithemc.osl.entrypoints.api.client.ClientModInitializer;
 import net.ornithemc.osl.keybinds.api.KeybindEvents;
@@ -86,6 +89,8 @@ public class BedwarsQol implements ClientModInitializer {
     public static KeyBinding toggleSprintKeyBinding;
     /** Press to toggle Fullbright (unbound; options.txt {@code key_Toggle Fullbright}) — see {@link com.bedwarsqol.feature.Fullbright}. */
     public static KeyBinding fullbrightKeyBinding;
+    /** Practice dummy: place, move or remove it (default V; options.txt {@code key_Place Practice Dummy}) — see {@link PracticeKey}. */
+    public static KeyBinding practiceKeyBinding;
 
     @Override
     public void initClient() {
@@ -113,6 +118,8 @@ public class BedwarsQol implements ClientModInitializer {
                 com.bedwarsqol.feature.SprintRules.DEFAULT_TOGGLE_SPRINT_KEY, "Cobblify"));
         fullbrightKeyBinding = KeybindRegistry.register(new KeyBinding(
                 com.bedwarsqol.feature.FullbrightRules.TOGGLE_KEY_NAME, Keyboard.KEY_NONE, "Cobblify"));
+        practiceKeyBinding = KeybindRegistry.register(new KeyBinding("Place Practice Dummy", Keyboard.KEY_V, "Cobblify"));
+        for (KeyBinding key : com.bedwarsqol.spotify.Spotify.KEYS) KeybindRegistry.register(key);
     }
 
     private static void onReady() {
@@ -124,7 +131,8 @@ public class BedwarsQol implements ClientModInitializer {
 
         // Registration order is dispatch order within a priority. Only GameRosterChat,
         // SessionStatsWatch and TeamUpgradesWatch listen to chat at HIGHEST with receiveCanceled,
-        // so no other listener can hide a line from them.
+        // so no other listener can hide a line from them; the read-only Duels probe joins them
+        // there, so it logs each line before a lower-priority listener can edit it.
         SettingsKeyHandler settingsKey = new SettingsKeyHandler(settingsKeyBinding);
         ModEvents.CLIENT_TICK.register(mc -> settingsKey.onClientTick());
         PauseKeyHandler pauseKey = new PauseKeyHandler(pauseKeyBinding);
@@ -134,6 +142,8 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.CLIENT_TICK.register(mc -> com.bedwarsqol.feature.Fullbright.onClientTick(fullbrightKeyBinding));
         IncSender incSender = new IncSender(incKeyBinding);
         ModEvents.CLIENT_TICK.register(mc -> incSender.onKeyInput());
+        PracticeKey practiceKey = new PracticeKey(practiceKeyBinding);
+        ModEvents.CLIENT_TICK.register(mc -> practiceKey.onClientTick());
         ChatNotifications chatNotifications = new ChatNotifications();
         ModEvents.CHAT.register(chatNotifications::onChat);
         ModEvents.CLIENT_TICK.register(mc -> chatNotifications.onClientTick());
@@ -185,6 +195,10 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.BLOCK_HIGHLIGHT.register(blockOverlay::onDrawBlockHighlight);
         TntFuseDisplay tntFuse = new TntFuseDisplay();
         ModEvents.HUD_TEXT.register(partialTicks -> tntFuse.onRenderText());
+        // Duels' phase for this tick, ahead of the tick readers of Games.inMatch() below (the session tracker, the
+        // Urchin alert). It reads the place through HypixelLocationWatch.place(world), which checks the world itself,
+        // so it need not follow the location watch's own tick further down.
+        ModEvents.CLIENT_TICK.register(DuelsGame.INSTANCE::onClientTick);
         GameSessionTracker sessionTracker = new GameSessionTracker();
         ModEvents.CLIENT_TICK.register(mc -> sessionTracker.onClientTick());
         UrchinAlert urchinAlert = new UrchinAlert();
@@ -196,8 +210,13 @@ public class BedwarsQol implements ClientModInitializer {
         SessionStatsWatch sessionStats = new SessionStatsWatch();
         ModEvents.CHAT.register(EventPriority.HIGHEST, true, sessionStats::onChat);
         ModEvents.CLIENT_TICK.register(mc -> sessionStats.onClientTick());
+        // The one Hypixel location reader: registered just ahead of Height Limit, so its tap sits where Height
+        // Limit's payload read sat, and Height Limit gets each location through LOCATION in the same task.
+        ModEvents.SERVER_CONNECT.register(HypixelLocationWatch::onServerConnect);
+        ModEvents.CLIENT_TICK.register(mc -> HypixelLocationWatch.onClientTick(mc == null ? null : mc.theWorld));
         HeightLimitWatch heightLimit = new HeightLimitWatch();
         ModEvents.SERVER_CONNECT.register(heightLimit::onServerConnect);
+        ModEvents.LOCATION.register(heightLimit::onLocation);
         ModEvents.CHAT.register(heightLimit::onChat);
         ModEvents.CLIENT_TICK.register(mc -> heightLimit.onClientTick());
         PartyRosterWatch partyRoster = new PartyRosterWatch();
@@ -215,6 +234,8 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.WORLD_LOAD.register(world -> teamUpgrades.onWorldLoad());
         ModEvents.CHAT.register(EventPriority.HIGHEST, true, teamUpgrades::onChat);
         ModEvents.CLIENT_TICK.register(mc -> teamUpgrades.onClientTick());
+        // Spotify: the song in the Spotify app, through a helper program that runs only while the module is on.
+        ModEvents.CLIENT_TICK.register(com.bedwarsqol.spotify.Spotify.get()::onClientTick);
         // Rewind: records games (capture handler, self track, carry-over, markers, flash).
         com.bedwarsqol.rewind.Rewind.register(VERSION);
         // Rewind playback (watching a recording): its screens, cameras and failure gallery.

@@ -2,7 +2,7 @@
  * Cross-identity isolation and per-requester settlement (plan D4), at two levels:
  *
  *  - module level: handleKeySet touches ONLY the caller's KV slot; lookups send the
- *    caller's own key upstream; the URCHIN_KEY secret covers the OWNER only.
+ *    caller's own key upstream; the URCHIN_KEY secret, when set, is the key for everyone.
  *  - ROUTE level over the streaming /bedwars/batch path (the real scrape.js -> provider
  *    identity handoff): identities A and B concurrent for the same UUID share ONE upstream
  *    call; when A's key fails (401 / 429 / transient) A gets its usual
@@ -129,29 +129,37 @@ test("lookups send the CALLER's key upstream (headers captured per provider)", a
   assert.equal(captured[0].headers["X-API-Key"], "FRIEND-URCHIN-KEY-01");
 });
 
-test("the URCHIN_KEY secret covers the OWNER identity only; 409 only for the owner", async () => {
+test("URCHIN_KEY is everyone's key: no caller can set, clear or outrank it", async () => {
   const OWNER_T = "Owner_secret_0123456789a";
-  const FRIEND_T = "Friend_secret_0123456789";
+  const FRIEND_T = "Friend_secret_0123456789"; // the shipped build token: every player has it
   const post = (key) => new Request("https://x/key", { method: "POST", body: JSON.stringify({ key }) });
 
-  // 409 key_managed_by_secret is the OWNER's own conflict; a friend still manages its slot.
   const env = { STATS_KV: makeKv(), URCHIN_KEY: "owner-secret-key-0001" };
-  assert.equal((await urchinKeySet(post("any-key-0123456789"), env, ctx, authOf(OWNER_T, true))).status, 409);
-  assert.equal((await urchinKeySet(post("friend-key-0123456789"), env, ctx, authOf(FRIEND_T))).status, 200);
+  for (const auth of [authOf(OWNER_T, true), authOf(FRIEND_T)]) {
+    for (const key of ["any-key-0123456789", null]) {
+      const res = await urchinKeySet(post(key), env, ctx, auth);
+      assert.equal(res.status, 409);
+      assert.equal((await res.json()).error, "key_managed_by_secret");
+    }
+  }
+  assert.equal(env.STATS_KV.store.size, 0, "nothing was stored");
 
-  // Key selection: the owner's lookup uses the secret; the (slotless) friend has NO key.
+  // Key selection: the secret, even over a slot some player wrote before this rule existed.
   const captured = [];
   globalThis.fetch = async (url, init) => {
     captured.push((init && init.headers) || {});
     return new Response(JSON.stringify({ players: {} }), { headers: { "content-type": "application/json" } });
   };
-  const lookupEnv = { STATS_KV: makeKv(), URCHIN_KEY: "owner-secret-key-0001" };
+  const lookupEnv = {
+    STATS_KV: makeKv({ [`urchin:cfg:key:${idOf(FRIEND_T)}`]: "junk-from-one-player" }),
+    URCHIN_KEY: "owner-secret-key-0001",
+  };
   await urchinTagsForUuids(["c".repeat(32)], lookupEnv, ctx, authOf(OWNER_T, true));
   assert.equal(captured.length, 1);
   assert.equal(captured[0]["X-API-Key"], "owner-secret-key-0001");
-  const friendRes = await urchinTagsForUuids(["d".repeat(32)], lookupEnv, ctx, authOf(FRIEND_T));
-  assert.equal(captured.length, 1, "a slotless friend must make no upstream call off the owner's secret");
-  assert.equal(friendRes.get("d".repeat(32)).state, "unavailable");
+  await urchinTagsForUuids(["d".repeat(32)], lookupEnv, ctx, authOf(FRIEND_T));
+  assert.equal(captured.length, 2);
+  assert.equal(captured[1]["X-API-Key"], "owner-secret-key-0001");
 });
 
 // ---- route level: streaming /bedwars/batch concurrency ---------------------

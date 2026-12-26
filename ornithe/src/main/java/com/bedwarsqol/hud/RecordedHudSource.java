@@ -7,6 +7,7 @@ import com.bedwarsqol.gui.render.BedwarsQolFont;
 import com.bedwarsqol.rewind.ExtCodec;
 import com.bedwarsqol.rewind.RewindFormat;
 import com.bedwarsqol.rewind.watch.ExtTrack;
+import com.bedwarsqol.spotify.SongState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.potion.Potion;
@@ -43,7 +44,8 @@ public final class RecordedHudSource implements HudSource {
     static final long FADE_MS = 120L;
     private static final int CAPS = 7;
     private static final int CAP_LMB = 5, CAP_RMB = 6;
-    private static final int MODULES = RewindFormat.HUD_PING + 1;
+    /** One slot per HUD item id; an id without HUD records (the vanilla overlays) keeps an empty one. */
+    private static final int MODULES = RewindFormat.HUD_LAST + 1;
     private static final int[] INPUT_BITS = {RewindFormat.INPUT_W, RewindFormat.INPUT_A, RewindFormat.INPUT_S,
             RewindFormat.INPUT_D, RewindFormat.INPUT_JUMP, RewindFormat.INPUT_LMB, RewindFormat.INPUT_RMB};
 
@@ -267,6 +269,12 @@ public final class RecordedHudSource implements HudSource {
         int m = RewindFormat.hudModuleId(id);
         List<?> r = m > 0 && m < MODULES ? runs[m] : null;
         return r == null ? Collections.<TextModules.Seg>emptyList() : (List<TextModules.Seg>) r;
+    }
+
+    /** What the player listened to is never recorded. */
+    @Override
+    public SongState song() {
+        return SongState.NOTHING;
     }
 
     /** INPUT at the time {@link #at} pointed to, in cap order (W, A, S, D, Space, LMB, RMB). */

@@ -13,8 +13,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * draws the main framebuffer into the window (@474) and calls {@code updateDisplay} (@511).
  * <ul>
  *   <li>before {@code updateCameraAndRender}: an export frame's sizes, screen and framebuffer;</li>
- *   <li>after it: read-back and restore;</li>
- *   <li>{@code updateDisplay} HEAD: the window shows nothing of the export.</li>
+ *   <li>after it: read-back and restore, then the window picture (preview and key) into the main framebuffer, which
+ *       is what gets presented: by vanilla's draw into the window @474, or directly by a presenter that skips the
+ *       window's back buffer (Slipstream on macOS);</li>
+ *   <li>{@code updateDisplay} HEAD: only with framebuffers off, the window's read-back and picture.</li>
  * </ul>
  * Every hook returns at once when no export runs.
  */

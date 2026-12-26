@@ -8,6 +8,7 @@ import com.bedwarsqol.stats.BedwarsModeDetector;
 import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.HypixelContext;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ChatLine;
 import net.minecraft.client.gui.GuiNewChat;
@@ -19,9 +20,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -81,11 +80,10 @@ public final class ChatNameTags {
      * an untrusted broadcast is dropped long before its context could ever legitimately change.
      */
     private static final long DECIDE_WINDOW_MS = 5000L;
-    /** Stand-in "sender" for a roster line's holder: it has members, not one sender. Diag/index only. */
+    /** Stand-in "sender" for a roster line's holder: it has members, not one sender. Diag only. */
     private static final String ROSTER_SENDER = "party-list";
 
     private final Deque<Holder> tracked = new ArrayDeque<Holder>();
-    private final Map<String, List<Holder>> byName = new HashMap<String, List<Holder>>();
     private int ticks;
     /** Last CTX diag line, so context flips log once instead of every tick. */
     private String lastCtx = "";
@@ -100,7 +98,6 @@ public final class ChatNameTags {
     public void onWorldLoad() {
         logWipe();
         tracked.clear();
-        byName.clear();
         ticks = 0;
         ChatHoverStats.clearPins(); // tab identities reset with the world; drop name->UUID pins
     }
@@ -222,7 +219,6 @@ public final class ChatNameTags {
                 if (moduleOn) decide(h, identitiesReal, typedCtx);
                 if (h.decided && !h.live) { // untrusted shape for its context — drop, still invisible
                     it.remove();
-                    unindex(h);
                     continue;
                 }
             }
@@ -293,7 +289,7 @@ public final class ChatNameTags {
         String suffix = "";
         if (reveal) {
             suffix = " §7(§f" + real + "§7)";
-        } else if (cfg.nickUtils && cfg.nickNotify && (real != null || (st != null && st.state == BedwarsStats.State.NICKED))) {
+        } else if (cfg.nickUtils && cfg.nickNotify && (real != null || (st != null && st.state == StatsState.NICKED))) {
             suffix = " §7(§cNicked§7)";
         }
         return new String[]{fkdrBracket(st, cfg), suffix};
@@ -437,24 +433,9 @@ public final class ChatNameTags {
 
     private void track(Holder h) {
         tracked.addLast(h);
-        List<Holder> list = byName.get(h.key);
-        if (list == null) {
-            list = new ArrayList<Holder>();
-            byName.put(h.key, list);
-        }
-        list.add(h);
         while (tracked.size() > MAX_TRACKED) {
             Holder old = tracked.pollFirst();
             if (old == null) break;
-            unindex(old);
-        }
-    }
-
-    private void unindex(Holder h) {
-        List<Holder> l = byName.get(h.key);
-        if (l != null) {
-            l.remove(h);
-            if (l.isEmpty()) byName.remove(h.key);
         }
     }
 
@@ -685,7 +666,6 @@ public final class ChatNameTags {
 
     /** One annotated chat line: the mutable head (FKDR) and tail (name tag) siblings we own. */
     private static final class Holder {
-        final String key; // lower-cased sender, for grouped back-patching
         final String sender;
         /** The line names its players for real in any Bedwars context: typed chat, or a party roster. */
         final boolean typedShape;
@@ -709,7 +689,6 @@ public final class ChatNameTags {
 
         Holder(String sender, boolean typedShape, long receivedMs, IChatComponent root,
                ChatComponentText prefix, ChatComponentText suffix) {
-            this.key = sender.toLowerCase();
             this.sender = sender;
             this.typedShape = typedShape;
             this.receivedMs = receivedMs;

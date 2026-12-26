@@ -236,6 +236,7 @@ public class RewindViewerActionsTest {
         ViewerCameraControls.set(null);
         RewindViewerScreen.Controls.setExporter(null);
         RewindViewerScreen.requestExport(null);
+        ScrubPictures.INSTANCE.index().clear();
     }
 
     /** Lets a pending seek land (applied at the next frame start, then caught up). */
@@ -265,7 +266,8 @@ public class RewindViewerActionsTest {
     /** One key code for each viewer action ({@link ViewerKeys#action}), with or without Shift. */
     private static int codeOf(ViewerKeys.Action a) {
         for (int code = 0; code < 256; code++) {
-            if (ViewerKeys.action(code, false, false) == a || ViewerKeys.action(code, true, false) == a) return code;
+            if (ViewerKeys.action(code, false, false) == a || ViewerKeys.action(code, true, false) == a
+                    || ViewerKeys.exportAction(code, false, false, 0) == a) return code;
         }
         throw new AssertionError("no key for " + a);
     }
@@ -317,6 +319,19 @@ public class RewindViewerActionsTest {
         assertEquals(400, session.playheadTick());
         settle();
         checked.add(ViewerKeys.Action.BACK_LONG);
+        // one tick, and a step while playing pauses
+        cameras.camera = ViewerCameraControls.YOU;
+        session.setPaused(false);
+        key(ViewerKeys.KEY_UP, false);
+        assertEquals(401, session.playheadTick());
+        assertTrue("a step pauses", paused());
+        settle();
+        checked.add(ViewerKeys.Action.STEP_FORWARD);
+        key(ViewerKeys.KEY_DOWN, false);
+        assertEquals(400, session.playheadTick());
+        settle();
+        assertTrue(paused());
+        checked.add(ViewerKeys.Action.STEP_BACK);
 
         // markers: next visits each in order (the first two land on the same tick), previous steps back
         seekTo(START_TICK);
@@ -443,6 +458,8 @@ public class RewindViewerActionsTest {
         assertEquals(calls, cameras.calls.size());
         checked.add(ViewerKeys.Action.NEXT_PLAYER);
         checked.add(ViewerKeys.Action.PREVIOUS_PLAYER);
+        checked.add(ViewerKeys.Action.RANGE_START); // export mode only: iAndOSetTheRangeAtThePlayhead
+        checked.add(ViewerKeys.Action.RANGE_END);
 
         assertEquals("every viewer key action is checked", EnumSet.allOf(ViewerKeys.Action.class), checked);
         for (ViewerKeys.Action a : ViewerKeys.Action.values()) {
@@ -701,6 +718,46 @@ public class RewindViewerActionsTest {
     }
 
     @Test
+    public void exportPressedWhileTheWorldIsRebuiltStartsOnceThatIsDone() {
+        session.setPaused(true);
+        session.seekTo(900);
+        settle();
+        controls.openExport();
+        exporter.calls.clear();
+        ExportPanelModel p = controls.panel();
+        p.probe(matrix());
+        p.route(RenderRoute.Route.OWN, 1280, 720);
+
+        session.seekTo(700); // a handle let go: the world is still to be rebuilt
+        pressKey(p);
+        assertEquals("not yet", 0, exporter.calls.size());
+        assertEquals(ExportPanelModel.KeyState.FILLING, p.keyState());
+        assertTrue("and nothing else is pressed meanwhile", controls.exportBusy());
+        controls.syncExport();
+        assertEquals(0, exporter.calls.size());
+        settle();
+        controls.syncExport();
+        assertEquals(Arrays.asList("start"), exporter.calls);
+        assertEquals(session.timeline().gameStartUs() + controls.range().startUs(), exporter.startUs);
+        assertTrue("it stands before the export's first moment",
+                session.timeline().timeOfTick(session.playheadTick()) <= exporter.startUs);
+        exporter.end(ExportJob.State.CANCELLED);
+        controls.syncExport();
+
+        // Esc while it waits: no export, and export mode stays
+        exporter.calls.clear();
+        session.seekTo(600);
+        pressKey(p);
+        key(ViewerKeys.KEY_ESCAPE, false);
+        assertFalse(controls.exportBusy());
+        assertEquals(ExportPanelModel.KeyState.EXPORT, p.keyState());
+        settle();
+        controls.syncExport();
+        assertEquals(0, exporter.calls.size());
+        assertTrue(controls.exportMode());
+    }
+
+    @Test
     public void aRangeFromTheGameStartBeginsAtTheFirstRecordedTick() throws Exception {
         // a game whose start lies 25 ms before its first tick (the export cannot start before that tick)
         File cbr = writeRecording(h.tmp.newFolder("offtick"), -25_000L);
@@ -837,5 +894,155 @@ public class RewindViewerActionsTest {
         assertTrue(RewindPlayback.isRewindScreen(s.loading(session)));
         assertTrue(RewindPlayback.isRewindScreen(new RewindEscScreen(session, s.viewer(session),
                 RewindEscScreen.opened(session))));
+    }
+
+    // ------------------------------------------------------------------ trimming the export range
+
+    /** Export mode around tick {@code k}, paused there: 10 s before it to 5 s after it. */
+    private void trimAround(long k) {
+        session.setPaused(true);
+        seekTo(k);
+        controls.openExport();
+    }
+
+    private ViewerLayout wide() { // wide enough that a pixel is less than a tick
+        return ViewerLayout.of(4000, 540, MC, session.timeline()).export(controls.playheadUs(), controls.range());
+    }
+
+    /** Takes hold of a handle and drags it to tick {@code k}, a frame before and after. */
+    private void drag(int handle, long k, long nowMs) {
+        ViewerLayout l = wide();
+        controls.pointer.down(l, l.xOf(handle == 0 ? controls.range().startUs() : controls.range().endUs()),
+                l.stripY + 5, false, false);
+        assertEquals(handle, controls.pointer.handle());
+        controls.frame(nowMs);
+        controls.pointer.move(l, l.xOf(fromStart(k)));
+        controls.frame(nowMs + 1);
+    }
+
+    private void letGo(long k, long nowMs) {
+        ViewerLayout l = wide();
+        controls.pointer.up(l, l.xOf(fromStart(k)), 5);
+        controls.frame(nowMs);
+    }
+
+    @Test
+    public void thePictureFollowsAHeldHandleAndStaysWhereItIsLetGo() {
+        trimAround(500);
+        session.setPaused(false);
+        drag(0, 400, 10_000);
+        assertTrue("a held handle pauses", paused());
+        assertEquals("the first frame", 400, session.playheadTick(), 1);
+        assertEquals(session.playheadTick(), controls.pictureTick());
+        long at = session.playheadTick();
+        letGo(400, 10_020);
+        settle();
+        assertEquals(at, session.playheadTick(), 1);
+        assertTrue(paused());
+
+        drag(1, 560, 11_000);
+        long last = session.playheadTick();
+        assertEquals("the last frame", controls.range().endUs() - TICK, fromStart(last), TICK);
+        assertTrue("not the one after it", fromStart(last) < controls.range().endUs());
+
+        // let go further on than at the last frame: the picture goes there too
+        letGo(600, 11_100);
+        assertEquals(controls.range().endUs() - TICK, fromStart(session.playheadTick()), TICK);
+        assertEquals(600, session.playheadTick(), 2);
+    }
+
+    @Test
+    public void aStillStandsInUntilTheHandleRests() {
+        trimAround(500);
+        for (long t = 380; t <= 420; t += 5) ScrubPictures.INSTANCE.index().put(t, 400);
+        long now = 10_000;
+        drag(0, 400, now);
+        assertEquals("the still at once", 400, controls.pictureTick(), 1);
+        assertEquals("and its time", fromStart(controls.pictureTick()), controls.pictureUs());
+        long asked = session.playheadTick();
+        controls.frame(now + 2);
+        assertEquals("and no rebuild while it moves", asked, session.playheadTick());
+        controls.frame(now + 1 + RewindViewerScreen.Controls.REST_MS);
+        assertEquals("the moment itself at rest", controls.pictureTick(), session.playheadTick());
+        assertEquals(400, session.playheadTick(), 1);
+
+        letGo(410, now + 500);
+        assertEquals("or when it is let go", controls.pictureTick(), session.playheadTick());
+    }
+
+    /** The bar is the whole game: a handle may jump minutes ahead, over stills taken before. */
+    @Test
+    public void aStillStandsInFarAheadToo() {
+        trimAround(100);
+        StillIndex stills = ScrubPictures.INSTANCE.index();
+        stills.put(700, 700);
+        drag(1, 701, 10_000);
+        assertEquals("the still; it stands where it was taken hold of", 199, session.playheadTick(), 1);
+        assertEquals(700, controls.pictureTick(), 1);
+        controls.frame(10_001 + RewindViewerScreen.Controls.REST_MS);
+        assertEquals("the moment itself once it rests", 700, session.playheadTick(), 1);
+        letGo(701, 10_400);
+    }
+
+    @Test
+    public void playFromInsideTheRangeStopsAtItsEndAndThereStartsOver() {
+        trimAround(500);
+        long last = session.timeline().tickOf(session.timeline().gameStartUs() + controls.range().endUs() - TICK);
+        key(ViewerKeys.KEY_K, false);
+        assertFalse(paused());
+        h.loop.frames(300, 1);
+        assertTrue("paused at the last frame", paused());
+        assertEquals(last, session.playheadTick());
+        controls.act(new ViewerLayout.Action(ViewerLayout.Action.Kind.PLAY_PAUSE, -1, 0));
+        assertEquals("again from the start", controls.range().startUs(), fromStart(session.playheadTick()), TICK);
+        settle();
+        h.loop.frames(300, 1);
+        assertTrue("and stops there again", paused());
+        assertEquals(last, session.playheadTick());
+
+        // from outside it nothing stops
+        seekTo(700);
+        key(ViewerKeys.KEY_K, false);
+        h.loop.frames(50, 1);
+        assertFalse(paused());
+        assertEquals(750, session.playheadTick(), 1);
+    }
+
+    @Test
+    public void iAndOSetTheRangeAtThePlayhead() {
+        trimAround(500);
+        seekTo(450);
+        key(ViewerKeys.KEY_I, false);
+        assertEquals(fromStart(450), controls.range().startUs());
+        seekTo(520);
+        key(ViewerKeys.KEY_O, false);
+        assertEquals("the picture shown is the last one in it", fromStart(520) + TICK, controls.range().endUs());
+        long length = controls.range().endUs() - controls.range().startUs();
+        seekTo(700);
+        key(ViewerKeys.KEY_I, false);
+        assertEquals("past the end the whole range comes along", fromStart(700), controls.range().startUs());
+        assertEquals(length, controls.range().endUs() - controls.range().startUs());
+
+        controls.leaveExport();
+        key(ViewerKeys.KEY_I, false);
+        assertNull(controls.range());
+    }
+
+    @Test
+    public void theStillsAreTakenOnceAPictureIsThereToHold() {
+        trimAround(500);
+        int rebuilds = session.rebuilds();
+        long now = System.nanoTime() / 1_000_000L;
+        controls.frame(now);
+        h.loop.frame(1);
+        assertEquals("not yet", rebuilds, session.rebuilds());
+        controls.frame(now + 2000);
+        h.loop.frame(1);
+        assertEquals(rebuilds + 1, session.rebuilds());
+        h.loop.until(PlaybackSession.State.WATCHING, 1);
+        assertEquals("back at the same picture", 500, session.playheadTick());
+        controls.frame(now + 4000);
+        h.loop.frame(1);
+        assertEquals("once", rebuilds + 1, session.rebuilds());
     }
 }

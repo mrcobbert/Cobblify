@@ -226,34 +226,49 @@ public final class RecordingLibrary {
     public Check check(String id) {
         Check now = checkState(id);
         if (now != Check.UNCHECKED) return now;
-        if (closed(id) == null) return Check.UNCHECKED;
-        long[] s = stat(id);
-        if (s == null) return Check.UNCHECKED;
-        LoadedRecording.Problem p;
+        // Marked before the open-here check: the writer does not reopen a file being read here (a return to it).
+        store.beginRead(id);
         try {
-            p = checker.check(store.cbrFile(id), store.jsonFile(id));
-        } catch (Throwable e) {
-            // review code-2 O11: whatever one file's check throws (an Error included), that file is unreadable and
-            // the library goes on; the loader's size caps keep a corrupt file from exhausting memory first
-            p = LoadedRecording.Problem.UNREADABLE;
+            if (closed(id) == null) return Check.UNCHECKED;
+            long[] s = stat(id);
+            if (s == null) return Check.UNCHECKED;
+            LoadedRecording.Problem p;
+            try {
+                p = checker.check(store.cbrFile(id), store.jsonFile(id));
+            } catch (Throwable e) {
+                // review code-2 O11: whatever one file's check throws (an Error included), that file is unreadable and
+                // the library goes on; the loader's size caps keep a corrupt file from exhausting memory first
+                p = LoadedRecording.Problem.UNREADABLE;
+            }
+            synchronized (cache) {
+                cache.put(id, new Cached(s[0], s[1], p));
+            }
+            return p == null ? Check.PASSED : Check.FAILED;
+        } finally {
+            store.endRead(id);
         }
-        synchronized (cache) {
-            cache.put(id, new Cached(s[0], s[1], p));
-        }
-        return p == null ? Check.PASSED : Check.FAILED;
     }
 
     /**
-     * Checks every closed recording (replay-viewer visits aside) whose result is not cached for its current size and
-     * modified time; returns how many were read. Off the client thread, e.g. after the writer closes a game.
+     * How many of the newest games {@link #refresh} checks. Each check reads the whole file (about 0.1 s), and only
+     * the newest game's result is ever asked for; the others are ready for when it is deleted.
+     */
+    static final int REFRESH_NEWEST = 10;
+
+    /**
+     * Checks the {@value #REFRESH_NEWEST} newest closed recordings (replay-viewer visits aside) whose result is not
+     * cached for their current size and modified time; returns how many were read. Off the client thread, e.g. after
+     * the writer closes a game.
      */
     public int refresh() {
-        int n = 0;
+        int n = 0, seen = 0;
         List<String> ids = store.listIds();
         Collections.sort(ids, Collections.reverseOrder()); // newest ids first: Watch Last Game's game is ready soonest
         for (String id : ids) {
             RecordingMeta m = closed(id);
-            if (m == null || ModeLabels.isReplay(m) || checkState(id) != Check.UNCHECKED) continue;
+            if (m == null || ModeLabels.isReplay(m)) continue;
+            if (++seen > REFRESH_NEWEST) break;
+            if (checkState(id) != Check.UNCHECKED) continue;
             check(id);
             n++;
         }

@@ -83,17 +83,25 @@ public class TeamUpgradeLifecycleTest {
     }
 
     @Test
-    public void nothingIsIngestedOutsideAnActiveGame() {
+    public void nothingIsIngestedInALobbyAQueueOrAfterTheEnd() {
         lc.worldLoad(0);
+        lobbyLocation(50);
         idle(100);
         assertFalse(lc.ingestionAllowed());
-        buy("Heal Pool", 200);
+        buy("Heal Pool", 200);            // a lobby: dropped, not held
         assertNull(lc.visible());
         active(300);
         assertEmptyOrHidden();
         queue(400);
-        buy("Heal Pool", 500);
+        buy("Heal Pool", 500);            // held, then dropped by the queue
+        queue(600);
         assertNull(lc.visible());
+        active(700);
+        assertEmptyOrHidden();
+        lc.title("VICTORY!", 800);
+        buy("Heal Pool", 900);
+        active(1000);
+        assertEmptyOrHidden();
     }
 
     @Test
@@ -151,23 +159,17 @@ public class TeamUpgradeLifecycleTest {
     }
 
     @Test
-    public void rejoinWithTheLocationBeforeTheWorldLoadKeepsTheGameAfterTenSeconds() {
+    public void rejoinWithTheLocationJustBeforeTheWorldLoadKeepsTheGame() {
         playGameOn("mini1A", 0);
         lc.worldLoad(10000);
         lobbyLocation(10100);
         idle(10200);
-        gameLocation("mini1A", 19900);    // handled before the world load
+        gameLocation("mini1A", 19900);    // names another server than the lobby: announces the next world
         lc.worldLoad(20000);
         active(20100);
-        buy("Reinforced Armor I", 20200);
-        active(25000);
-        assertTrue(lc.pending());
-        assertEquals(0, tier("Heal Pool"));
-        active(30099);
-        assertTrue(lc.pending());
-        active(30100);
         assertFalse(lc.pending());
         assertEquals(1, tier("Heal Pool"));
+        buy("Reinforced Armor I", 20200);
         assertEquals(1, tier("Reinforced Armor"));
         assertEquals(SOLO, lc.mode());
     }
@@ -193,22 +195,21 @@ public class TeamUpgradeLifecycleTest {
     }
 
     @Test
-    public void noLocationAtAllClearsAfterTenSecondsKeepingThisGamesEvents() {
+    public void noLocationAtAllStaysPendingWithThisGamesEventsOnly() {
         lc.worldLoad(0);
         active(1000);
         buy("Heal Pool", 2000);
         active(12000);
-        assertFalse(lc.pending());
+        active(600000);
+        assertTrue(lc.pending());         // nothing ever names this game
         assertEquals(1, tier("Heal Pool"));
-        lc.worldLoad(20000);
-        active(20100);
-        buy("Reinforced Armor I", 21000);
-        assertEquals(0, tier("Heal Pool"));
-        active(30099);
+        assertNull(lc.mode());
+        lc.worldLoad(700000);
+        active(700100);
+        buy("Reinforced Armor I", 701000);
+        active(1400000);
         assertTrue(lc.pending());
-        active(30100);
-        assertFalse(lc.pending());
-        assertEquals(0, tier("Heal Pool"));
+        assertEquals(0, tier("Heal Pool")); // the earlier pending game is gone for good
         assertEquals(1, tier("Reinforced Armor"));
         assertNull(lc.mode());
     }
@@ -280,15 +281,16 @@ public class TeamUpgradeLifecycleTest {
     }
 
     @Test
-    public void activeFlagFlickerWithoutAWorldLoadKeepsTheState() {
+    public void activeFlagFlickerWithoutAWorldLoadKeepsTheStateAndItsEvents() {
         playGameOn("mini1A", 0);
         idle(5000);
-        assertNull(lc.visible());
-        assertFalse(lc.ingestionAllowed());
-        buy("Iron Forge", 5100);          // not ingested while the flag is off
+        assertNull(lc.visible());         // nothing is drawn while the flag is off
+        assertTrue(lc.ingestionAllowed());
+        buy("Iron Forge", 5100);          // ... but the purchase is not lost
+        lc.chat(TeamUpgradeChat.classifyTitle("TRAP TRIGGERED!"), 5150);
         active(5200);
         assertEquals(1, tier("Heal Pool"));
-        assertEquals(0, tier("Forge"));
+        assertEquals(1, tier("Forge"));
         assertTrue(lc.ingestionAllowed());
     }
 
@@ -332,7 +334,7 @@ public class TeamUpgradeLifecycleTest {
     }
 
     @Test
-    public void aSnapshotWhilePendingIsReplayedAndThenBlocksGear() {
+    public void aSnapshotWhilePendingIsReplayedAndGearStillRaises() {
         playGameOn("mini1A", 0);
         buy("Reveal Trap", 3500);
         lc.worldLoad(10000);
@@ -347,8 +349,8 @@ public class TeamUpgradeLifecycleTest {
         assertEquals(1, tier("Heal Pool"));
         assertEquals(java.util.Arrays.asList("Blindness Trap", "Miner Fatigue Trap"), lc.visible().traps());
         lc.gear(new int[]{4, 4, 4, 4}, 2, 1, 72000, 32767, 21000);
-        assertEquals(2, tier("Reinforced Armor"));
-        assertEquals(0, tier("Maniac Miner"));
+        assertEquals(4, tier("Reinforced Armor"));
+        assertEquals(2, tier("Maniac Miner"));
     }
 
     @Test
@@ -365,7 +367,7 @@ public class TeamUpgradeLifecycleTest {
     public void gearNeedsAStandardModeLocation() {
         lc.worldLoad(0);
         active(1000);
-        active(12000);                     // decided with no location: no mode
+        active(12000);                     // no location: no mode
         lc.gear(new int[]{3, 3, 3, 3}, 0, -1, 0, 0, 13000);
         assertEquals(0, tier("Reinforced Armor"));
 
@@ -405,8 +407,9 @@ public class TeamUpgradeLifecycleTest {
     private static TeamUpgradeShop.Snapshot window(String... queue) {
         List<TeamUpgradeShop.Slot> slots = new ArrayList<TeamUpgradeShop.Slot>();
         slots.add(new TeamUpgradeShop.Slot("§aHeal Pool", Arrays.asList("§7Cost: §b1 Diamond", "§aUNLOCKED"), 1));
-        for (int i = 0; i < queue.length; i++) {
-            slots.add(new TeamUpgradeShop.Slot("§aTrap #" + (i + 1) + ": " + queue[i], Collections.<String>emptyList(), 1));
+        for (int i = 0; i < 3; i++) {
+            String name = i < queue.length ? "§aTrap #" + (i + 1) + ": " + queue[i] : "§cTrap #" + (i + 1) + ": No Trap!";
+            slots.add(new TeamUpgradeShop.Slot(name, Collections.<String>emptyList(), i + 1));
         }
         return TeamUpgradeShop.parse("Upgrades & Traps", slots);
     }
@@ -450,9 +453,12 @@ public class TeamUpgradeLifecycleTest {
         playGameOn("mini1A", 0);
         lc.shopWindow(7, window("Blindness Trap"), 5000);
         buy("Reinforced Armor II", 6000);
-        // Hypixel reopens the window after a purchase: a new window, the server's word
+        fired("Your Blindness Trap has been set off!", 6100);
+        assertEquals(Collections.<String>emptyList(), traps());
+        // Hypixel reopens the window after a purchase: a new window, the server's word on what it shows
         lc.shopWindow(8, window("Blindness Trap"), 6200);
-        assertEquals(0, tier("Reinforced Armor"));
+        assertEquals(Arrays.asList("Blindness Trap"), traps());
+        assertEquals(2, tier("Reinforced Armor")); // not shown by this window: kept
         // the same window updated in place
         lc.shopWindow(8, window("Blindness Trap", "Reveal Trap"), 6400);
         assertEquals(Arrays.asList("Blindness Trap", "Reveal Trap"), traps());
@@ -484,5 +490,310 @@ public class TeamUpgradeLifecycleTest {
         active(300);
         lc.shopWindow(7, open, 400);
         assertEquals(Arrays.asList("Blindness Trap"), traps());
+    }
+
+    // ----- reliability: a window that fills in, and looks that show only part -----
+
+    private static TeamUpgradeShop.Snapshot parsed(TeamUpgradeShop.Slot... slots) {
+        return TeamUpgradeShop.parse("Upgrades & Traps", Arrays.asList(slots));
+    }
+
+    private static TeamUpgradeShop.Slot item(String name, String... lore) {
+        return new TeamUpgradeShop.Slot(name, Arrays.asList(lore), 1);
+    }
+
+    @Test
+    public void aOneItemLookKeepsWhatChatAlreadyTold() {
+        playGameOn("mini1A", 0);
+        buy("Sharpened Swords", 3100);
+        buy("Miner Fatigue Trap", 3200);
+        lc.shopWindow(7, parsed(item("§aHeal Pool")), 4000);
+        assertEquals(1, tier("Sharpened Swords"));
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(Arrays.asList("Miner Fatigue Trap"), traps());
+    }
+
+    @Test
+    public void aPartialThenCompleteReadOfOneWindowEndsComplete() {
+        playGameOn("mini1A", 0);
+        buy("Sharpened Swords", 3100);
+        buy("Reveal Trap", 3200);
+        lc.shopWindow(7, parsed(item("§eHeal Pool", "§7Cost: §b1 Diamond")), 4000);
+        assertEquals(0, tier("Heal Pool"));                       // shown: not owned
+        assertEquals(Arrays.asList("Reveal Trap"), traps());      // queue not shown yet
+        buy("Heal Pool", 4100);                                   // bought between the two reads
+        lc.shopWindow(7, TeamUpgradeShop.parse("Upgrades & Traps", TeamUpgradeShopTest.fullWindow()), 4250);
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(0, tier("Sharpened Swords"));                // now shown, not owned
+        assertEquals(2, tier("Reinforced Armor"));
+        assertEquals(1, tier("Forge"));
+        assertEquals(Arrays.asList("Blindness Trap", "Miner Fatigue Trap"), traps());
+        assertEquals(8, lc.visible().learnedCost("Reinforced Armor", 3));
+    }
+
+    @Test
+    public void aChangedEntryInTheSameWindowIsAppliedAlone() {
+        playGameOn("mini1A", 0);
+        lc.shopWindow(7, parsed(item("§eHeal Pool", "§7Cost: §b1 Diamond"),
+                item("§eManiac Miner I", "§7Tier 1: Haste I§7, §b2 Diamonds", "§7Tier 2: Haste II§7, §b4 Diamonds")), 4000);
+        buy("Heal Pool", 4100);
+        // Maniac Miner changes in place; Heal Pool is drawn as before
+        lc.shopWindow(7, parsed(item("§eHeal Pool", "§7Cost: §b1 Diamond"),
+                item("§eManiac Miner II", "§aTier 1: Haste I§7, §b2 Diamonds", "§7Tier 2: Haste II§7, §b4 Diamonds")), 4250);
+        assertEquals(1, tier("Maniac Miner"));
+        assertEquals(1, tier("Heal Pool"));
+    }
+
+    @Test
+    public void aLongerCostTableOnALaterReadIsLearnedAtTheSameTier() {
+        playGameOn("mini1A", 0);
+        lc.shopWindow(7, parsed(item("§eSharpened Swords", "§7Cost: §b4 Diamonds")), 4000);
+        assertEquals(1, lc.visible().learnedTierCount("Sharpened Swords"));
+        lc.shopWindow(7, parsed(item("§eSharpened Swords",
+                "§7Tier 1: Sharpness I§7, §b4 Diamonds", "§7Tier 2: Sharpness II§7, §b16 Diamonds")), 4250);
+        assertEquals(2, lc.visible().learnedTierCount("Sharpened Swords"));
+        assertEquals(16, lc.visible().learnedCost("Sharpened Swords", 2));
+        lc.shopWindow(7, parsed(item("§eSharpened Swords")), 4500); // a look with no cost lore
+        assertEquals(16, lc.visible().learnedCost("Sharpened Swords", 2));
+        buy("Sharpened Swords", 5000);
+        buy("Sharpened Swords", 5100);
+        assertEquals(2, tier("Sharpened Swords"));
+    }
+
+    @Test
+    public void gearStillRaisesAfterAShopLook() {
+        playGameOn("mini1A", 0);
+        lc.shopWindow(7, TeamUpgradeShop.parse("Upgrades & Traps", TeamUpgradeShopTest.fullWindow()), 4000);
+        assertEquals(2, tier("Reinforced Armor"));
+        lc.gear(new int[]{0, 3, 3, 3}, 0, -1, 0, 0, 5000);
+        assertEquals(3, tier("Reinforced Armor"));
+    }
+
+    // ----- reliability: events around scoreboard gaps -----
+
+    @Test
+    public void anEventBeforeTheFirstActiveTickIsInTheGame() {
+        lc.worldLoad(0);
+        buy("Heal Pool", 50);             // the scoreboard has not been seen yet
+        lc.chat(TeamUpgradeChat.classify("Steve unlocked Miner Fatigue Trap",
+                "§aSteve unlocked §6Miner Fatigue Trap", null), 60);
+        gameLocation("mini1A", 100);
+        idle(150);
+        assertNull(lc.visible());
+        active(200);
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(Arrays.asList("Miner Fatigue Trap"), traps());
+        assertFalse(lc.pending());
+    }
+
+    @Test
+    public void anEventDuringOneInactiveTickIsInTheGame() {
+        playGameOn("mini1A", 0);
+        idle(5000);
+        buy("Miner Fatigue Trap", 5010);
+        active(5050);
+        assertEquals(Arrays.asList("Miner Fatigue Trap"), traps());
+    }
+
+    @Test
+    public void earlyEventsAreReplayedOntoTheKeptCopyOnARejoin() {
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        lc.worldLoad(20000);              // /rejoin
+        buy("Reinforced Armor I", 20050); // before the first active tick
+        active(20100);
+        assertEquals(1, tier("Reinforced Armor"));
+        assertEquals(0, tier("Heal Pool"));
+        gameLocation("mini1A", 20500);
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(1, tier("Reinforced Armor"));
+    }
+
+    @Test
+    public void aLobbyLocationDropsHeldEvents() {
+        lc.worldLoad(0);
+        buy("Heal Pool", 50);
+        lobbyLocation(100);
+        active(200);                      // even if a board looked like a game
+        assertEmptyOrHidden();
+    }
+
+    @Test
+    public void aWorldLoadDropsHeldEvents() {
+        lc.worldLoad(0);
+        buy("Heal Pool", 50);
+        lc.worldLoad(1000);
+        active(1100);
+        assertEmptyOrHidden();
+    }
+
+    @Test
+    public void theMaxLineInThePregameReachesTheGame() {
+        lc.worldLoad(0);
+        gameLocation("mini1A", 100);
+        queue(200);
+        lc.chat(TeamUpgradeChat.classify("- Max Team Upgrades", "§7- §aMax Team Upgrades", null), 300);
+        buy("Heal Pool", 310);            // cannot happen in a pregame: dropped
+        queue(400);
+        assertNull(lc.visible());
+        active(1000);
+        assertEquals(4, tier("Reinforced Armor"));
+        assertEquals(4, tier("Forge"));
+        assertEquals(0, tier("DeadShot"));
+    }
+
+    @Test
+    public void theMaxLineInAGameRaisesAtOnce() {
+        playGameOn("mini1A", 0);
+        lc.chat(TeamUpgradeChat.classify("- Max Team Upgrades", "- Max Team Upgrades", null), 4000);
+        assertEquals(2, tier("Maniac Miner"));
+        assertEquals(1, tier("Heal Pool"));
+    }
+
+    // ----- reliability: whose location it is -----
+
+    @Test
+    public void aRepeatLocationOfTheGameBeingLeftNeverNamesTheNextGame() {
+        // plan-1 B1
+        playGameOn("mini1A", 0);
+        assertEquals(TeamUpgradeLifecycle.Attribution.REPEAT, lc.location("mini1A", SOLO, "Lighthouse", null, 1000 + 5000));
+        gameLocation("mini1A", 9000);     // again, one second before the transfer
+        lc.worldLoad(10000);              // game B's world; B never gets a location
+        active(10100);
+        assertTrue(lc.pending());
+        assertEquals(0, tier("Heal Pool"));
+        assertNull(lc.mode());
+        active(700000);
+        assertTrue(lc.pending());
+        assertEquals(0, tier("Heal Pool"));
+        assertNull(lc.mode());
+    }
+
+    @Test
+    public void aLateOwnLocationRestoresTheKeptGame() {
+        // plan-2 B1a
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        lc.worldLoad(20000);              // the rejoin world
+        active(20100);
+        buy("Reinforced Armor I", 25000);
+        active(30900);
+        assertTrue(lc.pending());
+        assertEquals(0, tier("Heal Pool"));
+        assertEquals(TeamUpgradeLifecycle.Attribution.OWN, lc.location("mini1A", SOLO, "Lighthouse", null, 31000));
+        assertFalse(lc.pending());
+        assertEquals(1, tier("Heal Pool"));
+        assertEquals(1, tier("Reinforced Armor"));
+        assertEquals(SOLO, lc.mode());
+    }
+
+    @Test
+    public void aLateOwnLocationIsNotCarriedIntoAnUnrelatedGame() {
+        // plan-2 B1b
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        lc.worldLoad(20000);
+        active(20100);
+        gameLocation("mini1A", 31000);    // late, this world's own
+        assertEquals(1, tier("Heal Pool"));
+        lc.worldLoad(32000);              // unrelated game B, one second later, no location
+        active(32100);
+        assertTrue(lc.pending());
+        assertEquals(0, tier("Heal Pool"));
+        assertNull(lc.mode());
+        active(900000);
+        assertEquals(0, tier("Heal Pool"));
+        assertNull(lc.mode());
+    }
+
+    @Test
+    public void anImmediateNewGameOnAnotherServerStartsEmpty() {
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        active(10050);
+        gameLocation("mini2B", 10100);
+        assertFalse(lc.pending());
+        assertEmptyOrHidden();
+        buy("Iron Forge", 11000);
+        assertEquals(1, tier("Forge"));
+        assertEquals(0, tier("Heal Pool"));
+    }
+
+    @Test
+    public void anAnnouncementOlderThanFiveSecondsIsNotCarried() {
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        assertEquals(TeamUpgradeLifecycle.Attribution.NEXT, lc.location("mini1A", SOLO, "Lighthouse", null, 14000));
+        lc.worldLoad(19001);
+        active(19100);
+        assertTrue(lc.pending());
+        assertEquals(0, tier("Heal Pool"));
+        gameLocation("mini1A", 19200);    // its own, after the load: decided normally
+        assertEquals(1, tier("Heal Pool"));
+    }
+
+    @Test
+    public void aLocationBetweenTwoLoadsOfOneTransferIsNotCarried() {
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        lc.worldLoad(20000);              // first load of the transfer
+        gameLocation("mini1A", 20010);    // taken as that world's own
+        lc.worldLoad(20020);              // second load: an own location is never carried
+        active(20100);
+        assertTrue(lc.pending());         // unknown, never another game's
+        assertEquals(0, tier("Heal Pool"));
+        assertNull(lc.mode());
+    }
+
+    @Test
+    public void aNewConnectionForgetsLocations() {
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        gameLocation("mini1A", 19900);    // announced ...
+        lc.connectionReset();             // ... on a connection that then ended
+        lc.worldLoad(20000);
+        active(20100);
+        assertTrue(lc.pending());
+        assertEquals(0, tier("Heal Pool"));
+        gameLocation("mini1A", 20200);    // the new connection's own location still restores
+        assertEquals(1, tier("Heal Pool"));
+    }
+
+    @Test
+    public void aPendingLogPastItsCapDropsTheKeptCopy() {
+        playGameOn("mini1A", 0);
+        lc.worldLoad(10000);
+        lobbyLocation(10100);
+        idle(10200);
+        lc.worldLoad(20000);
+        active(20100);
+        for (int i = 0; i <= TeamUpgradeLifecycle.LOG_MAX; i++) buy("Reinforced Armor I", 21000 + i);
+        assertFalse(lc.pending());
+        assertEquals(1, tier("Reinforced Armor"));
+        gameLocation("mini1A", 40000);    // too late to restore, but the mode is this game's
+        assertEquals(0, tier("Heal Pool"));
+        assertEquals(SOLO, lc.mode());
+    }
+
+    @Test
+    public void nothingIsDrawnWhileTheActiveFlagIsOff() {
+        playGameOn("mini1A", 0);
+        idle(5000);
+        assertNull(lc.visible());
+        lc.worldLoad(6000);
+        buy("Heal Pool", 6100);
+        assertNull(lc.visible());
     }
 }

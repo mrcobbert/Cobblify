@@ -1,13 +1,18 @@
 package com.bedwarsqol.rewind.watch;
 
 import com.bedwarsqol.feature.DiagLog;
+import com.bedwarsqol.rewind.RewindFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.network.NetHandlerPlayClient;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.entity.ai.attributes.IAttributeInstance;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.projectile.EntityArrow;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.INetHandlerPlayClient;
 import net.minecraft.network.play.server.S01PacketJoinGame;
@@ -60,10 +65,20 @@ public final class PlaybackSink implements PacketSink {
     /** The camera that has HandState's full state (a new one after an S01/S07 takes it all). */
     private RewindCamera handCamera;
     private boolean handFailureLogged;
+    /** While {@link TickFeeder#resume} hands over what still counts: the tick the world will stand at, else -1. */
+    private long resumeAt = -1;
     private final SelfHealth health = new SelfHealth();
 
+    /** The skins of a world that stays ({@link KeptWorld}), or null for a new connection. */
+    private final KeptWorld kept;
+
     public PlaybackSink(Minecraft mc, PlaybackConnection connection) {
+        this(mc, connection, null);
+    }
+
+    PlaybackSink(Minecraft mc, PlaybackConnection connection, KeptWorld kept) {
         this.mc = mc;
+        this.kept = kept;
         this.handler = connection.handler();
         CameraController.forRecording(RewindPlayback.session().recording()); // before the headers' game type
     }
@@ -87,6 +102,9 @@ public final class PlaybackSink implements PacketSink {
         } catch (RuntimeException e) {
             handFailed(e);
         }
+        if (resumeAt >= 0) {
+            resumed(packetId, buf, off, len);
+        }
         return true;
     }
 
@@ -109,8 +127,76 @@ public final class PlaybackSink implements PacketSink {
         RewindPlayback.partsTimed(tag, timeUs, buf, off, len);
     }
 
+    /**
+     * The world of this S01 or S07 is up already ({@link KeptWorld}): a new camera, as vanilla's respawn makes it, then
+     * the boundary hook. The camera of an S01 starts with nothing of the one before it.
+     */
+    @Override
+    public void resume(int packetId, byte[] buf, int off, int len, long tick) {
+        Packet<INetHandlerPlayClient> p;
+        try {
+            p = VanillaPacketDecoder.decode(buf, off, len);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        mc.setDimensionAndSpawnPlayer(mc.thePlayer.dimension);
+        if (p instanceof S01PacketJoinGame) {
+            mc.thePlayer.getDataWatcher().updateWatchedObjectsFromList(new RewindCamera(mc, mc.theWorld, handler,
+                    mc.thePlayer.getStatFileWriter()).getDataWatcher().getAllWatched());
+        }
+        last = p;
+        atBoundary(buf, off, len, tick);
+        resumeAt = tick;
+    }
+
+    /** An entity that was there for a while: it has its age (vanilla heals and sways by it) and its skin. */
+    private void resumed(int packetId, byte[] buf, int off, int len) {
+        if (packetId != 0x0C && packetId != 0x0E && packetId != 0x0F && packetId != 0x10 && packetId != 0x11) {
+            return;
+        }
+        RewindFormat.Cursor c = new RewindFormat.Cursor(buf, off, off + len);
+        c.varInt();
+        Entity e = mc.theWorld.getEntityByID(c.varInt());
+        if (e != null) {
+            e.ticksExisted = (int) (resumeAt - Math.max(0, feedTick()));
+            kept.dress(e);
+            if (e instanceof EntityArrow && e.motionX == 0 && e.motionY == 0 && e.motionZ == 0) {
+                stick((EntityArrow) e);
+            }
+        }
+    }
+
+    /**
+     * An arrow at rest sticks where it is. Vanilla would have it fall and hit something again; stuck in the air below
+     * the world, it holds until the server moves it or takes it away.
+     */
+    private static void stick(EntityArrow arrow) {
+        NBTTagCompound tag = new NBTTagCompound();
+        arrow.writeEntityToNBT(tag);
+        tag.setShort("xTile", (short) -1);
+        tag.setShort("yTile", (short) -1);
+        tag.setShort("zTile", (short) -1);
+        tag.setString("inTile", "minecraft:air");
+        tag.setByte("inData", (byte) 0);
+        tag.setByte("inGround", (byte) 1);
+        arrow.readEntityFromNBT(tag);
+    }
+
+    /** {@link TickFeeder#resume} is done: from here on the feed is the recording's. */
+    void worldKept() {
+        resumeAt = -1;
+        kept.dress(handler.getPlayerInfoMap());
+        for (EntityPlayer p : mc.theWorld.playerEntities) {
+            p.prevRenderYawOffset = p.renderYawOffset = p.rotationYawHead; // it follows the head and the steps from here
+        }
+    }
+
     @Override
     public void boundary(int packetId, byte[] buf, int off, int len) {
+        atBoundary(buf, off, len, Math.max(0, feedTick()));
+    }
+
+    private void atBoundary(byte[] buf, int off, int len, long tick) {
         Packet<INetHandlerPlayClient> p = last;
         last = null;
         health.reset(); // S01 and S07 make a new camera with vanilla's default health and maximum
@@ -125,7 +211,7 @@ public final class PlaybackSink implements PacketSink {
         }
         applyViewGameType();
         try {
-            ensurePuppet(Math.max(0, feedTick()));
+            ensurePuppet(tick);
         } catch (RuntimeException e) {
             puppetFailed(e);
         }

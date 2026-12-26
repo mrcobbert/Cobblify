@@ -7,6 +7,7 @@ import com.bedwarsqol.gui.sheet.McCanvas;
 import com.bedwarsqol.gui.sheet.SheetColors;
 import com.bedwarsqol.rewind.export.ExportJob;
 import com.bedwarsqol.rewind.export.ExportPanelModel;
+import com.bedwarsqol.rewind.export.ExportPlan;
 import com.bedwarsqol.rewind.export.ExportRange;
 import com.bedwarsqol.rewind.export.ExportSettings;
 import com.bedwarsqol.rewind.export.RewindExport;
@@ -33,7 +34,7 @@ import java.util.List;
  * hit tests are {@link ViewerLayout}'s, drawing {@link RewindPainter#bar} and {@link RewindPainter#flySpeed}, in GUI px
  * (one sheet unit per GUI pixel); keys are {@link ViewerKeys}'s. The bar sits at the bottom edge (it covers the
  * hotbar only while it shows) and fades 2 s after the mouse stops ({@link BarFade}). The playback parts draw
- * in two slots ({@link RewindPlayback#drawUnder} before the bar, {@link RewindPlayback#drawOver} after it).
+ * before the bar ({@link RewindPlayback#drawUnder}).
  *
  * <ul>
  *   <li>Keys: Space (your view) and K play/pause; Left/Right 5 s, with Shift 30 s; comma/period previous/next marker
@@ -128,6 +129,7 @@ public final class RewindViewerScreen extends RewindScreen {
     /** Installs the loading card and the viewer as the session's screens. Call once, on the client thread. */
     public static void register() {
         RewindPlayback.setScreens(SCREENS);
+        RewindPlayback.register(ScrubPictures.INSTANCE);
     }
 
     /** The screens {@link #register} installs. */
@@ -194,9 +196,15 @@ public final class RewindViewerScreen extends RewindScreen {
             RewindExport.checkRoute();
             panel.route(RewindExport.sessionRoute(), mc.displayWidth, mc.displayHeight);
             controls.syncExport();
+            panel.range(controls.range().endUs() - controls.range().startUs());
         }
 
-        RewindPlayback.drawUnder(width, height, mouseX, mouseY, partialTicks);
+        if (layout != null && !controls.exportBusy() && controls.pointer.handle() >= 0) {
+            controls.pointer.move(layout, m[0]); // where the mouse is now, not where its last event was
+        }
+        controls.frame(nowMs);
+        ScrubPictures.INSTANCE.draw(controls.pictureTick(),
+                () -> RewindPlayback.drawUnder(width, height, mouseX, mouseY, partialTicks));
         ClientSettings cfg = BedwarsQol.config;
         canvas.begin(scale, 0f, 0f, mc.displayHeight, scale, cfg == null || cfg.minecraftFont());
         PlayerListModel players = RiddenView.players();
@@ -209,7 +217,11 @@ public final class RewindViewerScreen extends RewindScreen {
         int riding = RiddenView.ridingIndex();
         int option = controls.free() ? ViewerCameraControls.FREE
                 : riding >= 0 ? ViewerLayout.FIRST_PLAYER + riding : ViewerCameraControls.YOU;
-        layout = ViewerLayout.of(sw, sh, canvas, tl, names, option).export(controls.playheadUs(), controls.range());
+        ViewerLayout bar = ViewerLayout.of(sw, sh, canvas, tl, names, option);
+        layout = bar.export(controls.playheadUs(), controls.range());
+        if (layout.exportMode()) { // the game time one window pixel covers
+            ScrubPictures.INSTANCE.step(layout.timeAt(layout.stripX + 1 + 1f / scale) / Timeline.TICK_US);
+        }
         boolean inside = !grabbed && Mouse.isInsideWindow(); // a held cursor points at nothing
         float alpha = controls.fade.update(nowMs, inside && layout.over(m[0], m[1]),
                 controls.pointer.dragging() || controls.menuOpen || controls.barPinned());
@@ -221,7 +233,12 @@ public final class RewindViewerScreen extends RewindScreen {
         RewindPainter.BarState s = new RewindPainter.BarState();
         ReplayTicks ticks = session.ticks();
         s.playing = ticks != null && !ticks.paused();
-        s.timeUs = controls.pointer.dragging() ? controls.pointer.previewUs() : controls.playheadUs();
+        if (s.playing && session.holding()) {
+            s.loading = ticks.ticksRun() / (float) Math.max(1L, ticks.target());
+        } else if (s.playing && controls.panel() != null && ScrubPictures.INSTANCE.covering()) {
+            s.loading = 1f;
+        }
+        s.timeUs = controls.pointer.dragging() ? controls.pointer.previewUs() : controls.pictureUs();
         s.speed = ticks != null ? ticks.speed() : 1f;
         s.camera = option;
         s.playerColours = colours;
@@ -253,7 +270,6 @@ public final class RewindViewerScreen extends RewindScreen {
         }
         canvas.end();
         drawFaces(RewindPainter.faces(layout, s), alpha);
-        RewindPlayback.drawOver(width, height, mouseX, mouseY, partialTicks);
     }
 
     private SheetColors.Shades accent(ClientSettings cfg) {
@@ -554,6 +570,13 @@ public final class RewindViewerScreen extends RewindScreen {
             void sweep();
         }
 
+        /** A handle that stands this long gets its own picture instead of the nearest still. */
+        static final long REST_MS = 120;
+        /** Export mode opened this long ago: its stills are taken. */
+        static final long STILLS_MS = 100;
+        /** A handle this far past the picture shows a still first, too. */
+        private static final long FAR_TICKS = 200;
+
         private static Exporter exporter;
         /** The gallery's Export: the recording whose next viewer opens in export mode ({@link #requestExport}). */
         static String exportRequest;
@@ -566,8 +589,18 @@ public final class RewindViewerScreen extends RewindScreen {
         boolean menuOpen;
         /** Export mode's panel; null outside export mode. */
         private ExportPanelModel panel;
+        /** When the stills are taken (once the picture to hold meanwhile was drawn), or -1. */
+        private long stillsMs = -1;
+        /** The handle held at the last frame, or -1, and the tick its picture was asked for. */
+        private int held = -1;
+        private long heldTick = -1;
+        /** A still stands in for this tick until the handle rests, or -1. */
+        private long restTick = -1;
+        private long restMs;
         /** An export this viewer started has not been seen ending yet. */
         private boolean started;
+        /** Export was pressed while the world is rebuilt: it starts once that is done. Null when none waits. */
+        private ExportPanelModel.Choice waiting;
         /** The free camera holds the cursor (mouse look) unless Esc let it go. */
         private boolean grab;
         private boolean wasFree;
@@ -620,9 +653,26 @@ public final class RewindViewerScreen extends RewindScreen {
             return panel != null;
         }
 
-        /** An export runs: no key but Esc and no click does anything. */
+        /** An export runs or waits to start: no key but Esc and no click does anything. */
         boolean exportBusy() {
-            return exporter().active();
+            return waiting != null || exporter().active();
+        }
+
+        /** The world shows the moment asked for: an export can start. */
+        private boolean settled() {
+            ReplayTicks t = session.ticks();
+            return session.state() == PlaybackSession.State.WATCHING && t != null
+                    && t.ticksRun() == session.playheadTick() && !ScrubPictures.INSTANCE.covering()
+                    && !ScrubPictures.INSTANCE.holds();
+        }
+
+        private void cancelExport() {
+            if (waiting != null) {
+                waiting = null;
+                panel.idle();
+            } else {
+                exporter().cancel();
+            }
         }
 
         /**
@@ -638,13 +688,13 @@ public final class RewindViewerScreen extends RewindScreen {
             enterExport(ExportRange.forViewer(timeline.lengthUs(), marker, playheadUs()));
         }
 
-        /** Export mode from the gallery (TASK U2): paused at the first marker (or the start), the handles around it. */
+        /** Export mode from the gallery (TASK U2): paused at {@link MarkerNav#exportMarker} (or the start), the handles around it. */
         private void openExportFromGallery() {
-            boolean any = nav != null && nav.count() > 0;
-            long first = any ? Math.max(0L, nav.markerUs(0) - timeline.gameStartUs()) : -1;
+            int m = nav == null ? -1 : nav.exportMarker();
+            long first = m >= 0 ? Math.max(0L, nav.markerUs(m) - timeline.gameStartUs()) : -1;
             enterExport(ExportRange.forGallery(timeline.lengthUs(), first));
             session.setPaused(true);
-            session.seekTo(any ? nav.markerTick(0) : timeline.startTick());
+            session.seekTo(m >= 0 ? nav.markerTick(m) : timeline.startTick());
         }
 
         private void enterExport(ExportRange r) {
@@ -653,14 +703,130 @@ public final class RewindViewerScreen extends RewindScreen {
             pointer.range(r);
             panel = new ExportPanelModel(exporter().stored());
             started = false;
+            waiting = null;
             exporter().sweep();
+            long now = System.nanoTime() / 1_000_000L;
+            stillsMs = now + STILLS_MS;
+            held = -1;
+            restTick = -1;
+            ScrubPictures.INSTANCE.open(timeline.startTick());
+            session.rebuildInView(ScrubPictures.INSTANCE);
+        }
+
+        /** The tick whose picture is the first (0) or last (1) frame of the range. */
+        private long tickOf(int end) {
+            ExportRange r = pointer.range();
+            long base = timeline.gameStartUs();
+            long first = SeekPlanner.tickForTime(timeline, base + r.startUs());
+            return end == 0 ? first
+                    : Math.max(first, SeekPlanner.tickForTime(timeline, base + r.endUs() - Timeline.TICK_US));
+        }
+
+        /** Each frame, before the bar is laid out: in export mode the picture follows a held handle. */
+        void frame(long nowMs) {
+            if (panel == null || exportBusy()) {
+                return;
+            }
+            int h = pointer.handle();
+            if (h >= 0) {
+                if (held != h) {
+                    held = h;
+                    heldTick = -1;
+                    session.setPaused(true);
+                    clearCursor();
+                }
+                show(tickOf(h), nowMs);
+            } else if (held >= 0) {
+                show(tickOf(held), nowMs); // it may have moved since the last frame
+                held = -1;
+                rest();
+            }
+            ScrubPictures.INSTANCE.dragging(h >= 0);
+            ReplayTicks t = session.ticks();
+            if (stillsMs >= 0 && nowMs >= stillsMs && held < 0 && t != null && t.paused()) {
+                stillsMs = -1;
+                session.rebuildTo(session.playheadTick());
+            }
+        }
+
+        /** The held handle's picture: a still at once and the moment itself when the handle rests, else a seek. */
+        private void show(long tick, long nowMs) {
+            if (tick == heldTick) {
+                if (restTick >= 0 && nowMs - restMs >= REST_MS) {
+                    rest();
+                }
+                return;
+            }
+            heldTick = tick;
+            ReplayTicks t = session.ticks();
+            boolean away = t != null && (session.holding() || tick < t.ticksRun() || tick - t.ticksRun() > FAR_TICKS);
+            if (away && ScrubPictures.INSTANCE.near(tick)) {
+                restTick = tick;
+                restMs = nowMs;
+            } else {
+                restTick = -1;
+                session.seekTo(tick);
+            }
+        }
+
+        private void rest() {
+            if (restTick >= 0) {
+                session.seekTo(restTick);
+                restTick = -1;
+            }
+        }
+
+        /** The tick the window is to show. */
+        long pictureTick() {
+            return restTick >= 0 ? restTick : session.playheadTick();
+        }
+
+        /** The time of {@link #pictureTick()} from the game start. */
+        long pictureUs() {
+            return restTick < 0 ? playheadUs()
+                    : Math.max(0L, timeline.timeOfTick(restTick) - timeline.gameStartUs());
+        }
+
+        /** Play in export mode: from inside the range it stops at its end; there it starts again from its start. */
+        private void playPause() {
+            ReplayTicks t = session.ticks();
+            if (panel != null && t != null && t.paused()) {
+                rest();
+                long at = session.playheadTick(), first = tickOf(0), last = tickOf(1);
+                if (at >= last && playheadUs() <= pointer.range().endUs()) {
+                    session.seekTo(first);
+                    at = first;
+                }
+                session.stopAt(at >= first && at < last ? last : -1);
+            }
+            session.togglePlay();
+        }
+
+        /** I and O: the range starts or ends at the picture shown. */
+        private void setEnd(int end) {
+            ExportRange r = pointer.range();
+            if (r == null) {
+                return;
+            }
+            rest();
+            long at = playheadUs();
+            pointer.cancel();
+            pointer.range(end == 0 ? r.startAt(at) : r.endAt(at + Timeline.TICK_US));
+            long tick = session.playheadTick();
+            session.stopAt(tick >= tickOf(0) && tick < tickOf(1) ? tickOf(1) : -1);
         }
 
         /** Leaves export mode (the range and the panel are forgotten). */
         void leaveExport() {
+            rest();
+            held = -1;
+            session.stopAt(-1);
+            session.rebuildInView(null);
+            ScrubPictures.INSTANCE.close();
             pointer.range(null);
             panel = null;
             started = false;
+            waiting = null;
         }
 
         /** What the panel's mouse asked for. */
@@ -676,7 +842,7 @@ public final class RewindViewerScreen extends RewindScreen {
                     exporter().openFolder();
                     break;
                 case CANCEL:
-                    exporter().cancel();
+                    cancelExport();
                     break;
                 case LEAVE:
                     leaveExport();
@@ -699,6 +865,15 @@ public final class RewindViewerScreen extends RewindScreen {
             long first = timeline.timeOfTick(timeline.startTick());
             long start = Math.max(base + r.startUs(), first);
             long end = base + r.endUs();
+            if (!settled()) { // go where the export begins at once, so it need not go back again
+                waiting = choice;
+                started = false;
+                restTick = -1;
+                session.setPaused(true);
+                session.seekTo(SeekPlanner.tickForTime(timeline, Math.max(first, start - ExportPlan.PREROLL_US)));
+                panel.filling(0f);
+                return;
+            }
             String why = exporter().start(start, end, choice, panel);
             if (why == null) {
                 started = true;
@@ -713,6 +888,14 @@ public final class RewindViewerScreen extends RewindScreen {
         /** Each frame in export mode: the key follows the export (filling, then Open Folder, Failed or Export). */
         void syncExport() {
             if (panel == null) {
+                return;
+            }
+            if (waiting != null) {
+                if (settled()) {
+                    ExportPanelModel.Choice c = waiting;
+                    waiting = null;
+                    startExport(c);
+                }
                 return;
             }
             Exporter e = exporter();
@@ -796,20 +979,33 @@ public final class RewindViewerScreen extends RewindScreen {
         void key(int keyCode, boolean shift, int cleanViewKey, Runnable openEsc) {
             if (exportBusy()) { // an export runs: Esc cancels it, nothing else does anything (TASK U5)
                 if (keyCode == ViewerKeys.KEY_ESCAPE) {
-                    exporter().cancel();
+                    cancelExport();
                 }
                 return;
             }
-            ViewerKeys.Action a = ViewerKeys.action(keyCode, shift, free(), cleanViewKey);
+            ViewerKeys.Action a = panel != null ? ViewerKeys.exportAction(keyCode, shift, free(), cleanViewKey)
+                    : ViewerKeys.action(keyCode, shift, free(), cleanViewKey);
             switch (a) {
                 case TOGGLE_PLAY:
-                    session.togglePlay();
+                    playPause();
+                    break;
+                case RANGE_START:
+                    setEnd(0);
+                    break;
+                case RANGE_END:
+                    setEnd(1);
                     break;
                 case BACK_SHORT:
                 case FORWARD_SHORT:
                 case BACK_LONG:
                 case FORWARD_LONG:
                     clearCursor();
+                    session.seekBy(ViewerKeys.seekDeltaUs(a));
+                    break;
+                case STEP_BACK:
+                case STEP_FORWARD:
+                    clearCursor();
+                    session.setPaused(true);
                     session.seekBy(ViewerKeys.seekDeltaUs(a));
                     break;
                 case PREVIOUS_MARKER:
@@ -874,7 +1070,7 @@ public final class RewindViewerScreen extends RewindScreen {
                     menuOpen = false;
                     break;
                 case PLAY_PAUSE:
-                    session.togglePlay();
+                    playPause();
                     break;
                 case SPEED_UP:
                     speedUpWrapping();

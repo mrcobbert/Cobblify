@@ -124,7 +124,10 @@ public class RecordingLibraryTest {
         for (int i = 0; i < 12; i++) closed(String.format("20261114-2000%02d-aaaa", i), 1000 + i);
         RecordingLibrary lib = library();
         assertTrue(lib.setStarred("20261114-200000-aaaa", true)); // the oldest
-        assertEquals(1, new RecordingStore(dir).prune());
+        RecordingStore store = new RecordingStore(dir);
+        assertEquals("nothing goes before the setting is known", 0, store.prune());
+        store.setKeep(10);
+        assertEquals(1, store.prune());
         List<String> left = ids(lib.list());
         assertEquals(11, left.size());
         assertTrue(left.contains("20261114-200000-aaaa"));
@@ -243,6 +246,7 @@ public class RecordingLibraryTest {
         setUp();
         for (int i = 0; i < 11; i++) closed(String.format("20261114-2000%02d-aaaa", i), 1000 + i);
         final RecordingStore store = new RecordingStore(dir);
+        store.setKeep(10);
         final CountDownLatch started = new CountDownLatch(1);
         final AtomicInteger pruned = new AtomicInteger(-1);
         Thread t;
@@ -381,6 +385,32 @@ public class RecordingLibraryTest {
         assertEquals(0, lib.refresh());
         assertEquals(2, calls.get());
         assertSame(RecordingLibrary.Check.PASSED, lib.checkState(B));
+    }
+
+    /** With many games kept, a refresh reads the ten newest only: each check reads a whole file. */
+    @Test
+    public void refreshChecksOnlyTheTenNewestGames() throws IOException {
+        setUp();
+        for (int i = 0; i < 14; i++) closed(String.format("20261114-2000%02d-aaaa", i), 1000 + i);
+        final List<String> read = new ArrayList<String>();
+        RecordingLibrary lib = new RecordingLibrary(new RecordingStore(dir), new RecordingLibrary.Checker() {
+            @Override
+            public LoadedRecording.Problem check(File cbr, File json) {
+                read.add(cbr.getName());
+                return null;
+            }
+        });
+        assertEquals(10, lib.refresh());
+        assertEquals("20261114-200013-aaaa.cbr", read.get(0));
+        assertEquals("20261114-200004-aaaa.cbr", read.get(9));
+        assertEquals(0, lib.refresh());
+        assertSame(WatchEntryRules.Newest.PASSED, lib.newestAvailability());
+        assertEquals("all are listed", 14, lib.list().size());
+        // the newest is deleted: the next one is ready, and the refresh reaches one game further back
+        assertTrue(lib.delete("20261114-200013-aaaa"));
+        assertSame(WatchEntryRules.Newest.PASSED, lib.newestAvailability());
+        assertEquals(1, lib.refresh());
+        assertEquals("20261114-200003-aaaa.cbr", read.get(10));
     }
 
     /**

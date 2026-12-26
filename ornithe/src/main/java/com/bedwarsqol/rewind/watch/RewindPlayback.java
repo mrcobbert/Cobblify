@@ -9,6 +9,7 @@ import com.bedwarsqol.mixin.MinecraftTimerAccessor;
 import com.bedwarsqol.rewind.RecordingMeta;
 import com.bedwarsqol.rewind.RecordingStore;
 import com.bedwarsqol.rewind.Rewind;
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.entity.EntityPlayerSP;
@@ -319,17 +320,6 @@ public final class RewindPlayback implements ClientOps {
         }
     }
 
-    /** The viewer's overlay slot (over the bar). */
-    static void drawOver(int width, int height, int mouseX, int mouseY, float partial) {
-        for (int i = 0; i < PARTS.size(); i++) {
-            try {
-                PARTS.get(i).drawOver(width, height, mouseX, mouseY, partial);
-            } catch (Throwable t) {
-                partFailed(PARTS.get(i), "drawOver", t);
-            }
-        }
-    }
-
     /** Keys 3 / Shift+3: the first part that rides another player. */
     public static boolean cyclePlayer(int direction) {
         if (!active()) {
@@ -475,6 +465,11 @@ public final class RewindPlayback implements ClientOps {
         return false;
     }
 
+    /** The world is being rebuilt behind the last picture ({@link PlaybackSession#holding()}). */
+    public static boolean holding() {
+        return INSTANCE.session.holding();
+    }
+
     public static boolean soundsMuted() {
         PlaybackSession s = INSTANCE.session;
         return s.active() && s.soundsMuted();
@@ -563,24 +558,34 @@ public final class RewindPlayback implements ClientOps {
             @Override
             public void run() {
                 try {
-                    boolean closed = PlaybackSession.awaitClosed(() -> load.cancelled() || isClosed(store, id),
-                            () -> System.nanoTime() / 1_000_000L, Thread::sleep, PlaybackSession.CLOSE_WAIT_MS,
-                            PlaybackSession.CLOSE_POLL_MS);
-                    if (load.cancelled()) {
-                        load.fail(PlaybackSession.Failure.LOAD_ERROR, "cancelled");
-                        return;
+                    // Registered as a read before the closed check that authorizes the load (code review 2, I1): the
+                    // writer does not reopen (a return to) this file from here on, and one it already reopened is not
+                    // closed, so the wait below covers it.
+                    LoadedRecording r;
+                    store.beginRead(id);
+                    try {
+                        boolean closed = PlaybackSession.awaitClosed(() -> load.cancelled() || isClosed(store, id),
+                                () -> System.nanoTime() / 1_000_000L, Thread::sleep, PlaybackSession.CLOSE_WAIT_MS,
+                                PlaybackSession.CLOSE_POLL_MS);
+                        if (load.cancelled()) {
+                            load.fail(PlaybackSession.Failure.LOAD_ERROR, "cancelled");
+                            return;
+                        }
+                        if (!closed) {
+                            load.fail(PlaybackSession.Failure.LOAD_TIMEOUT, null);
+                            return;
+                        }
+                        r = LoadedRecording.load(store.cbrFile(id), store.jsonFile(id));
+                    } finally {
+                        store.endRead(id);
                     }
-                    if (!closed) {
-                        load.fail(PlaybackSession.Failure.LOAD_TIMEOUT, null);
-                        return;
-                    }
-                    LoadedRecording r = LoadedRecording.load(store.cbrFile(id), store.jsonFile(id));
                     if (r.problem() != null) {
                         r.close();
                         load.fail(PlaybackSession.Failure.UNPLAYABLE, r.problem().name());
                         return;
                     }
                     load.succeed(r);
+                    r.workOutHistory(state -> Block.BLOCK_STATE_IDS.getByValue(state) != null);
                 } catch (Throwable e) {
                     load.fail(PlaybackSession.Failure.LOAD_ERROR, e.getClass().getSimpleName());
                 }
@@ -641,6 +646,24 @@ public final class RewindPlayback implements ClientOps {
         connection = PlaybackConnection.open(mc, Identity.connectionProfile(mc.getSession().getProfile()));
         sink = new PlaybackSink(mc, connection);
         partsRestart();
+    }
+
+    @Override
+    public boolean keepWorld() {
+        Minecraft mc = mc();
+        if (connection == null || mc.theWorld == null || !(mc.thePlayer instanceof RewindCamera)) {
+            return false;
+        }
+        sink = KeptWorld.begin(mc, connection);
+        partsRestart();
+        return true;
+    }
+
+    @Override
+    public void worldKept(long from, int titleTicks, float walked, float nausea) {
+        sink.worldKept();
+        CameraStatePart.instance().resume(session.recording(), from, walked, nausea);
+        ((GuiIngameAccessor) mc().ingameGUI).bedwarsqol$setTitlesTimer(titleTicks);
     }
 
     private void closeConnection() {
@@ -917,6 +940,11 @@ public final class RewindPlayback implements ClientOps {
                 case FORWARD_SHORT:
                 case BACK_LONG:
                 case FORWARD_LONG:
+                    session.seekBy(ViewerKeys.seekDeltaUs(a));
+                    break;
+                case STEP_BACK:
+                case STEP_FORWARD:
+                    session.setPaused(true);
                     session.seekBy(ViewerKeys.seekDeltaUs(a));
                     break;
                 case SLOWER:

@@ -5,8 +5,7 @@ import java.util.Locale;
 /**
  * The user-selectable GUI <em>accent</em>. The settings sheet shades every accent surface from it in OKLab
  * ({@code gui/sheet/SheetColors}); the HUD uses it on purpose in two places only: Session Stats headers and a
- * pressed Keystrokes cap, so they follow the colour picked in the menu. {@link Theme} stays the neutral grayscale
- * source the custom scoreboard and styled tab list draw from. Keep this free of {@code net.minecraft} / LWJGL
+ * pressed Keystrokes cap, so they follow the colour picked in the menu. Keep this free of {@code net.minecraft} / LWJGL
  * imports so it stays pure Java, importable from {@code config}, and unit-testable.
  */
 public final class GuiTheme {

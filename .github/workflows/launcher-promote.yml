@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   promote:
+    # `actor` stays the first person when somebody else re-runs a run; `triggering_actor` is who did.
+    if: ${{ github.repository == 'mrcobbert/Cobblify' && github.actor == 'mrcobbert' && github.triggering_actor == 'mrcobbert' }}
     runs-on: ubuntu-latest
     environment: launcher-stable
     steps:
@@ -50,6 +52,14 @@ jobs:
             *) echo "run did not come from Launcher Update Candidate" >&2; exit 1 ;;
           esac
           test "$(jq -r .repository.full_name "$RUNNER_TEMP/run.json")" = "$GITHUB_REPOSITORY"
+          test "$(jq -r .head_repository.full_name "$RUNNER_TEMP/run.json")" = "$GITHUB_REPOSITORY"
+          # Everyone gets this build, so it must be the owner's own run of a release branch.
+          test "$(jq -r .actor.login "$RUNNER_TEMP/run.json")" = mrcobbert
+          test "$(jq -r .triggering_actor.login "$RUNNER_TEMP/run.json")" = mrcobbert
+          case "$(jq -r .head_branch "$RUNNER_TEMP/run.json")" in
+            main|release/*) ;;
+            *) echo "stable is promoted from main or a release/ branch only" >&2; exit 1 ;;
+          esac
           echo "sha=$(jq -r .head_sha "$RUNNER_TEMP/run.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -82,6 +92,11 @@ jobs:
           test "$(find candidate -maxdepth 1 -name '*-setup.exe.sig' -type f | wc -l | tr -d '[:space:]')" = 1
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      # Apart from the steps that hold the signing key or an upload token, and with no package script run.
+      - name: Install the release tools
+        run: |
+          (cd launcher && npm ci --ignore-scripts)
+          (cd server/stats-worker && npm ci --ignore-scripts)
       - name: Build and sign immutable manifest
         working-directory: launcher
         env:
@@ -93,7 +108,6 @@ jobs:
           RELEASE_NOTES_URL: ${{ inputs.release_notes_url }}
         run: |
           printf '{"minimumSupportedVersion":"%s"}' "$MINIMUM_VERSION" > ../candidate/policy.json
-          npm ci
           npx tauri signer sign ../candidate/policy.json
           mac=$(find ../candidate -maxdepth 1 -name '*.app.tar.gz' -type f -print -quit)
           win=$(find ../candidate -maxdepth 1 -name '*-setup.exe' -type f -print -quit)
@@ -108,7 +122,6 @@ jobs:
           BUCKET: ${{ vars.COBBLIFY_UPDATE_BUCKET }}
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          npm ci
           # Launchers only update forward: a stable version at or below the current one is never
           # offered to anyone already on it and only confuses which build is current. Refuse it.
           # A read failure other than "no such key" is not "first release": refuse to promote blind.
@@ -160,7 +173,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BUCKET: ${{ vars.COBBLIFY_UPDATE_BUCKET }}
         run: |
-          npm ci
           mac=$(find ../../candidate -maxdepth 1 -name '*.app.tar.gz' -type f -print -quit)
           win=$(find ../../candidate -maxdepth 1 -name '*-setup.exe' -type f -print -quit)
           npx wrangler r2 object put "$BUCKET/releases/${{ inputs.version }}/Cobblify-Launcher-macos-universal.app.tar.gz" --file "$mac" --remote

@@ -498,6 +498,158 @@ public class RecordingRecoveryTest {
         assertEquals(2, statsFormat(dir, c.id));
     }
 
+    // ------------------------------------------------------------------ a crash while a return is recorded (A7, I1)
+
+    /** FILE_LOCKS that keeps every handle, so a test can "crash" (release every lock, finalize nothing). */
+    private static final class Crashable implements RecordingStore.Locker {
+        final List<RecordingStore.Handle> handles = new ArrayList<RecordingStore.Handle>();
+        String refuse;
+
+        @Override
+        public RecordingStore.Handle open(File cbr, boolean create) throws IOException {
+            if (!create && refuse != null && cbr.getName().equals(refuse + ".cbr")) {
+                return null;
+            }
+            RecordingStore.Handle h = RecordingStore.FILE_LOCKS.open(cbr, create);
+            if (h != null) {
+                handles.add(h);
+            }
+            return h;
+        }
+
+        void crash() throws IOException {
+            for (RecordingStore.Handle h : handles) {
+                h.close();
+            }
+        }
+    }
+
+    /**
+     * Part 1, the return, {@code ticks} ticks of returning play with the live tails synced, then the process dies
+     * without a close. Returns the recorder.
+     */
+    private static RewindWriterTest.Rejoin crashDuringTheReturn(File dir, Crashable locker, boolean refuseResume)
+            throws IOException {
+        Fixture f = new Fixture(dir, locker, 1_000_000L);
+        RewindWriterTest.Rejoin r = new RewindWriterTest.Rejoin(f);
+        r.playAndLeave(200);
+        if (refuseResume) {
+            locker.refuse = r.firstId;
+        }
+        r.reconnect(30_000_000L);
+        r.enterGame();
+        for (int i = 0; i < 80; i++) {
+            r.play();
+        }
+        f.advance(RewindWriter.SYNC_INTERVAL_US);
+        f.step();                                           // the live tails reach the file
+        for (int i = 0; i < 3; i++) {
+            r.play();                                       // committed, never synced: lost with the process
+        }
+        locker.crash();
+        return r;
+    }
+
+    /** A7: recovery leaves one valid, complete recording holding part 1 and the return up to its last synced block. */
+    @Test
+    public void aCrashDuringTheReturnIsRecoveredAsOneRecordingOfBothParts() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Crashable locker = new Crashable();
+        RewindWriterTest.Rejoin r = crashDuringTheReturn(dir, locker, false);
+        assertEquals("one file while the return is written", 1, ids(dir).size());
+        assertFalse(RewindWriterTest.jsonOf(r.first).complete);
+        assertEquals("part 1's END was cut for the return", null, read(r.first).endMeta);
+
+        Fixture g = new Fixture(dir, null, 900_000_000L);
+        g.writer.recoverAndPrune();
+        assertEquals(1, g.writer.recovered());
+        assertEquals(java.util.Collections.singletonList(r.firstId), ids(dir));
+        FileContents fc = read(r.first);
+        assertTrue(fc.complete);
+        assertFalse(fc.tornTail);
+        assertEquals(1, fc.indexBlocks);
+        assertEquals(1, fc.endBlocks);
+        assertEquals(new TreeSet<Integer>(Arrays.asList(1, 2)), RewindWriterTest.segmentsOf(fc));
+        RewindWriterTest.assertTimesAndSegmentsOnlyIncrease(fc);
+        List<RewindWriterTest.NetRec> one = RewindWriterTest.netOfSegment(fc.net, 1);
+        RewindWriterTest.assertNetEquals(r.f.netSent.subList(0, r.netPartOne), one);
+        List<RewindWriterTest.NetRec> two = RewindWriterTest.netOfSegment(fc.net, 2);
+        int sent = r.f.netSent.size() - r.netReturn;
+        assertTrue("the return up to its last synced block: " + two.size() + " of " + sent,
+                two.size() > 0 && two.size() < sent);
+        for (int i = 0; i < two.size(); i++) {
+            assertArrayEquals(r.f.netSent.get(r.netReturn + i).bytes, two.get(i).bytes);
+        }
+        assertTrue(two.get(0).timeUs >= one.get(one.size() - 1).timeUs);
+        for (RecordingMeta m : Arrays.asList(RewindWriterTest.jsonOf(r.first), fc.endMeta)) {
+            assertTrue(m.complete);
+            assertTrue(m.recovered);
+            assertEquals(r.firstId, m.id);
+            assertEquals("part 1's start", r.firstOpen().timeUs, m.gameStartUs);
+            assertEquals(1, m.resumes());
+            assertTrue(m.keyMarked);
+            assertEquals(m.endUs - m.gameStartUs, m.lengthUs);
+            assertEquals(2, m.segments);
+        }
+        RewindCheck.Summary s = RewindCheck.summarize(r.first);
+        assertEquals(s.line(), 0, s.exitCode());
+    }
+
+    /** Killed between the return's first write (the .json) and its cut: part 1 comes back whole, with its star. */
+    @Test
+    public void aCrashBeforeTheReturnsCutKeepsTheStar() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        RewindWriterTest.Rejoin r = new RewindWriterTest.Rejoin(new Fixture(dir, null, 1_000_000L));
+        r.playAndLeave(200);
+        byte[] cbr = Files.readAllBytes(r.first.toPath());
+        RecordingMeta m = RewindWriterTest.jsonOf(r.first);
+        m.starred = true; // set in the gallery after the close: the END does not have it
+        m.complete = false;
+        Files.write(new File(dir, r.firstId + ".json").toPath(), m.toUtf8());
+
+        Fixture g = new Fixture(dir, null, 900_000_000L);
+        g.writer.recoverAndPrune();
+        assertEquals(1, g.writer.recovered());
+        assertArrayEquals(cbr, Files.readAllBytes(r.first.toPath()));
+        RecordingMeta after = RewindWriterTest.jsonOf(r.first);
+        assertTrue(after.complete);
+        assertTrue(after.starred);
+    }
+
+    /** I1: the merged file recovered with its {@code .json} lost keeps part 1's logical start (earliest GAME_START). */
+    @Test
+    public void aMergedFileRecoveredWithoutItsJsonKeepsTheFirstPartsStart() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Crashable locker = new Crashable();
+        RewindWriterTest.Rejoin r = crashDuringTheReturn(dir, locker, false);
+        assertTrue(new File(dir, r.firstId + ".json").delete());
+        Fixture g = new Fixture(dir, null, 900_000_000L);
+        g.writer.recoverAndPrune();
+        assertEquals(1, g.writer.recovered());
+        RecordingMeta m = RewindWriterTest.jsonOf(r.first);
+        assertEquals("earliest GAME_START: part 1's", r.firstOpen().timeUs, m.gameStartUs);
+    }
+
+    /** I1: a fallback file (the return as a recording of its own) recovered without its {@code .json} keeps its start. */
+    @Test
+    public void aFallbackFileRecoveredWithoutItsJsonKeepsItsOwnStart() throws IOException {
+        File dir = new File(tmp.getRoot(), "rewind");
+        Crashable locker = new Crashable();
+        RewindWriterTest.Rejoin r = crashDuringTheReturn(dir, locker, true);
+        List<String> all = ids(dir);
+        all.remove(r.firstId);
+        assertEquals(1, all.size());
+        String second = all.get(0);
+        assertTrue(new File(dir, second + ".json").delete());
+        Fixture g = new Fixture(dir, null, 900_000_000L);
+        g.writer.recoverAndPrune();
+        assertEquals(1, g.writer.recovered());
+        RecordingMeta m = RewindWriterTest.jsonOf(new File(dir, second + ".cbr"));
+        assertEquals("its own GAME_START", r.returnOpen().timeUs, m.gameStartUs);
+        assertEquals("part 1 is its own recording, as it was", r.firstOpen().timeUs,
+                RewindWriterTest.jsonOf(r.first).gameStartUs);
+    }
+
     @Test
     public void startUpPrunesRecoveredGamesBeyondTheKeepCount() throws IOException {
         File dir = new File(tmp.getRoot(), "rewind");

@@ -11,8 +11,9 @@
 - Build with `cd ornithe && ./gradlew build`. Gradle runs on JDK 25, picked by
   `ornithe/gradle/gradle-daemon-jvm.properties`; Ploceus maps it to MCP names. The mod version is
   `mod_version` in `ornithe/gradle.properties`. Run narrower relevant checks first when available.
-  Note `harness.LaneContrastTest` (in `ornithe/src/test`) is a wall-clock benchmark, not a
-  correctness test. It dominates the suite runtime and is timing-sensitive.
+  Note `harness.LaneContrastTest`'s wall-clock sweep (about 22 minutes, timing-sensitive) runs only with
+  `COBBLIFY_LANE_BENCH=1 ./gradlew cleanTest test --tests '*LaneContrastTest'`; `cleanTest` is needed
+  because Gradle does not track the variable. A fast test of the same request checks runs in every build.
 - There is no per-push CI. The only workflows are the manual launcher release pair
   (`Launcher Update Candidate`, `Promote Launcher Update`); every other check runs locally.
 - The `launcher/` Tauri app builds and tests on Windows as well as macOS - see `launcher/README.md`,

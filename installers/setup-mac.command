@@ -57,26 +57,17 @@ ok "Node.js ready ($(node -v))."
 # 2. Download the Worker source
 say "Downloading the Cobblify stats backend…"
 curl -fL# -o source.tar.gz "$REPO_TARBALL" || die "couldn't download the mod source"
-# Keep the previous run's npm packages so re-runs don't re-download them.
-PREV_NM="$(find "$WORKDIR/src-extract" -type d -path '*/server/stats-worker/node_modules' 2>/dev/null | head -1 || true)"
-if [[ -n "$PREV_NM" ]]; then
-  rm -rf "$WORKDIR/nm-cache"
-  mv "$PREV_NM" "$WORKDIR/nm-cache"
-fi
 rm -rf src-extract && mkdir src-extract
 tar -xzf source.tar.gz -C src-extract
 rm -f source.tar.gz
 WORKER_DIR="$(find "$WORKDIR/src-extract" -type d -path '*/server/stats-worker' | head -1)"
 [[ -n "$WORKER_DIR" ]] || die "couldn't find the worker folder in the download"
 cd "$WORKER_DIR"
-if [[ -d "$WORKDIR/nm-cache" ]]; then
-  mv "$WORKDIR/nm-cache" node_modules
-fi
 ok "Source ready."
 
-# 3. Install dependencies
+# 3. Install dependencies: the exact versions in the lockfile, checked by hash, running none of their scripts
 say "Installing (this can take a minute)…"
-npm install --no-fund --no-audit || die "npm install failed"
+npm ci --ignore-scripts --no-fund --no-audit || die "npm install failed"
 ok "Installed."
 
 # 4. Log in to Cloudflare (opens a browser)
@@ -110,27 +101,27 @@ fi
 printf '\n[[kv_namespaces]]\nbinding = "STATS_KV"\nid = "%s"\n' "$KV_ID" >> wrangler.toml
 ok "Provider-key store ready."
 
-# 6. Deploy — interactive on purpose: brand-new Cloudflare accounts are asked to register a
+# 6. The private token goes up together with the code, so the backend is never open to strangers.
+TOKEN="$(openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | xxd -p | tr -d '\n')"
+[[ -n "$TOKEN" ]] || die "couldn't generate a token"
+SECRETS="$WORKDIR/secrets.env"
+trap 'rm -f "$SECRETS"' EXIT
+rm -f "$SECRETS"
+( umask 077; printf 'STATS_TOKEN=%s\n' "$TOKEN" > "$SECRETS" )
+
+# 7. Deploy — interactive on purpose: brand-new Cloudflare accounts are asked to register a
 # free workers.dev name here, and that prompt only appears when the output is a real terminal.
 say "Deploying your stats backend…"
 say "(If asked to register a workers.dev subdomain, type anything — e.g. your Minecraft name.)"
-npx wrangler deploy || die "deploy failed"
+npx wrangler deploy --secrets-file "$SECRETS" || die "deploy failed"
 
 # The URL was printed to the terminal above where we can't read it, so re-deploy captured —
 # the subdomain now exists, so this second pass never prompts.
 say "Reading your backend address…"
-DEPLOY_OUT="$(npx wrangler deploy 2>&1)" || { printf '%s\n' "$DEPLOY_OUT"; die "deploy failed"; }
+DEPLOY_OUT="$(npx wrangler deploy --secrets-file "$SECRETS" 2>&1)" || { printf '%s\n' "$DEPLOY_OUT"; die "deploy failed"; }
 URL="$(printf '%s\n' "$DEPLOY_OUT" | grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' | head -1)"
 [[ -n "$URL" ]] || { printf '%s\n' "$DEPLOY_OUT"; die "deployed, but couldn't read the URL from the output above"; }
-ok "Backend live at $URL"
-
-# 7. Lock the backend with a private token so only this user's mod can use it
-say "Locking your backend with a private token…"
-TOKEN="$(openssl rand -hex 16 2>/dev/null || head -c 16 /dev/urandom | xxd -p | tr -d '\n')"
-[[ -n "$TOKEN" ]] || die "couldn't generate a token"
-SECRET_OUT="$(printf '%s' "$TOKEN" | npx wrangler secret put STATS_TOKEN 2>&1)" \
-  || { printf '%s\n' "$SECRET_OUT"; die "couldn't set the backend token"; }
-ok "Backend locked."
+ok "Backend live at $URL, locked with a private token."
 
 CMD_URL="/cobblify statsurl $URL"
 CMD_TOKEN="/cobblify statstoken $TOKEN"
@@ -147,5 +138,5 @@ printf 'In Minecraft, paste BOTH commands into chat (the first is on your clipbo
 printf '   \033[1;33m%s\033[0m\n' "$CMD_URL"
 printf '   \033[1;33m%s\033[0m\n\n' "$CMD_TOKEN"
 printf 'Then turn on Hypixel Stats in the mod settings (press Right Shift).\n\n'
-[[ -n "$CMD_FILE" ]] && printf 'Both commands are also saved to:  %s\n\n' "$CMD_FILE"
+[[ -n "$CMD_FILE" ]] && printf 'Both commands are also saved to:  %s\nDelete that file afterwards: it holds your private token.\n\n' "$CMD_FILE"
 printf 'You can close this window.\n\n'

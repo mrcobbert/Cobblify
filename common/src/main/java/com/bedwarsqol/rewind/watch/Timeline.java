@@ -124,7 +124,7 @@ public final class Timeline {
         if (name == null) {
             return -1;
         }
-        for (int k = RewindFormat.MARKER_KEY; k <= RewindFormat.MARKER_BED_LOST; k++) {
+        for (int k = RewindFormat.MARKER_KEY; k <= RewindFormat.MARKER_LAST; k++) {
             if (name.equals(RewindFormat.markerName(k))) {
                 return k;
             }

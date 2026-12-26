@@ -11,6 +11,8 @@ import com.bedwarsqol.feature.TeamUpgradeRows;
 import com.bedwarsqol.ornithe.MouseButtonEvent;
 import com.bedwarsqol.rewind.HudCapture;
 import com.bedwarsqol.rewind.RewindFormat;
+import com.bedwarsqol.spotify.SongState;
+import com.bedwarsqol.spotify.SpotifyCard;
 import net.minecraft.client.Minecraft;
 import com.bedwarsqol.gui.EditHudGui;
 import com.bedwarsqol.hud.HudLayout.Horizontal;
@@ -55,6 +57,7 @@ public class BedwarsHudRenderer {
     public static final String TEAM_UPGRADES_HUD = "teamupgrades";
     public static final String EMERALD_TIMER_HUD = "emeraldtimer";
     public static final String KEYSTROKES_HUD = "keystrokes";
+    public static final String SPOTIFY_HUD = "spotify";
     public static final String FPS_HUD = "fps";
     public static final String CPS_HUD = "cps";
     public static final String PING_HUD = "ping";
@@ -235,8 +238,8 @@ public class BedwarsHudRenderer {
 
     /** Edit HUD's item order (its boxes and their draw order); the tab list is not an editor box (cycle B). */
     private static final String[] EDITOR_ORDER = {POTION_HUD, ARMOR_HUD, INVENTORY_HUD, DIAMOND_TIMER_HUD,
-            EMERALD_TIMER_HUD, KEYSTROKES_HUD, SESSION_HUD, HEIGHT_LIMIT_HUD, TEAM_UPGRADES_HUD, FPS_HUD, CPS_HUD, PING_HUD,
-            SCOREBOARD_HUD, CHAT_HUD};
+            EMERALD_TIMER_HUD, KEYSTROKES_HUD, SESSION_HUD, HEIGHT_LIMIT_HUD, TEAM_UPGRADES_HUD, SPOTIFY_HUD, FPS_HUD,
+            CPS_HUD, PING_HUD, SCOREBOARD_HUD, CHAT_HUD};
 
     /** One module's Edit HUD box with the editor's data choice, whether or not it is switched on. */
     private static HudBox editorItemBox(Minecraft mc, ClientSettings cfg, String id, PreviewData.Facts f) {
@@ -250,6 +253,7 @@ public class BedwarsHudRenderer {
         if (SESSION_HUD.equals(id)) return sessionBox(mc, cfg, sample, true);
         if (HEIGHT_LIMIT_HUD.equals(id)) return heightLimitBox(mc, cfg, sample, true);
         if (TEAM_UPGRADES_HUD.equals(id)) return teamUpgradesEditorBox(mc, cfg, true); // always the Full size
+        if (SPOTIFY_HUD.equals(id)) return spotifyBox(mc, cfg, true); // one size for every song
         if (isTextModule(id)) return textBox(mc, cfg, id, sample, true);
         // the scoreboard and chat are live, with no box when there is nothing to show (no sidebar objective)
         if (SCOREBOARD_HUD.equals(id)) return scoreboardBox(mc, cfg);
@@ -268,7 +272,7 @@ public class BedwarsHudRenderer {
         int potions = player ? potionEntries(mc, false).size() : 0;
         boolean legs = player && currentLeggings(mc, false) != null;
         return new PreviewData.Facts(player, potions, legs, GeneratorTracker.diamondSeconds(),
-                GeneratorTracker.emeraldSeconds(), HeightLimitWatch.core().map() != null);
+                GeneratorTracker.emeraldSeconds(), HeightLimitWatch.core().map() != null, source.song().visible());
     }
 
     // ----- Vanilla overlays as HUD items (scoreboard, chat, tab list) -----
@@ -560,6 +564,7 @@ public class BedwarsHudRenderer {
         if (s.shows(CPS_HUD)) drawTextModule(mc, cfg, CPS_HUD, editor && sample(CPS_HUD, f));
         if (s.shows(PING_HUD)) drawTextModule(mc, cfg, PING_HUD, editor && sample(PING_HUD, f));
         if (s.shows(HEIGHT_LIMIT_HUD)) drawHeightLimitHud(mc, cfg, editor && sample(HEIGHT_LIMIT_HUD, f));
+        if (s.shows(SPOTIFY_HUD)) drawSpotifyHud(mc, cfg, editor && sample(SPOTIFY_HUD, f));
         // Team Upgrades has nothing live outside an active game: the editor then shows its example (PreviewData's rule)
         if (s.shows(TEAM_UPGRADES_HUD)) drawTeamUpgradesHud(mc, cfg, editor && teamUpgradesRows(cfg, false).isEmpty());
         // In game Session Stats draws later, over everything (onRenderPost); in the editor it is the top module.
@@ -593,9 +598,9 @@ public class BedwarsHudRenderer {
      */
     private static float padFor(ClientSettings cfg, String id, float scale) {
         if (KEYSTROKES_HUD.equals(id)) return CONTENT_MARGIN;
-        // FPS, CPS, Ping, Armor and the gen timers: the box is the panel, so no padding around it; bare content keeps
-        // the margin
-        if (isTextModule(id) || isIconBox(id)) return HudModules.background(cfg, id) ? 0f : CONTENT_MARGIN;
+        // FPS, CPS, Ping, Armor, the gen timers and Spotify: the box is the panel, so no padding around it; bare content
+        // keeps the margin
+        if (isTextModule(id) || isIconBox(id) || SPOTIFY_HUD.equals(id)) return HudModules.background(cfg, id) ? 0f : CONTENT_MARGIN;
         return HudModules.background(cfg, id) ? panelPad(scale) : CONTENT_MARGIN;
     }
 
@@ -860,6 +865,10 @@ public class BedwarsHudRenderer {
         DEFAULT_SPOTS.put(TEAM_UPGRADES_HUD, new Spot[]{new Spot(Horizontal.LEFT, Vertical.MIDDLE, Slide.DOWN),
                 new Spot(Horizontal.LEFT, Vertical.MIDDLE, Slide.UP),
                 new Spot(Horizontal.LEFT, Vertical.BOTTOM, Slide.UP)});
+        // last, so it takes what the game's own items leave: under the left column, else beside it or on the right
+        DEFAULT_SPOTS.put(SPOTIFY_HUD, new Spot[]{new Spot(Horizontal.LEFT, Vertical.TOP, Slide.DOWN),
+                new Spot(Horizontal.LEFT, Vertical.TOP, Slide.RIGHT),
+                new Spot(Horizontal.RIGHT, Vertical.TOP, Slide.DOWN)});
     }
     private static String layoutKey;
     private static Map<String, float[]> layoutCache;
@@ -1027,6 +1036,7 @@ public class BedwarsHudRenderer {
         if (EMERALD_TIMER_HUD.equals(id)) return timerSize(mc, cfg, true, false);
         if (SESSION_HUD.equals(id)) return sessionSize(mc, cfg, true);
         if (HEIGHT_LIMIT_HUD.equals(id)) return heightLimitSize(mc, cfg, true);
+        if (SPOTIFY_HUD.equals(id)) return spotifySize(cfg);
         if (isTextModule(id)) return textModuleSize(cfg, id, textSegs(mc, cfg, id, true));
         // Team Upgrades: the Full example at its drawn scale (Reset Positions); the Auto layout fits it itself (fitTeamUpgrades)
         if (TEAM_UPGRADES_HUD.equals(id)) return teamUpgradesReserve(teamUpgradesScale(cfg));
@@ -1049,6 +1059,7 @@ public class BedwarsHudRenderer {
         if (SESSION_HUD.equals(id)) return sessionBox(mc, cfg, true, true);
         if (HEIGHT_LIMIT_HUD.equals(id)) return heightLimitBox(mc, cfg, true, true);
         if (TEAM_UPGRADES_HUD.equals(id)) return teamUpgradesEditorBox(mc, cfg, true);
+        if (SPOTIFY_HUD.equals(id)) return spotifyBox(mc, cfg, true);
         if (isTextModule(id)) return textBox(mc, cfg, id, true, true);
         return null;
     }
@@ -1631,8 +1642,7 @@ public class BedwarsHudRenderer {
         if (box == null) return;
         if (live(example)) {
             if (PING_HUD.equals(id)) PingProbe.drawn();
-            HudCapture.shared().offerRuns(FPS_HUD.equals(id) ? RewindFormat.HUD_FPS
-                    : CPS_HUD.equals(id) ? RewindFormat.HUD_CPS : RewindFormat.HUD_PING, runs);
+            HudCapture.shared().offerRuns(RewindFormat.hudModuleId(id), runs);
         }
         float e = ts(HudModules.get(cfg, id).scale);
         boolean background = HudModules.background(cfg, id);
@@ -1667,6 +1677,42 @@ public class BedwarsHudRenderer {
     /** HUD text with its shadow in either font (Minecraft's own shadow, or the modern font's). */
     private static void drawShadowed(String text, float x, float y, float e, int color) {
         BedwarsQolFont.drawHud(text, x, y, e, color, true, BedwarsQolFont.Weight.BOLD);
+    }
+
+    // ----- Spotify (SpotifyHud draws the card) -----
+
+    private static Size spotifySize(ClientSettings cfg) {
+        float e = ts(cfg.spotifyHudScale);
+        return new Size(SpotifyCard.WIDTH * e, SpotifyCard.HEIGHT * e);
+    }
+
+    private static HudBox spotifyBox(Minecraft mc, ClientSettings cfg, boolean all) {
+        if (!all && !cfg.spotifyEnabled) return null;
+        Size size = spotifySize(cfg);
+        float pad = padFor(cfg, SPOTIFY_HUD, cfg.spotifyHudScale);
+        float[] at = place(mc, cfg, SPOTIFY_HUD, cfg.spotifyHudX, cfg.spotifyHudY, cfg.spotifyHudAnchor, size.width, size.height, pad, new ScaledResolution(mc));
+        return new HudBox(SPOTIFY_HUD, at[0], at[1], size.width, size.height, pad);
+    }
+
+    /** The song's card. It is never handed to Rewind's recorder: what somebody listens to is not part of a game. */
+    private static void drawSpotifyHud(Minecraft mc, ClientSettings cfg, boolean example) {
+        SongState song = example ? SongState.EXAMPLE : source.song();
+        HudBox box = song.visible() ? spotifyBox(mc, cfg, false) : null;
+        if (box == null) return;
+        SpotifyHud.draw(mc, cfg, box, ts(cfg.spotifyHudScale), song, example);
+        resetGlState();
+    }
+
+    /**
+     * The point of the Spotify card under a GUI position, in the card's own pixels, or null when the card is not on
+     * screen now. It may be outside the card.
+     */
+    public static float[] spotifyPoint(Minecraft mc, float guiX, float guiY) {
+        ClientSettings cfg = hudSettings();
+        if (cfg == null || TabHudGate.hidesHud() || !source.song().visible()) return null;
+        HudBox box = spotifyBox(mc, cfg, false);
+        float e = ts(cfg.spotifyHudScale);
+        return box == null ? null : new float[]{(guiX - box.x) / e, (guiY - box.y) / e};
     }
 
     // ----- Keystrokes (WASD, mouse buttons, spacebar) -----

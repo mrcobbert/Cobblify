@@ -10,6 +10,7 @@ import com.bedwarsqol.feature.HeightLimitWatch;
 import com.bedwarsqol.feature.ModChat;
 import com.bedwarsqol.feature.SessionStats;
 import com.bedwarsqol.feature.SessionStatsWatch;
+import com.bedwarsqol.game.DuelsGame;
 import com.bedwarsqol.gui.SettingsGui;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
 import com.bedwarsqol.stats.BackendTarget;
@@ -31,7 +32,9 @@ import java.util.Locale;
  * {@code /cobblify} — the mod's single command (aliases {@code /bw}, {@code /bedwarsqol}, {@code /hypixelclient}).
  * <ul>
  *   <li>{@code /cobblify} — open the settings GUI</li>
- *   <li>{@code /cobblify <player>} / {@code /cobblify stats [player]} — print a Bedwars stats card</li>
+ *   <li>{@code /cobblify <player>} / {@code /cobblify stats [player]} — print a stats card for the game you are in
+ *       (else Bed Wars)</li>
+ *   <li>{@code /cobblify duels [player]} — print a Duels stats card from anywhere</li>
  *   <li>{@code /cobblify mode <auto|all|solo|2s|3s|4s>} — the stats gamemode every surface shows (back-patches chat)</li>
  *   <li>{@code /cobblify statsurl|statstoken ...} — configure the stats backend</li>
  *   <li>{@code /cobblify chat whoami|ban|unban|kill ...} — Cobblify Chat: your UUID, and the relay owner's tools</li>
@@ -53,7 +56,7 @@ public class BedwarsQolCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/cobblify [help|mode|stats|statsurl|statstoken]";
+        return "/cobblify [help|mode|stats|duels|statsurl|statstoken]";
     }
 
     @Override
@@ -112,6 +115,9 @@ public class BedwarsQolCommand extends CommandBase {
             case "stats":
                 BedwarsStatsCommand.showStats(Arrays.copyOfRange(args, 1, args.length));
                 return;
+            case "duels":
+                BedwarsStatsCommand.showStats(DuelsGame.INSTANCE, Arrays.copyOfRange(args, 1, args.length));
+                return;
             case "urchin":
                 handleUrchin(sender, args);
                 return;
@@ -165,8 +171,9 @@ public class BedwarsQolCommand extends CommandBase {
     private void sendHelp(ICommandSender sender) {
         send(sender, "§7§m----§r §6§lCobblify §r§7(/cobblify, /bw)§r §7§m----");
         send(sender, "§f/cobblify §7— open the settings menu");
-        send(sender, "§f/cobblify <player> §7— a player's Bedwars stats");
+        send(sender, "§f/cobblify <player> §7— a player's stats for the game you are in (else Bedwars)");
         send(sender, "§f/cobblify stats §7— your own stats");
+        send(sender, "§f/cobblify duels [player] §7— a player's Duels stats, from anywhere");
         send(sender, "§f/cobblify mode <auto|all|solo|2s|3s|4s> §7— stats gamemode on every surface (§fshow§7 prints it)");
         send(sender, "§f/cobblify statsurl <url> §7— set the stats backend");
         send(sender, "§f/cobblify statstoken <token> §7— set the backend token");
@@ -371,6 +378,10 @@ public class BedwarsQolCommand extends CommandBase {
     }
 
     private static void finishUrchinKey(com.bedwarsqol.stats.ScraperBackendClient.SecretPostResult res, boolean clear) {
+        if (res != null && "key_managed_by_secret".equals(res.error)) {
+            local("§cThe Urchin key is set on the stats server, so it cannot be changed from here.");
+            return;
+        }
         if (clear) {
             // Local tags were already stripped before the request was submitted (see handleUrchinKey):
             // display safety must not depend on the response. On success confirm; on any failure or
@@ -391,9 +402,7 @@ public class BedwarsQolCommand extends CommandBase {
             return;
         }
         String err = res == null ? null : res.error;
-        if ("key_managed_by_secret".equals(err)) {
-            local("§cThe key is managed by a wrangler secret - use §fwrangler secret delete URCHIN_KEY§c first.");
-        } else if ("invalid_key_length".equals(err)) {
+        if ("invalid_key_length".equals(err)) {
             local("§cKey must be 8-200 characters.");
         } else if (res != null && res.status == 403) {
             local("§cUnauthorized. Set a matching §f/cobblify statstoken§c, or provision with §fwrangler secret put URCHIN_KEY§c.");

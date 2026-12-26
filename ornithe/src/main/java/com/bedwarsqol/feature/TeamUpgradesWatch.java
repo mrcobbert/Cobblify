@@ -36,27 +36,25 @@ import java.util.List;
  *   <li>Observations, always: every world load, the queue / active-game flags each tick, every Mod API
  *       {@code hyevent:location} payload (a read-only netty tap of its own, ahead of the vanilla packet
  *       handler), and every title and subtitle ({@code GuiIngameMixin.displayTitle}).</li>
- *   <li>Ingestion, which the lifecycle applies only inside an active game: Hypixel's purchase /
- *       set-off / removal chat lines, the {@code Upgrades & Traps} window while it is open (read every
- *       few ticks, applied once per window and again only when its contents change), and once a second
+ *   <li>Ingestion, which the lifecycle applies to the game it is tracking (and holds for a game that
+ *       has loaded but is not yet seen active): Hypixel's purchase / set-off / removal chat lines, the {@code Upgrades & Traps} window while it is open (read every
+ *       tick and just before each chat or title event, applied once per window and again only when its contents change), and once a second
  *       the player's armour enchantments and Haste / Regeneration effects (never swords).</li>
  * </ul>
  *
  * <p>This class never sends anything on any channel. The location payload only arrives because
- * {@link HeightLimitWatch} registers for it after Hypixel's hello.
+ * {@link com.bedwarsqol.stats.HypixelLocationWatch} registers for it after Hypixel's hello.
  */
 public final class TeamUpgradesWatch {
 
     private static final String HANDLER_NAME = "cobblify_team_upgrades";
-    private static final int SHOP_INTERVAL = 5;
     private static final int GEAR_INTERVAL = 20;
     private static final int NBT_STRING = 8;
 
     private static final TeamUpgradeLifecycle LIFECYCLE = new TeamUpgradeLifecycle();
 
-    private int shopTicks;
     private int gearTicks;
-    private String lastShopSummary;
+    private static String lastShopSummary;
 
     /** The live lifecycle; read on the client thread by the HUD. */
     public static TeamUpgradeLifecycle lifecycle() {
@@ -70,6 +68,10 @@ public final class TeamUpgradesWatch {
         try {
             io.netty.channel.Channel channel = ((NetworkManagerAccessor) event.manager).bedwarsqol$getChannel();
             if (channel == null) return;
+            // A new connection: locations from the last one say nothing about this one. On the client thread,
+            // ahead of this connection's first world load.
+            final PlaybackGate.Ticket ticket = PlaybackGate.ticket(); // of the moment the connection began
+            FeatureTasks.schedule(ticket, () -> LIFECYCLE.connectionReset());
             if (channel.pipeline().get(HANDLER_NAME) != null) return;
             channel.pipeline().addBefore("packet_handler", HANDLER_NAME, new LocationTap());
         } catch (RuntimeException e) {
@@ -86,8 +88,9 @@ public final class TeamUpgradesWatch {
     public static void onTitle(String text) {
         if (text == null) return;
         long now = System.currentTimeMillis();
-        LIFECYCLE.title(text, now);
         TeamUpgradeChat.Event e = TeamUpgradeChat.classifyTitle(text);
+        if (e != null) lookAtShop(now);
+        LIFECYCLE.title(text, now);
         if (e != null) DiagLog.log("teamupgrades: title " + e + " ingest=" + LIFECYCLE.ingestionAllowed());
         else if (TeamUpgradeLifecycle.isGameEndTitle(text)) DiagLog.log("teamupgrades: game end title");
         LIFECYCLE.chat(e, now);
@@ -100,14 +103,20 @@ public final class TeamUpgradesWatch {
         TeamUpgradeChat.Event e = TeamUpgradeChat.classify(plain, event.message.getFormattedText(), sender);
         if (e != null) {
             DiagLog.log("teamupgrades: chat " + e + " ingest=" + LIFECYCLE.ingestionAllowed());
-            LIFECYCLE.chat(e, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            lookAtShop(now);
+            LIFECYCLE.chat(e, now);
             return;
         }
         if (sender != null || !LIFECYCLE.ingestionAllowed()) return; // a player's own words, or no game: never logged
         String text = plain == null ? "" : TeamUpgradeCatalog.strip(plain);
         if (text.contains(": ")) return; // chat-shaped even without a recognised sender
-        if (text.contains(" purchased ") || text.contains("set off") || text.contains("from the queue")) {
-            DiagLog.log("teamupgrades: unmatched \"" + clip(text) + "\"");
+        if (text.contains(" purchased ") || text.contains(" unlocked ") || text.contains("set off")
+                || text.contains("from the queue") || text.contains("Team Upgrades")) {
+            // The formatted form too (§ as &): which colours the server used decides the gold check.
+            String formatted = event.message.getFormattedText();
+            DiagLog.log("teamupgrades: unmatched \"" + clip(text) + "\" formatted \""
+                    + clip(formatted == null ? "" : formatted.replace('§', '&')) + "\"");
         }
     }
 
@@ -119,14 +128,9 @@ public final class TeamUpgradesWatch {
         EntityPlayer player = mc == null ? null : mc.thePlayer;
         if (player == null) return;
 
-        ContainerChest shop = upgradesWindow(mc.currentScreen);
-        if (shop == null) {
-            shopTicks = 0;
+        if (!lookAtShop(now)) {
             lastShopSummary = null;
             LIFECYCLE.shopClosed();
-        } else if (++shopTicks >= SHOP_INTERVAL) {
-            shopTicks = 0;
-            readShop(shop, now);
         }
 
         if (++gearTicks >= GEAR_INTERVAL) {
@@ -136,6 +140,19 @@ public final class TeamUpgradesWatch {
     }
 
     // ----- shop window -----
+
+    /**
+     * Reads the upgrades window if one is open; false when none is. Every tick, and before each event: Hypixel
+     * reopens the window right after a purchase, and a first look that came after the next event would put back
+     * what the window showed before it.
+     */
+    private static boolean lookAtShop(long now) {
+        Minecraft mc = Minecraft.getMinecraft();
+        ContainerChest shop = mc == null ? null : upgradesWindow(mc.currentScreen);
+        if (shop == null) return false;
+        readShop(shop, now);
+        return true;
+    }
 
     /** The open chest window titled {@code Upgrades & Traps}, else null. */
     private static ContainerChest upgradesWindow(GuiScreen screen) {
@@ -150,7 +167,7 @@ public final class TeamUpgradesWatch {
     }
 
     /** Reads the window; the lifecycle applies it only for a new window or changed contents. */
-    private void readShop(ContainerChest window, long now) {
+    private static void readShop(ContainerChest window, long now) {
         IInventory inv = window.getLowerChestInventory();
         List<TeamUpgradeShop.Slot> slots = new ArrayList<TeamUpgradeShop.Slot>();
         int size = inv.getSizeInventory();
@@ -212,8 +229,9 @@ public final class TeamUpgradesWatch {
     private static void onLocation(byte[] data) {
         HypixelLocationCodec.Location loc = HypixelLocationCodec.decodeLocation(data);
         if (loc == null) return;
-        LIFECYCLE.location(loc.serverName, loc.mode, loc.map, loc.lobbyName, System.currentTimeMillis());
-        DiagLog.log("teamupgrades: " + loc + " pending=" + LIFECYCLE.pending() + " mode=" + LIFECYCLE.mode());
+        TeamUpgradeLifecycle.Attribution whose =
+                LIFECYCLE.location(loc.serverName, loc.mode, loc.map, loc.lobbyName, System.currentTimeMillis());
+        DiagLog.log("teamupgrades: " + loc + " " + whose + " pending=" + LIFECYCLE.pending() + " mode=" + LIFECYCLE.mode());
     }
 
     private static String clip(String s) {

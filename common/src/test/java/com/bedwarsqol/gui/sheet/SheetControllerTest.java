@@ -212,6 +212,24 @@ public class SheetControllerTest {
         assertEquals(0, host.closes);
     }
 
+    /** Games Kept: Enter on "Unlimited" as it stands changes nothing, a number typed over it applies, 500 is unlimited. */
+    @Test
+    public void gamesKeptTakesTypedNumbersOverItsWord() {
+        values.setOn("rewind", true);
+        state.category = "hypixel";
+        values.setNumber("rewindGamesKept", 110);
+        state.open.add("rewind");
+        String[][] typed = {{"", "110"}, {"30", "30"}, {"500", "110"}, {"100", "100"}, {"1", "10"}};
+        for (String[] t : typed) {
+            Node field = find(frame(), T.VALUE, "rewindGamesKept");
+            c.pointerDown(field, field.x, 0);
+            c.pointerUp(field);
+            for (char ch : t[0].toCharArray()) c.key(ch, 0, false, false, false, RSHIFT);
+            c.key((char) 0, SheetController.KEY_RETURN, false, false, false, RSHIFT);
+            assertEquals("typed '" + t[0] + "'", Double.parseDouble(t[1]), values.number("rewindGamesKept"), 0);
+        }
+    }
+
     @Test
     public void aHeldKeyIsNotTheNewBinding() {
         values.setOn("session", true);

@@ -58,7 +58,8 @@ public final class HudCapture {
         return SHARED;
     }
 
-    private static final int MODULES = RewindFormat.HUD_PING + 1;
+    /** One slot per HUD item id (a constant: {@link #SHARED} is built before any later static is assigned). */
+    private static final int MODULES = RewindFormat.HUD_LAST + 1;
     private static final int UNKNOWN = 0, ON = 1, OFF = 2;
 
     private final ExtCodec codec = new ExtCodec(1024);
@@ -169,8 +170,14 @@ public final class HudCapture {
         }
     }
 
-    /** FPS, CPS or Ping: the runs as the painter built them, before their Label and Brackets. */
+    /**
+     * A text module (FPS, CPS, Ping): the runs as the painter built them, before their Label and Brackets. What is
+     * kept of them is the module's {@link HudModel#shape}: its number text, one number or two. A module of any other
+     * shape gets nothing from runs.
+     */
     public void offerRuns(int module, List<TextModules.Seg> runs) {
+        int shape = HudModel.shape(module);
+        if (shape != HudModel.SHAPE_TEXT && shape != HudModel.SHAPE_INT && shape != HudModel.SHAPE_INT2) return;
         if (!first(module)) return;
         try {
             String first = null, second = null;
@@ -180,7 +187,7 @@ public final class HudCapture {
                 if (first == null) first = s.text;
                 else if (second == null) second = s.text;
             }
-            if (module == RewindFormat.HUD_PING) {
+            if (shape == HudModel.SHAPE_TEXT) {
                 String shown = first == null ? "" : first;
                 if (state[module] == ON && shown.equals(text[module])) return;
                 codec.beginHud(module, RewindFormat.HUD_FLAG_ON_SCREEN).putString(shown);
@@ -191,7 +198,7 @@ public final class HudCapture {
                 return;
             }
             int a = number(first), b = number(second);
-            boolean two = module == RewindFormat.HUD_CPS;
+            boolean two = shape == HudModel.SHAPE_INT2;
             if (state[module] == ON && intA[module] == a && (!two || intB[module] == b)) return;
             codec.beginHud(module, RewindFormat.HUD_FLAG_ON_SCREEN).putVarInt(a);
             if (two) codec.putVarInt(b);

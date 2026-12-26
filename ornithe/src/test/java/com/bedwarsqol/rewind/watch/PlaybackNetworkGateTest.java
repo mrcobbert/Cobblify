@@ -7,6 +7,7 @@ import com.bedwarsqol.stats.BedwarsStats;
 import com.bedwarsqol.stats.MojangNameResolver;
 import com.bedwarsqol.stats.ScraperBackendClient;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsState;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
@@ -489,12 +490,12 @@ public class PlaybackNetworkGateTest {
                 check(TimeUnit.NANOSECONDS.toMillis(entryDoneNs - t0) >= PlaybackGate.DRAIN_MS - 50,
                         "held2 and the batch kept entry waiting for the drain bound");
                 BedwarsStats one = StatsCache.getCachedByName("held1");
-                check(one != null && one.state == BedwarsStats.State.OK, "held1 completed during the drain: " + one);
+                check(one != null && one.state == StatsState.OK, "held1 completed during the drain: " + one);
 
                 Thread.sleep(800);
                 check(server.startedAfter(entryDoneNs) == 0, "no request started during playback");
                 @SuppressWarnings("unchecked")
-                Collection<String> queued = (Collection<String>) staticField("QUEUED");
+                Collection<String> queued = (Collection<String>) bedwarsStoreField("queued");
                 for (String n : new String[]{"held2", "batchA", "batchB", "late"}) {
                     check(StatsCache.getCachedByName(n) == null, n + " must not be marked ERROR (or cached)");
                     check(queued.contains("name:" + n.toLowerCase(java.util.Locale.ROOT)),
@@ -528,7 +529,7 @@ public class PlaybackNetworkGateTest {
 
         private static boolean resolved(String name) {
             BedwarsStats s = StatsCache.getCachedByName(name);
-            return s != null && s.state == BedwarsStats.State.OK;
+            return s != null && s.state == StatsState.OK;
         }
 
         private static String counts(LocalServer s) {
@@ -540,6 +541,14 @@ public class PlaybackNetworkGateTest {
             Field f = StatsCache.class.getDeclaredField(name);
             f.setAccessible(true);
             return f.get(null);
+        }
+
+        /** A field of Bed Wars' store in {@code StatsCache} (one store per game since the game seam). */
+        private static Object bedwarsStoreField(String name) throws Exception {
+            Object store = ((Map<?, ?>) staticField("STORES")).get("bedwars");
+            Field f = store.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(store);
         }
 
         private static void check(boolean ok, String what) {

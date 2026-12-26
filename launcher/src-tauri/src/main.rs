@@ -1443,7 +1443,9 @@ mod tests {
         let java = rig.prism().join("java/java-runtime-epsilon").join(prism_java::JAVA_BIN);
         std::fs::create_dir_all(java.parent().unwrap()).unwrap();
         std::fs::write(&java, b"").unwrap();
-        let old = ornithe::tests::fake_jar(rig.bundle.path().parent().unwrap(), "Cobblify-1.8.9-ornithe-0.8.0.jar", b"old");
+        // its own folder: the shared temp folder is every parallel test's, and two wrote this same name there
+        let old_dir = tempfile::tempdir().unwrap();
+        let old = ornithe::tests::fake_jar(old_dir.path(), "Cobblify-1.8.9-ornithe-0.8.0.jar", b"old");
         ornithe::place(&root, &ornithe::game_dir(&root), &[], &old).unwrap();
         let target = ornithe::Target {
             instance: root.display().to_string(),
@@ -1664,7 +1666,9 @@ mod tests {
             };
             let pins: Vec<&ornithe::Pin> = self.pins.iter().collect();
             ornithe::download(&root, &pins, &fetch).unwrap();
-            let old = ornithe::tests::fake_jar(self.bundle.path().parent().unwrap(), "Cobblify-1.8.9-ornithe-0.8.0.jar", b"old");
+            // its own folder: the shared temp folder is every parallel test's, and two wrote this same name there
+            let old_dir = tempfile::tempdir().unwrap();
+            let old = ornithe::tests::fake_jar(old_dir.path(), "Cobblify-1.8.9-ornithe-0.8.0.jar", b"old");
             ornithe::place(&root, &game, &pins, &old).unwrap();
             let t = ornithe::Target {
                 instance: root.display().to_string(),

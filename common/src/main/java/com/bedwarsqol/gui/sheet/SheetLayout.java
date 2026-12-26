@@ -436,7 +436,9 @@ public final class SheetLayout {
                 break;
             }
             case SLIDER: {
-                bw = 36f;
+                // as wide as the word its last stop reads (with the caret), whatever it reads now, so it never moves
+                // under a drag
+                bw = r.lastStop() == null ? 36f : Math.max(36f, tm.width(r.lastStop(), SheetFont.FIELD) + 14f);
                 bh = 14f;
                 mx = 1f;
                 ctl = new Node(T.VALUE, 0, 0, bw, bh);

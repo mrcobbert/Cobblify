@@ -9,6 +9,7 @@ import com.bedwarsqol.stats.GameSessionTracker;
 import com.bedwarsqol.stats.HypixelContext;
 import com.bedwarsqol.stats.IdentitySnapshot;
 import com.bedwarsqol.stats.StatsCache;
+import com.bedwarsqol.stats.StatsState;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
@@ -410,7 +411,7 @@ public final class NickUtils {
             if (cfg.autoDenick) {
                 BedwarsStats st = StatsCache.getCachedByName(real);
                 String fkdr = "";
-                if (st != null && st.state == BedwarsStats.State.OK) {
+                if (st != null && st.state == StatsState.OK) {
                     double f = st.statsFor(mode).fkdr;
                     // Same label rule as the chat bracket: the mode the number came from, when forced.
                     String label = st.labelFor(mode, labelled);

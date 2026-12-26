@@ -83,6 +83,7 @@ public final class PolicyTest {
         refused(Policy.probeName(null));
         allowed(Policy.probeName("hud-boxes"));
         allowed(Policy.probeName("sheet-node"));
+        allowed(Policy.probeName("sheet-texts"));
 
         // --mods: alt, shift and ctrl only; ctrl is Ctrl and Cmd (GuiScreen.isCtrlKeyDown reads Cmd on macOS)
         same("56", joinAll(Policy.modifiers("alt", true, true)));
@@ -426,6 +427,56 @@ public final class PolicyTest {
         if (Policy.splitDiagAfterMark(log, "mark") != null) fail("a marker matches whole, never as a prefix");
         same("", String.join("|", Policy.splitDiagAfterMark(java.util.Arrays.asList("x cobdev-mark mark-9"), "mark-9")));
 
+        // Practice dummy (cycle 2026-12-10-practice): its probes, their arguments, and the cobdev save only
+        for (String p : Policy.PRACTICE_PROBES) allowed(Policy.probeName(p));
+        for (String p : new String[]{"practice-dummy", "practice-hit", "practice-travel", "practice-lan",
+                "practice-respawn", "practice-chunk", "practice-pickups", "practice-combo"}) {
+            allowed(Policy.probeName(p));
+        }
+        refused(Policy.probeName("practice-spawn"));
+        same("0,0,80,0", joinAll(Policy.practiceHit(java.util.Collections.<String>emptyList())));
+        same("1,0,80,0", joinAll(Policy.practiceHit(java.util.Arrays.asList("sprint"))));
+        same("1,1,80,0", joinAll(Policy.practiceHit(java.util.Arrays.asList("sprint", "again"))));
+        same("0,1,120,0", joinAll(Policy.practiceHit(java.util.Arrays.asList("again", "ticks", "120"))));
+        same("0,0,0,100", joinAll(Policy.practiceHit(java.util.Arrays.asList("burst", "100"))));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("burst", "0")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("burst", "201")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("burst", "x")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("burst", "5", "sprint")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("ticks", "201")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("ticks")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("sprint", "sprint")));
+        refusedCall(() -> Policy.practiceHit(java.util.Arrays.asList("jump")));
+        checks++;
+        if (Policy.practiceTravel(java.util.Arrays.asList("1")) != 1) fail("practice-travel 1 is the End");
+        checks++;
+        if (Policy.practiceTravel(java.util.Arrays.asList("0")) != 0) fail("practice-travel 0 is the overworld");
+        // The Nether: vanilla's transferPlayerToDimension places a player there only after it stood in a portal
+        refusedCall(() -> Policy.practiceTravel(java.util.Arrays.asList("-1")));
+        refusedCall(() -> Policy.practiceTravel(java.util.Arrays.asList("end")));
+        refusedCall(() -> Policy.practiceTravel(java.util.Collections.<String>emptyList()));
+        refusedCall(() -> Policy.practiceTravel(java.util.Arrays.asList("-1", "0")));
+        allowed(Policy.practiceWorld("cobdev"));
+        refused(Policy.practiceWorld("New World"));
+        refused(Policy.practiceWorld(null));
+        allowed(Policy.practiceNoArgs("practice-lan", java.util.Collections.<String>emptyList()));
+        refused(Policy.practiceNoArgs("practice-lan", java.util.Arrays.asList("25565")));
+        refused(Policy.practiceNoArgs("practice-pickups", java.util.Arrays.asList("all")));
+        same("300,-3", joinAll(Policy.practiceChunk(java.util.Arrays.asList("300", "-3"))));
+        same("-29999984,29999984", joinAll(Policy.practiceChunk(java.util.Arrays.asList("-29999984", "29999984"))));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("29999985", "0")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0", "-2147483648")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("1.5", "0")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0")));
+        refusedCall(() -> Policy.practiceChunk(java.util.Arrays.asList("0", "0", "0")));
+        same("1.0,1.5,0.0,-0.5", joinAll(Policy.practiceCombo(java.util.Arrays.asList("both", "1.5", "0", "-0.5"))));
+        same("0.0,-4.0,4.0,0.0", joinAll(Policy.practiceCombo(java.util.Arrays.asList("blast", "-4", "4", "0"))));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("melee", "1", "0", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "4.5", "0", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "NaN", "0", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "1", "0")));
+        refusedCall(() -> Policy.practiceCombo(java.util.Arrays.asList("both", "x", "0", "0")));
+
         System.out.println("PolicyTest: " + checks + " checks passed");
     }
 
@@ -457,6 +508,12 @@ public final class PolicyTest {
     private static String joinAll(int[] p) {
         StringBuilder sb = new StringBuilder();
         for (int v : p) sb.append(sb.length() == 0 ? "" : ",").append(v);
+        return sb.toString();
+    }
+
+    private static String joinAll(double[] p) {
+        StringBuilder sb = new StringBuilder();
+        for (double v : p) sb.append(sb.length() == 0 ? "" : ",").append(v);
         return sb.toString();
     }
 

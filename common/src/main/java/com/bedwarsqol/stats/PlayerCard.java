@@ -81,7 +81,7 @@ public final class PlayerCard {
 
     public final String name;
     /** Null while loading. */
-    public final BedwarsStats.State state;
+    public final StatsState state;
     public final boolean nicked;
     /** Verified real account name when revealed, else null. */
     public final String realName;
@@ -102,7 +102,7 @@ public final class PlayerCard {
     /** Every active, gated chip, in provider order. */
     public final List<Chip> chips;
 
-    private PlayerCard(String name, BedwarsStats.State state, boolean nicked, String realName,
+    private PlayerCard(String name, StatsState state, boolean nicked, String realName,
                        String rank, String rankCodes, String modeLabel, double fkdr, double wlr,
                        int finalKills, double kd, boolean cheater, Chip badge, List<Chip> chips) {
         this.name = name;
@@ -155,7 +155,7 @@ public final class PlayerCard {
                     false, null, Collections.<Chip>emptyList());
         }
 
-        boolean nicked = reveal || st.state == BedwarsStats.State.NICKED;
+        boolean nicked = reveal || st.state == StatsState.NICKED;
         BedwarsStats.ModeStats m = st.statsFor(mode);
         String label = st.modeLabel(mode);
         if (label == null) label = OVERALL;

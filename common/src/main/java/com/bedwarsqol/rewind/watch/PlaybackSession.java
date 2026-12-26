@@ -10,16 +10,17 @@ import java.util.function.LongSupplier;
  * One Rewind playback session on the client thread (PLAN section 3), against {@link ClientOps}.
  *
  * <p><b>States.</b> IDLE -> DISCONNECTING -> ENTERING_GATE -> LOADING_FILE -> (REBUILDING) -> CATCHING_UP -> WATCHING;
- * a backward seek goes REBUILDING -> CATCHING_UP, a forward one CATCHING_UP in place; any exit goes EXITING -> IDLE.
+ * a forward seek goes CATCHING_UP in place, a backward one too when it can keep the world and REBUILDING ->
+ * CATCHING_UP when it cannot; any exit goes EXITING -> IDLE.
  * <ol>
  *   <li>{@link #open}: disconnect if connected (vanilla's Disconnect calls), settle R1's recorder (PA1), begin gate
  *       entry, show the loading card. Called while a session runs, it ends that one first (another game).</li>
  *   <li>Each frame until gate entry completes ({@link PlaybackGate#tryCompleteEntry}, the 3 s drain), so the card
  *       keeps drawing; then the restore state is captured ({@link PlaybackRestore}) and the file is loaded off the
  *       client thread after it has closed ({@link #awaitClosed}, at most {@link #CLOSE_WAIT_MS}).</li>
- *   <li>Restart (also every backward seek): GUI reset, F5 view 0, HUD shown, F3 and smooth camera off (B3), a fresh
- *       socketless connection, the start segment's headers, then a catch-up to the target with the game's own
- *       ticks.</li>
+ *   <li>Restart (also a backward seek that cannot keep the world): GUI reset, F5 view 0, HUD shown, F3 and smooth
+ *       camera off (B3), a fresh socketless connection, the start segment's headers, then a catch-up to the target
+ *       with the game's own ticks.</li>
  * </ol>
  *
  * <p><b>Frames and ticks</b> (round 2 I1; parity review B4). Vanilla's {@code runGameLoop} runs {@code runTick} while
@@ -36,6 +37,10 @@ import java.util.function.LongSupplier;
  * which ends vanilla's loop after this tick: no tick runs past a seek target or the end, paused or not.
  * {@link #afterPauseWrite} forces the pause flag again after vanilla wrote it. A seek or catch-up sets playback time to
  * the time of the tick it lands on and plays no time-scoped record it passed.
+ *
+ * <p><b>Jumps back</b> ({@link #jumpBack}): the world that is up is put into the state it had a few seconds before the
+ * target ({@link WorldHistory}), then the ticks up to the target run, all in one frame and with no card. When that is
+ * not certain to give the replay's state, the seek is a restart.
  *
  * <p><b>Export</b> ({@link #beginExport}, Rewind Export PLAN Solution 1): while an export runs, each frame's playback
  * time is the export's next frame time, not wall time x speed; pause, speed and seeks from the viewer do nothing.
@@ -64,6 +69,9 @@ public final class PlaybackSession {
     public static final long CARD_BUDGET_NS = 24_000_000L;
     /** A frame's catch-up budget in view (a forward seek). */
     public static final long VIEW_BUDGET_NS = 8_000_000L;
+
+    /** A seek forward longer than this runs behind the picture when there is one of its target (export mode). */
+    private static final int HOLD_TICKS = 400;
 
     public enum State { IDLE, DISCONNECTING, ENTERING_GATE, LOADING_FILE, CATCHING_UP, WATCHING, REBUILDING, EXITING }
 
@@ -202,6 +210,15 @@ public final class PlaybackSession {
     private boolean connectionOpen;
     private boolean behindCard;
     private boolean loadingShown;
+    /** Set in export mode: backward seeks rebuild with the viewer still open ({@link #rebuildInView}). */
+    private Stills stills;
+    /** The rebuild running now is one of those. */
+    private boolean inView;
+    private int rebuilds;
+    private int landings;
+    private boolean forceRebuild;
+    /** The ticks of a {@link #jumpBack} run: all in one frame. */
+    private boolean jumping;
     private Exit pendingExit;
     private String nextId;
     private boolean seekPending;
@@ -252,6 +269,8 @@ public final class PlaybackSession {
     /** The frame {@link #exportIndex} was captured ({@link #advanceExportFrame}); the next frame moves on. */
     private boolean exportTaken;
     private boolean tailAsked;
+    /** From when on a running export's sounds count ({@link #exportHears}). */
+    private long exportHearUs;
     /** The next pre-roll frame on the export's grid ({@link #gridTime}; negative). */
     private long prerollGrid;
     /** The export's steps keep to real time (Rewind Export PLAN Revision 4.1); off only for raw timing runs. */
@@ -389,13 +408,23 @@ public final class PlaybackSession {
             return;
         }
         seekPending = false;
-        SeekPlanner.Plan plan = SeekPlanner.plan(ticks.ticksRun(), seekTarget);
+        SeekPlanner.Plan plan = SeekPlanner.plan(forceRebuild ? Long.MAX_VALUE : ticks.ticksRun(), seekTarget);
+        boolean keepWorld = !forceRebuild && stills == null && export == null && !behindCard;
+        forceRebuild = false;
         if (plan.restart) {
-            restart(plan);
+            if (!keepWorld || !jumpBack(plan.targetTick)) {
+                restart(plan);
+            }
         } else {
             // review code-2 O10: a target already reached (a click inside the current interval, a short seekBy, a
             // marker there) runs no tick, so playback time and the timed cursor stay where straight play has them
             seekInPlace = state == State.WATCHING && plan.catchUpTicks == 0;
+            if (stills != null && export == null && !behindCard && plan.catchUpTicks > HOLD_TICKS
+                    && stills.shows(seekTarget)) { // behind that still, as a rebuild: three times as fast
+                behindCard = true;
+                inView = true;
+                rebuilds++;
+            }
             startCatchUp(false);
             ticks.seek(plan);
             afterSeek();
@@ -404,12 +433,53 @@ public final class PlaybackSession {
     }
 
     /**
+     * A jump back in the world that is up: it takes the state it had some seconds before the target
+     * ({@link WorldHistory}), then the ticks from there to the target run in this one frame, so nothing in between is
+     * drawn and no chunk is built again. Not for an export or the trim mode, whose pictures come from the full replay.
+     *
+     * @return false if a rebuild must do it (another recorded world, the history not ready or not sure, a failure)
+     */
+    private boolean jumpBack(long target) {
+        WorldHistory history = recording.history();
+        long now = ticks.ticksRun();
+        long from = history == null ? -1 : history.markFor(target, now);
+        if (from < 0) {
+            return false;
+        }
+        try {
+            catchUpNanos = ops.nanoTime();
+            catchUpFrom = from;
+            catchUpRestart = false;
+            ops.resetGui();
+            if (!ops.keepWorld()) {
+                return false;
+            }
+            ticks.resumeAt(from);
+            ticks.seek(SeekPlanner.plan(from, target)); // from here on sounds and particles are muted
+            feeder.resume(history, from, now, ops.sink(), tick -> ops.setUpdateCounter((int) tick));
+            ops.setUpdateCounter((int) from);
+            ops.worldKept(from, history.titleTimer(from), history.walked(from), history.nausea(from));
+        } catch (Throwable t) {
+            log("rewind-watch: jump back failed " + t.getClass().getSimpleName()); // a rebuild starts from nothing
+            return false;
+        }
+        jumping = true;
+        afterSeek();
+        return true;
+    }
+
+    /**
      * GUI reset, F5 view 0, HUD shown, F3 and smooth camera off (B3), a fresh connection, the headers, then the
      * catch-up (PLAN section 3 step 5).
      */
     private void restart(SeekPlanner.Plan plan) {
         state = State.REBUILDING;
+        jumping = false;
         behindCard = true;
+        inView = stills != null && export == null && !loadingShown;
+        if (inView) {
+            rebuilds++;
+        }
         startCatchUp(true);
         ops.resetGui();
         ops.setThirdPersonView(0);
@@ -425,7 +495,7 @@ public final class PlaybackSession {
             failNow(Failure.PACKETS_FAILED, null);
             return;
         }
-        if (!loadingShown) {
+        if (!loadingShown && !inView) {
             showLoading();
         }
         afterSeek();
@@ -449,6 +519,8 @@ public final class PlaybackSession {
         state = State.WATCHING;
         if (export != null) {
             exportAppliedNs = ops.nanoTime(); // the seek landed: the first step waits from here (Revision 4.1)
+        } else {
+            landings++;
         }
         if (parkUs != Long.MIN_VALUE) {
             // a park lands at its time, not at its tick's: inside the range even when no tick is (code review 2 I3)
@@ -467,26 +539,38 @@ public final class PlaybackSession {
                     + " catchUpTicks=" + ran + " catchUpMs=" + ms + " applied=" + feeder.applied()
                     + " failures=" + feeder.failures());
         } else {
-            log("rewind-watch: seek restart=" + catchUpRestart + " catchUpTicks=" + ran + " catchUpMs=" + ms);
+            log("rewind-watch: seek restart=" + catchUpRestart + " catchUpTicks=" + ran + " catchUpMs=" + ms
+                    + (jumping ? " worldKept" : ""));
         }
+        jumping = false;
         if (behindCard) {
             behindCard = false;
-            loadingShown = false;
-            ops.showViewer();
+            if (inView) {
+                inView = false; // the viewer never closed
+            } else {
+                loadingShown = false;
+                ops.showViewer();
+            }
         }
+    }
+
+    /** A still is to be taken of the picture as it stands: no tick runs until it was. */
+    private boolean stillWanted() {
+        return stills != null && export == null && (inView || !behindCard) && state == State.CATCHING_UP
+                && stills.wants(ticks.ticksRun());
     }
 
     private void control() {
         if (state == State.CATCHING_UP) {
             ops.setTimerSpeed(1f);
-            ops.setElapsedTicks((int) Math.min(1L, ticks.ticksToNextStop()));
+            ops.setElapsedTicks(stillWanted() ? 0 : (int) Math.min(1L, ticks.ticksToNextStop()));
             ops.setGamePaused(false);
             ops.setPartialTicks(1f);
-            deadline = ops.nanoTime() + (behindCard ? CARD_BUDGET_NS : VIEW_BUDGET_NS);
+            deadline = jumping ? Long.MAX_VALUE : ops.nanoTime() + (behindCard ? CARD_BUDGET_NS : VIEW_BUDGET_NS);
         } else if (export != null) {
             exportControl();
         } else {
-            boolean paused = ticks.paused();
+            boolean paused = ticks.paused() || stills != null && stills.covering();
             clock.advance(ops.nanoTime(), ticks.speed(), paused);
             int due = paused ? 0 : clock.due(ticks.ticksRun(), ticks.ticksToNextStop());
             ops.setTimerSpeed(1f);
@@ -555,7 +639,7 @@ public final class PlaybackSession {
                     finishCatchUp();
                 }
             } else if (state == State.CATCHING_UP) {
-                ops.setElapsedTicks(ops.nanoTime() < deadline ? loops + 1 : loops);
+                ops.setElapsedTicks(ops.nanoTime() < deadline && !stillWanted() ? loops + 1 : loops);
             } else if (ticks.paused()) {
                 ops.setElapsedTicks(loops); // paused during this frame
             }
@@ -577,9 +661,12 @@ public final class PlaybackSession {
         }
     }
 
-    /** {@code renderWorld} HEAD: skip drawing behind the opaque card, except a catch-up's last 40 ticks. */
+    /**
+     * {@code renderWorld} HEAD: skip drawing behind the opaque card (or the held picture), except a catch-up's last 40
+     * ticks and where a still is wanted.
+     */
     public boolean skipWorldDraw() {
-        return state == State.CATCHING_UP && behindCard
+        return state == State.CATCHING_UP && behindCard && !stillWanted()
                 && ticks.target() - ticks.ticksRun() > SeekPlanner.DRAW_TAIL_TICKS;
     }
 
@@ -635,7 +722,8 @@ public final class PlaybackSession {
         if (!steerable()) {
             return;
         }
-        if (ticks.togglePlay() == ReplayTicks.PlayToggle.RESTART) {
+        boolean goesBack = seekPending && seekTarget < timeline.endTick(); // it plays from there, not from the start
+        if (ticks.togglePlay() == ReplayTicks.PlayToggle.RESTART && !goesBack) {
             seekTo(timeline.startTick());
         }
     }
@@ -666,6 +754,57 @@ public final class PlaybackSession {
         seekTarget = SeekPlanner.clamp(timeline, tick);
         seekPending = true;
         parkUs = Long.MIN_VALUE; // the viewer's own seek replaces a park not landed yet
+    }
+
+    /** What the viewer keeps of the pictures a rebuild in view, or a seek forward, plays through. */
+    public interface Stills {
+        /** A still of the picture once {@code ticksRun} ticks have run is missing; false as soon as it was taken. */
+        boolean wants(long ticksRun);
+
+        /** There is a still to show for {@code tick} until the world is there. */
+        boolean shows(long tick);
+
+        /** The rebuilt world is still covered: play waits, so none of it goes by unseen. */
+        boolean covering();
+    }
+
+    /**
+     * While {@code stills} is set, a backward seek rebuilds the world with the viewer still open instead of behind the
+     * loading card: {@link #holding()} is true until it lands and the viewer covers the world with the last picture.
+     * Null puts the loading card back for the next one.
+     */
+    public void rebuildInView(Stills stills) {
+        this.stills = stills;
+    }
+
+    /** A rebuild in view runs: what the world shows is not the picture asked for. */
+    public boolean holding() {
+        return inView;
+    }
+
+    /** Play pauses at {@code tick} (the end of an export range; {@link ReplayTicks#stopAt}). */
+    public void stopAt(long tick) {
+        if (steerable()) {
+            ticks.stopAt(tick, playheadTick()); // a pending seek's target, not where it still stands
+        }
+    }
+
+    /** How many rebuilds in view (or long seeks forward behind the picture) have begun, ever. */
+    public int rebuilds() {
+        return rebuilds;
+    }
+
+    /** How many seeks have landed, ever, an export's not counted: the next frame shows the world somewhere else. */
+    public int landings() {
+        return landings;
+    }
+
+    /** {@link #seekTo}, playing again from the start even when {@code tick} is not behind (so stills are taken). */
+    public void rebuildTo(long tick) {
+        if (steerable()) {
+            seekTo(tick);
+            forceRebuild = true;
+        }
     }
 
     /** Seeks {@code deltaUs} from the playhead (or from a seek not applied yet), in whole ticks. */
@@ -789,6 +928,9 @@ public final class PlaybackSession {
         connectionOpen = false;
         behindCard = false;
         loadingShown = false;
+        stills = null;
+        inView = false;
+        forceRebuild = false;
         pendingExit = null;
         nextId = null;
         seekPending = false;
@@ -861,11 +1003,15 @@ public final class PlaybackSession {
         exportAppliedNs = Long.MIN_VALUE;
         exportWaiting = false;
         exportPreUs = Math.max(first, plan.startUs() - ExportPlan.PREROLL_US);
+        exportHearUs = Math.max(first, plan.startUs() - ExportPlan.SOUND_LEAD_US);
         ticks.setPaused(false);
+        ticks.stopAt(-1, 0); // the viewer's stop at the range's end would hold the last tick back
         seekTarget = SeekPlanner.clamp(timeline, timeline.ticks().tickOf(exportPreUs + 1));
         seekPending = true;
+        // the seek must run every tick whose sounds reach into the range, wherever the viewer stood
+        forceRebuild |= ticks.ticksRun() > timeline.ticks().tickOf(exportHearUs);
         log("rewind-export: begin frames=" + plan.frames() + " fps=" + plan.fps() + " prerollMs="
-                + (plan.startUs() - exportPreUs) / 1000L + " restart=" + (seekTarget < ticks.ticksRun()));
+                + (plan.startUs() - exportPreUs) / 1000L + " restart=" + (forceRebuild || seekTarget < ticks.ticksRun()));
         return true;
     }
 
@@ -998,11 +1144,6 @@ public final class PlaybackSession {
         return export != null;
     }
 
-    /** The running export's plan, or null. */
-    public ExportPlan exportPlan() {
-        return export;
-    }
-
     /**
      * The index of the export frame this game-loop pass draws (0 to {@code frames - 1}; decided at its
      * {@link #frameStart}, so it stays the same until the next one), or -1: no export, before frame 0 (the seek and
@@ -1046,6 +1187,14 @@ public final class PlaybackSession {
      */
     public boolean exportPreroll() {
         return export != null && (exportStage == ExportStage.SEEKING || exportStage == ExportStage.PREROLL);
+    }
+
+    /**
+     * A sound played now can be heard in a running export: it plays at most {@link ExportPlan#SOUND_LEAD_US} before the
+     * range (and not before the game), in the seek, the pre-roll or later. False until the export's seek has started.
+     */
+    public boolean exportHears() {
+        return export != null && !seekPending && state != State.REBUILDING && eventTimeUs() >= exportHearUs;
     }
 
     /**
@@ -1159,7 +1308,7 @@ public final class PlaybackSession {
         return feeder;
     }
 
-    /** The loading card is up (opening, backward seeks). */
+    /** The loading card is up (opening, a seek that rebuilds the world). */
     public boolean behindCard() {
         return behindCard;
     }

@@ -126,6 +126,10 @@ public final class RewindFormat {
     public static final int MARKER_FINAL_KILL = 3;
     public static final int MARKER_BED_BROKEN = 4;
     public static final int MARKER_BED_LOST = 5;
+    /** A kill that was not a final (0.20.0). Builds before it skip the code, here and in the {@code .json}. */
+    public static final int MARKER_KILL = 6;
+    /** The highest marker code. */
+    public static final int MARKER_LAST = MARKER_KILL;
 
     public static final int INFO_MODE = 1;
     public static final int INFO_MAP = 2;
@@ -255,8 +259,11 @@ public final class RewindFormat {
     public static final int HUD_FLAG_ON_SCREEN = 1;
 
     /**
-     * HUD module ids, in {@code HudModules.ids()} order (1-12), then the three vanilla overlays placed as HUD items
-     * (13-15, SETTINGS only: vanilla draws them). 0 is never an id.
+     * HUD item ids. 1-12 are Cobblify's first modules in {@code HudModules.ids()} order; 13-15 are the three vanilla
+     * overlays placed as HUD items (SETTINGS only: vanilla draws them); 16 is Spotify, whose place is stored like any
+     * other item's but which never has a HUD record (the song is private). 0 is never an id. Ids are in recordings: a new
+     * item takes the next number ({@link #HUD_LAST} + 1) whatever it is, so modules are not a contiguous range. The
+     * ids that have HUD records are the ones {@code HudModel.shape} knows.
      */
     public static final int HUD_POTION = 1;
     public static final int HUD_ARMOR = 2;
@@ -273,11 +280,18 @@ public final class RewindFormat {
     public static final int HUD_ITEM_SCOREBOARD = 13;
     public static final int HUD_ITEM_CHAT = 14;
     public static final int HUD_ITEM_TAB_LIST = 15;
+    public static final int HUD_SPOTIFY = 16;
+    /**
+     * The highest HUD item id; arrays indexed by id hold {@code HUD_LAST + 1}. Raise it with each new item (a test
+     * pins it to {@link #HUD_NAMES}). A constant expression on purpose: users inline it, so no static initialiser can
+     * read it before it is set.
+     */
+    public static final int HUD_LAST = HUD_SPOTIFY;
 
     /** The HUD item string ids ({@code BedwarsHudRenderer.*_HUD}), index = id - 1. */
     private static final String[] HUD_NAMES = {"potion", "armor", "inventory", "diamondtimer", "emeraldtimer",
             "keystrokes", "sessionstats", "heightlimit", "teamupgrades", "fps", "cps", "ping", "scoreboard", "chat",
-            "tablist"};
+            "tablist", "spotify"};
 
     /** SETTINGS value types. */
     public static final int SETTING_TYPE_VARINT = 0;
@@ -328,10 +342,16 @@ public final class RewindFormat {
 
     /**
      * HUD item keys: {@code SETTING_HUD_BASE + (item - 1) x HUD_FIELDS + field} for item {@link #HUD_POTION} to
-     * {@link #HUD_ITEM_TAB_LIST}; the last key is 0xE4. A field an item does not have is not written.
+     * {@link #HUD_LAST}; today's last key is 0xE4. A field an item does not have is not written. The key is one byte
+     * in the file ({@link #SETTING_KEYS}), which is room for {@link #HUD_ITEM_CAPACITY} items: an 18th needs a wider
+     * key, a format change.
      */
     public static final int SETTING_HUD_BASE = 0x40;
     public static final int HUD_FIELDS = 11;
+    /** How many SETTINGS keys there can be: the key is a u8. */
+    public static final int SETTING_KEYS = 0x100;
+    /** How many HUD items have room for their SETTINGS keys: 17. */
+    public static final int HUD_ITEM_CAPACITY = (SETTING_KEYS - SETTING_HUD_BASE) / HUD_FIELDS;
     public static final int HUD_FIELD_ENABLED = 0;       // ...Enabled (scoreboard: scoreboardHudEnabled)
     public static final int HUD_FIELD_IN_GAME_ONLY = 1;  // ...InGameOnly
     public static final int HUD_FIELD_X = 2;             // ...HudX
@@ -382,8 +402,12 @@ public final class RewindFormat {
 
     /** The SETTINGS key of HUD {@code item}'s {@code field}. */
     public static int settingHudKey(int item, int field) {
-        if (item < HUD_POTION || item > HUD_ITEM_TAB_LIST || field < 0 || field >= HUD_FIELDS) {
+        if (item < HUD_POTION || item > HUD_LAST || field < 0 || field >= HUD_FIELDS) {
             throw new IllegalArgumentException("hud item " + item + " field " + field);
+        }
+        if (item > HUD_ITEM_CAPACITY) {
+            throw new IllegalArgumentException("HUD item " + item + " has no SETTINGS key: the key is one byte, room for "
+                    + HUD_ITEM_CAPACITY + " items");
         }
         return SETTING_HUD_BASE + (item - 1) * HUD_FIELDS + field;
     }
@@ -391,13 +415,13 @@ public final class RewindFormat {
     /** The HUD item of a HUD settings key, or -1 for any other key. */
     public static int settingHudItem(int key) {
         int i = key - SETTING_HUD_BASE;
-        return i >= 0 && i < HUD_ITEM_TAB_LIST * HUD_FIELDS ? i / HUD_FIELDS + 1 : -1;
+        return i >= 0 && i < HUD_LAST * HUD_FIELDS ? i / HUD_FIELDS + 1 : -1;
     }
 
     /** The field of a HUD settings key, or -1 for any other key. */
     public static int settingHudField(int key) {
         int i = key - SETTING_HUD_BASE;
-        return i >= 0 && i < HUD_ITEM_TAB_LIST * HUD_FIELDS ? i % HUD_FIELDS : -1;
+        return i >= 0 && i < HUD_LAST * HUD_FIELDS ? i % HUD_FIELDS : -1;
     }
 
     /** The type a known SETTINGS key is written with, or -1 for a key this build does not number. */
@@ -466,6 +490,8 @@ public final class RewindFormat {
                 return "BED_BROKEN";
             case MARKER_BED_LOST:
                 return "BED_LOST";
+            case MARKER_KILL:
+                return "KILL";
             default:
                 return null;
         }
@@ -564,10 +590,6 @@ public final class RewindFormat {
 
     public static float getFloat(byte[] b, int off) {
         return Float.intBitsToFloat(getInt(b, off));
-    }
-
-    public static double getDouble(byte[] b, int off) {
-        return Double.longBitsToDouble(getLong(b, off));
     }
 
     /** A payload that breaks the format: never an index exception, always this. */

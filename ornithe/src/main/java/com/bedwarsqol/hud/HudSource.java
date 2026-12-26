@@ -3,6 +3,7 @@ package com.bedwarsqol.hud;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.feature.KeyFade;
 import com.bedwarsqol.feature.TeamUpgradeRows;
+import com.bedwarsqol.spotify.SongState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 
@@ -51,6 +52,9 @@ public interface HudSource {
 
     /** FPS, CPS or Ping ({@code id}): the runs before their Label and Brackets. */
     List<TextModules.Seg> textRuns(Minecraft mc, String id);
+
+    /** The song in Spotify; never one in a recording. */
+    SongState song();
 
     /** Keystrokes' held state in cap order (W, A, S, D, Space, LMB, RMB). */
     boolean[] keyStates(Minecraft mc);

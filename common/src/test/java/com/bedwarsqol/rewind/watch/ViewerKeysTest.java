@@ -62,6 +62,16 @@ public class ViewerKeysTest {
     }
 
     @Test
+    public void downAndUpStepOneTickInBothViews() {
+        for (boolean free : new boolean[]{false, true}) {
+            assertEquals(Action.STEP_BACK, ViewerKeys.action(ViewerKeys.KEY_DOWN, false, free));
+            assertEquals(Action.STEP_FORWARD, ViewerKeys.action(ViewerKeys.KEY_UP, false, free));
+        }
+        assertEquals(-Timeline.TICK_US, ViewerKeys.seekDeltaUs(Action.STEP_BACK));
+        assertEquals(Timeline.TICK_US, ViewerKeys.seekDeltaUs(Action.STEP_FORWARD));
+    }
+
+    @Test
     public void markerSpeedViewMenuAndTabKeys() {
         for (boolean free : new boolean[]{false, true}) {
             assertEquals(Action.PREVIOUS_MARKER, ViewerKeys.action(ViewerKeys.KEY_COMMA, false, free));
@@ -127,5 +137,24 @@ public class ViewerKeysTest {
         assertTrue(ViewerKeys.isShift(ViewerKeys.KEY_LSHIFT));
         assertTrue(ViewerKeys.isShift(ViewerKeys.KEY_RSHIFT));
         assertFalse(ViewerKeys.isShift(ViewerKeys.KEY_SPACE));
+    }
+
+    /** I and O are the range's ends in export mode only, and win over a Clean View Key bound to them there. */
+    @Test
+    public void iAndOSetTheRangeOnlyInExportMode() {
+        assertEquals(23, ViewerKeys.KEY_I);
+        assertEquals(24, ViewerKeys.KEY_O);
+        for (boolean free : new boolean[]{false, true}) {
+            for (int bound : new int[]{0, ViewerKeys.KEY_I, ViewerKeys.KEY_O}) {
+                assertEquals(Action.RANGE_START, ViewerKeys.exportAction(ViewerKeys.KEY_I, false, free, bound));
+                assertEquals(Action.RANGE_END, ViewerKeys.exportAction(ViewerKeys.KEY_O, false, free, bound));
+            }
+            assertEquals(Action.NONE, ViewerKeys.action(ViewerKeys.KEY_I, false, free));
+            assertEquals(Action.NONE, ViewerKeys.action(ViewerKeys.KEY_O, false, free));
+            for (int key = 0; key < 256; key++) {
+                if (key == ViewerKeys.KEY_I || key == ViewerKeys.KEY_O) continue;
+                assertEquals(ViewerKeys.action(key, false, free, 47), ViewerKeys.exportAction(key, false, free, 47));
+            }
+        }
     }
 }

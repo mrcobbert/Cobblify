@@ -21,8 +21,8 @@ import java.util.Map;
  *       is not an input at all.</li>
  *   <li>Only the five standard modes; elsewhere the result is empty.</li>
  * </ul>
- * The result only ever raises tiers ({@link TeamUpgradeState#gear}), and the state ignores it once a
- * shop snapshot has been applied this game.
+ * The result only ever raises tiers ({@link TeamUpgradeState#gear}), before and after a look at the
+ * shop window: a teammate's purchase whose chat line was missed still shows.
  */
 public final class TeamUpgradeGear {
 

@@ -9,6 +9,7 @@ public final class SheetFormat {
     }
 
     public static String number(SheetSchema.Row r, double v) {
+        if (r.lastStop() != null && v >= r.max()) return r.lastStop();
         String s = String.format(Locale.US, "%." + r.decimals() + "f", v);
         if (s.startsWith("-") && s.matches("-0\\.?0*")) s = s.substring(1);
         return s + r.unit();

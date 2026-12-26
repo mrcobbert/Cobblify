@@ -11,8 +11,10 @@ import net.minecraft.client.network.NetworkPlayerInfo;
  *
  * <p><b>Lifecycle</b>, per session:
  * <ol>
- *   <li>{@link #restart()}: a fresh playback connection (opening, every backward seek), before the headers are fed.
- *       Forget everything world-bound.</li>
+ *   <li>{@link #restart()}: a fresh playback connection (opening, a backward seek), before the headers are fed.
+ *       Forget everything world-bound. A backward seek that keeps the world ({@link KeptWorld}) calls it too: what
+ *       still counts of S01/S07, DIG and CONT is handed over again, then real ticks run from at least
+ *       {@link WorldHistory#TAIL} before the target. Anything older, a part must read from the recording by time.</li>
  *   <li>{@link #boundary()}: after every S01/S07 (a new world and a new camera), after the session's own boundary
  *       hook (the camera's id, the game type, the puppet).</li>
  *   <li>Per world tick k, in this order (PLAN "Event order"): the NET records handled before tick k (vanilla's
@@ -24,7 +26,7 @@ import net.minecraft.client.network.NetworkPlayerInfo;
  *   <li>Per drawn frame: {@link #timed} for each time-scoped extension record (SOUND, TAP, VIEW, MOUSE, CHAT_INPUT,
  *       FOV, INPUT) whose stamp playback time has reached, never during a catch-up or seek (read state such as the
  *       recorded VIEW by time from {@code LoadedRecording.ext()} after a seek); then {@link #frame} after the camera
- *       took its pose; {@link #drawUnder} under the viewer bar and {@link #drawOver} over it.</li>
+ *       took its pose; {@link #drawUnder} under the viewer bar.</li>
  *   <li>{@link #viewChanged()}: the view changed ({@link ViewState}: your view, free camera, ridden, F5, clean
  *       view), applied at once even while paused.</li>
  *   <li>{@link #exportStart()}: an export's start has landed, before its pre-roll.</li>
@@ -73,10 +75,6 @@ public interface PlaybackPart {
 
     /** The viewer's underlay: drawn before the bar, in GUI pixels ({@code width} x {@code height}). */
     default void drawUnder(int width, int height, int mouseX, int mouseY, float partial) {
-    }
-
-    /** The viewer's overlay: drawn after the bar. */
-    default void drawOver(int width, int height, int mouseX, int mouseY, float partial) {
     }
 
     /** Key 3 ({@code direction} 1) or Shift+3 (-1): ride the next or previous player. @return true if handled */

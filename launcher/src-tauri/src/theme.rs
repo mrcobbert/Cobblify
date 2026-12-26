@@ -55,15 +55,8 @@ mod tests {
     use super::*;
 
     fn temp_file(contents: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "cobblify-theme-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&dir).unwrap();
+        // a folder of its own (a clock-named one collided between parallel tests); left for the OS to clear
+        let dir = tempfile::tempdir().unwrap().keep();
         let path = dir.join("cobblify.json");
         fs::write(&path, contents).unwrap();
         path

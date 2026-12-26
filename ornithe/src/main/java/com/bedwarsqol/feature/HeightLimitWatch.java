@@ -4,20 +4,14 @@ import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.mixin.NetworkManagerAccessor;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
 import com.bedwarsqol.stats.HypixelContext;
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement;
-import net.minecraft.network.play.client.C17PacketCustomPayload;
-import net.minecraft.network.play.server.S3FPacketCustomPayload;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.EnumFacing;
@@ -26,13 +20,12 @@ import com.bedwarsqol.ornithe.ServerConnectEvent;
 
 /**
  * Ornithe adapter for {@link HeightLimitCore}. A netty handler ahead of the vanilla packet handler
- * (the pattern the official Forge Mod API mod uses) sees every custom payload and every block
- * placement request: {@code hypixel:hello} triggers our {@code hypixel:register}, {@code
- * hyevent:location} names the map, and each C08 becomes a placement attempt the core settles a
- * moment later against the world. Chat supplies Hypixel's "Build height limit reached!" verdict and
- * the tick drives world-change expiry and the sidebar {@code Map:} fallback. Everything reaches the
- * core on the client thread. The register message is only ever sent after Hypixel's own hello and
- * only on the exact Hypixel host; off Hypixel this class sends nothing.
+ * sees every block placement request: each C08 becomes a placement attempt the core settles a
+ * moment later against the world. The Hypixel location event, read and registered for by
+ * {@code stats.HypixelLocationWatch}, arrives through {@link com.bedwarsqol.ornithe.ModEvents#LOCATION}
+ * and names the map. Chat supplies Hypixel's "Build height limit reached!" verdict and the tick
+ * drives world-change expiry and the sidebar {@code Map:} fallback. Everything reaches the core on
+ * the client thread. This class sends nothing.
  */
 public final class HeightLimitWatch {
 
@@ -95,29 +88,15 @@ public final class HeightLimitWatch {
         return !cfg.heightLimitInGameOnly || HypixelContext.isInActiveBedwarsGame();
     }
 
-    // ----- netty tap -----
-
-    private static void sendRegister() {
+    /** A decoded location event from {@link com.bedwarsqol.ornithe.ModEvents#LOCATION}, client thread. */
+    public void onLocation(HypixelLocationCodec.Location loc) {
+        if (loc == null) return;
         Minecraft mc = Minecraft.getMinecraft();
-        NetHandlerPlayClient net = mc == null ? null : mc.getNetHandler();
-        if (net == null || !HypixelContext.isOnHypixel()) return;
-        if (!net.getNetworkManager().isChannelOpen()) return;
-        PacketBuffer buf = new PacketBuffer(Unpooled.wrappedBuffer(HypixelLocationCodec.registerPayload()));
-        net.addToSendQueue(new C17PacketCustomPayload(HypixelLocationCodec.REGISTER_CHANNEL, buf));
-        DiagLog.log("heightlimit: sent " + HypixelLocationCodec.REGISTER_CHANNEL);
+        CORE.onLocation(mc == null ? null : mc.theWorld, loc.mode, loc.map);
+        DiagLog.log("heightlimit: " + loc + " -> " + CORE.describe());
     }
 
-    private static void onPayload(String channel, byte[] data) {
-        if (HypixelLocationCodec.HELLO_CHANNEL.equals(channel)) {
-            sendRegister();
-        } else if (HypixelLocationCodec.LOCATION_CHANNEL.equals(channel)) {
-            HypixelLocationCodec.Location loc = HypixelLocationCodec.decodeLocation(data);
-            if (loc == null) return;
-            Minecraft mc = Minecraft.getMinecraft();
-            CORE.onLocation(mc == null ? null : mc.theWorld, loc.mode, loc.map);
-            DiagLog.log("heightlimit: " + loc + " -> " + CORE.describe());
-        }
-    }
+    // ----- netty tap -----
 
     private static void onPlacement(C08PacketPlayerBlockPlacement packet) {
         if (packet.getPlacedBlockDirection() == 255) return; // "use item" in the air
@@ -130,29 +109,8 @@ public final class HeightLimitWatch {
         CORE.onPlaceAttempt(target.getX(), target.getY(), target.getZ(), System.currentTimeMillis());
     }
 
-    /** Reads (never consumes) the payloads and placements passing through the connection. */
+    /** Reads (never consumes) the placements passing through the connection. */
     private static final class PacketTap extends ChannelDuplexHandler {
-        @Override
-        public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-            if (msg instanceof S3FPacketCustomPayload) {
-                try {
-                    S3FPacketCustomPayload p = (S3FPacketCustomPayload) msg;
-                    final String channel = p.getChannelName();
-                    if (HypixelLocationCodec.HELLO_CHANNEL.equals(channel)
-                            || HypixelLocationCodec.LOCATION_CHANNEL.equals(channel)) {
-                        final byte[] data = copy(p.getBufferData());
-                        // The ticket of the moment the packet was read: a payload from before a Rewind
-                        // recording started playing never reaches the client thread during or after it.
-                        final PlaybackGate.Ticket ticket = PlaybackGate.ticket();
-                        FeatureTasks.schedule(ticket, () -> onPayload(channel, data));
-                    }
-                } catch (RuntimeException e) {
-                    DiagLog.log("heightlimit: payload read failed " + e);
-                }
-            }
-            super.channelRead(ctx, msg);
-        }
-
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
             if (msg instanceof C08PacketPlayerBlockPlacement) {
@@ -161,14 +119,6 @@ public final class HeightLimitWatch {
                 FeatureTasks.schedule(ticket, () -> onPlacement(p));
             }
             super.write(ctx, msg, promise);
-        }
-
-        private static byte[] copy(ByteBuf buf) {
-            if (buf == null) return new byte[0];
-            ByteBuf view = buf.duplicate(); // own reader index; the vanilla handler still sees the whole payload
-            byte[] out = new byte[view.readableBytes()];
-            view.readBytes(out);
-            return out;
         }
     }
 }

@@ -20,6 +20,11 @@ public final class ExportPlan {
     public static final int SAMPLE_RATE = 48_000;
     /** Every export first draws, uncaptured, up to this long before its start (PLAN "Pre-roll", review r2-I2). */
     public static final long PREROLL_US = 1_000_000L;
+    /**
+     * A sound that began up to this long before the start is in the sound track from where it had got to. The longest
+     * common one is an explosion: 3.2 s of file at a pitch down to 0.56.
+     */
+    public static final long SOUND_LEAD_US = 6_000_000L;
 
     private static final long US = 1_000_000L;
 
