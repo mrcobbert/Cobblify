@@ -22,6 +22,13 @@ public interface PacketSink {
     /** Right after a successful {@link #apply} of an S01 or S07 (header or NET). */
     void boundary(int packetId, byte[] buf, int off, int len);
 
+    /**
+     * The S01 or S07 that made the world the client still has ({@link TickFeeder#resume}, before tick {@code tick} is
+     * fed): make a new camera in that world and take what {@link #boundary} takes. Not handed to vanilla.
+     */
+    default void resume(int packetId, byte[] buf, int off, int len, long tick) {
+    }
+
     /** A {@link PacketPolicy.Decision#SESSION_HOOK} packet: not for vanilla; the session acts on it. */
     boolean sessionHook(int packetId, byte[] buf, int off, int len);
 

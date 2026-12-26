@@ -93,6 +93,55 @@ public final class NetCursor {
         segmentIndex = seg;
     }
 
+    /** Where the cursor stood ({@link #mark}); belongs to the recording it was taken from. */
+    static final class Mark {
+        private final int block;
+        private final int off;
+        private final int len;
+        private final long time;
+        private final long position;
+        private final int segmentIndex;
+        private final boolean firstOfSegment;
+        private final boolean atEnd;
+
+        private Mark(NetCursor c) {
+            block = c.block;
+            off = c.off;
+            len = c.len;
+            time = c.time;
+            position = c.position;
+            segmentIndex = c.segmentIndex;
+            firstOfSegment = c.firstOfSegment;
+            atEnd = c.atEnd;
+        }
+    }
+
+    Mark mark() {
+        return new Mark(this);
+    }
+
+    /** Back on (or forward to) the record {@code m} was taken at. */
+    void moveTo(Mark m) {
+        byte[] raw = m.atEnd ? null : recording.payload(m.block);
+        block = m.block;
+        payload = raw;
+        off = m.off;
+        len = m.len;
+        time = m.time;
+        position = m.position;
+        segmentIndex = m.segmentIndex;
+        firstOfSegment = m.firstOfSegment;
+        atEnd = m.atEnd;
+        if (!atEnd) {
+            in.reset(payload, off + len, payload.length);
+        }
+    }
+
+    /** The NET block the current record lies in ({@link LoadedRecording#payload}). */
+    int block() {
+        return block;
+    }
+
     /** Time of the current record on the recording's clock (µs). */
     public long timeUs() {
         return time;

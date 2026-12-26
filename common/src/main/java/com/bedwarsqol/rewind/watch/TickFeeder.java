@@ -4,6 +4,7 @@ import com.bedwarsqol.rewind.HandledRing;
 import com.bedwarsqol.rewind.RewindFormat;
 
 import java.util.List;
+import java.util.function.LongConsumer;
 
 /**
  * The tick-locked feed: the only place a recording's packets enter the client.
@@ -103,6 +104,89 @@ public final class TickFeeder {
         localNext = 0;
         ordinal = 0;
         ordinalSegment = Integer.MIN_VALUE;
+    }
+
+    /** The feed between two ticks ({@link #mark}); belongs to the recording it was taken from. */
+    static final class Mark {
+        private final long nextTick;
+        private final NetCursor.Mark cursor;
+        private final int localNext;
+        private final long ordinal;
+        private final int ordinalSegment;
+
+        private Mark(TickFeeder f) {
+            nextTick = f.nextTick;
+            cursor = f.cursor.mark();
+            localNext = f.localNext;
+            ordinal = f.ordinal;
+            ordinalSegment = f.ordinalSegment;
+        }
+    }
+
+    Mark mark() {
+        return new Mark(this);
+    }
+
+    /**
+     * Seats the feed at the history's mark {@code tick} without feeding the ticks before it: hands {@code sink} the
+     * records still in force there ({@link WorldHistory#standing}), each with its own tick, time and position, and the
+     * next tick to feed is {@code tick}. Each of them did something when it was first fed, so one that fails now throws:
+     * the world is not what it should be.
+     *
+     * @param now ticks run in the world the sink still holds
+     * @param age told the ticks that had run when each record was fed, before the record is handed over
+     */
+    void resume(WorldHistory history, final long tick, long now, final PacketSink sink, final LongConsumer age) {
+        if (state == State.FAILED) {
+            return;
+        }
+        Mark m = history.feed(tick);
+        headersFed = true;
+        state = State.RUNNING;
+        endedAtTick = -1;
+        history.standing(tick, now, new WorldHistory.Visitor() {
+            @Override
+            public void record(WorldHistory.Kind kind, long fedAt, long timeUs, long position, byte[] buf) {
+                nextTick = fedAt + 1;
+                currentIndex = position;
+                currentTimeUs = timeUs;
+                age.accept(Math.max(0, fedAt));
+                int id = kind == WorldHistory.Kind.LOCAL ? 0 : RewindFormat.packetId(buf, 0, buf.length);
+                boolean done = true;
+                switch (kind) {
+                    case BOUNDARY:
+                        sink.resume(id, buf, 0, buf.length, tick);
+                        break;
+                    case HOOK:
+                        sink.sessionHook(id, buf, 0, buf.length);
+                        break;
+                    case WINDOW:
+                        done = sink.window(id, buf, 0, buf.length);
+                        break;
+                    case LOCAL:
+                        sink.local(buf[0] & 0xFF, timeUs, buf, 1, buf.length - 1);
+                        break;
+                    default:
+                        done = sink.apply(id, buf, 0, buf.length);
+                        break;
+                }
+                if (!done) {
+                    throw new IllegalStateException("packet " + id);
+                }
+            }
+        });
+        cursor.moveTo(m.cursor);
+        localNext = m.localNext;
+        ordinal = m.ordinal;
+        ordinalSegment = m.ordinalSegment;
+        nextTick = m.nextTick;
+        currentIndex = HEADER;
+        currentTimeUs = table.timeOf(tick);
+    }
+
+    /** The NET block of the record being handed over (valid while {@link #recordIndex} is not {@link #HEADER}). */
+    int recordBlock() {
+        return cursor.block();
     }
 
     /** Feeds the start segment's headers (source 0, then 1) if they were not fed since the last restart. */
