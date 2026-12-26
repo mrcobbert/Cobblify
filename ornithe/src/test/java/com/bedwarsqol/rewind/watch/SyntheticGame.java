@@ -263,6 +263,9 @@ final class SyntheticGame {
                 break;
             default:
                 add(new Pk(0x1A).i(mob).b(2).done());
+                if (mob != SELF && actors.contains(mob)) { // the hit's push, which bends the view from this player
+                    add(new Pk(0x12).var(mob).s(step() * 200).s(step() * 200).s(step() * 200).done());
+                }
                 break;
         }
     }

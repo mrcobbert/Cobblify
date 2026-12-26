@@ -4,6 +4,7 @@ import com.mojang.authlib.properties.Property;
 import net.minecraft.block.Block;
 import net.minecraft.block.ITileEntityProvider;
 import net.minecraft.block.material.Material;
+import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.client.gui.ChatLine;
 import net.minecraft.client.gui.GuiIngame;
 import net.minecraft.client.gui.GuiNewChat;
@@ -119,6 +120,10 @@ final class GameState {
             put("entity", id, "swing", l.isSwingInProgress + " " + l.swingProgressInt);
             for (int i = 0; i < 5; i++) {
                 put("entity", id, "wears" + i, stack(l.getEquipmentInSlot(i)));
+            }
+            if (l instanceof EntityOtherPlayerMP && !(l instanceof RewindSelfPuppet)) { // seen when riding them
+                put("entity", id, "bob", (double) ((EntityPlayer) l).cameraYaw);
+                put("entity", id, "bob pitch", (double) l.cameraPitch);
             }
             if (l instanceof EntityPlayer) {
                 put("entity", id, "sleeps", l.isPlayerSleeping() + " " + ((EntityPlayer) l).playerLocation + " " + l.width);

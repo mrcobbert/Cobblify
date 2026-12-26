@@ -1524,6 +1524,8 @@ final class WorldHistory {
                         e.speedZ = c.i16();
                         e.speedFrom = Math.max(0, now());
                         e.moved = true;
+                    } else if (e.packet == 0x0C) { // vanilla keeps a player's last one: it bends the view from them
+                        put(e.parts, key, add(Kind.APPLY, buf, off, len));
                     }
                     break;
                 case 0x14:
