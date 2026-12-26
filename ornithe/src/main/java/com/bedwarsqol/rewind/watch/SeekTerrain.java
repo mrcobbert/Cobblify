@@ -1,9 +1,12 @@
 package com.bedwarsqol.rewind.watch;
 
 import com.bedwarsqol.rewind.export.RewindExport;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
 
 import java.util.concurrent.locks.LockSupport;
 
@@ -13,6 +16,9 @@ import java.util.concurrent.locks.LockSupport;
  * seen beside the frame and draws the result one frame later, so the first frame after a seek would show the sections
  * of the old camera, mostly sky, and only the entities in those. Vanilla draws what it finds, but looks past a section
  * only once it is built, so far ones would come in a little later.
+ *
+ * <p>Vanilla also leaves a chest or a sign in new terrain to the world's next tick, which a paused recording does not
+ * have, so without {@link #blockEntities} it stayed away until Play.
  *
  * <p>Both renderers' steps are {@code updateChunks} (nothing in Argentum) and {@code setupTerrain}, as in vanilla's
  * frame. Client thread.
@@ -32,8 +38,13 @@ public final class SeekTerrain {
     public static void afterSetup(RenderGlobal world, Entity viewer, double partial, ICamera camera,
                                   boolean spectator) {
         PlaybackSession s = RewindPlayback.session();
-        long capNs = TerrainSettle.capNs(s, landings, RewindExport.terrainLate());
+        boolean vanilla = !RewindExport.terrainLate();
+        long capNs = TerrainSettle.capNs(s, landings, !vanilla);
+        int chunks = Minecraft.getMinecraft().gameSettings.renderDistanceChunks + 1;
         if (capNs < 0) {
+            if (vanilla && s.active() && !s.exporting() && s.ticks().paused()) {
+                blockEntities(viewer.worldObj, viewer.posX, viewer.posZ, chunks);
+            }
             return;
         }
         boolean landed = s.landings() != landings;
@@ -42,6 +53,9 @@ public final class SeekTerrain {
         int steps = TerrainSettle.run(new TerrainSettle.Renderer() {
             @Override
             public void step() {
+                if (vanilla) {
+                    blockEntities(viewer.worldObj, viewer.posX, viewer.posZ, chunks);
+                }
                 world.updateChunks(System.nanoTime() + 1_000_000L);
                 world.setupTerrain(viewer, partial, camera, step++, spectator);
             }
@@ -64,6 +78,17 @@ public final class SeekTerrain {
         if (landed) {
             report = "steps=" + steps + " us=" + (System.nanoTime() - start) / 1000L + " idle="
                     + RewindExport.terrainIdle();
+        }
+    }
+
+    /** The part of a chunk's tick ({@code func_150804_b}) that makes what the section builder asked it for. */
+    static void blockEntities(World world, double x, double z, int chunks) {
+        int cx = MathHelper.floor_double(x) >> 4;
+        int cz = MathHelper.floor_double(z) >> 4;
+        for (int i = cx - chunks; i <= cx + chunks; i++) {
+            for (int j = cz - chunks; j <= cz + chunks; j++) {
+                world.getChunkFromChunkCoords(i, j).m_32497923(true);
+            }
         }
     }
 }
