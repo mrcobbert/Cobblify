@@ -60,8 +60,11 @@ public final class ViewBob {
         timeInPortal = prevTimeInPortal = 0f;
     }
 
-    /** As after a tick that ended at {@code (x, y, z)}, having walked {@code distance} so far, standing still. */
-    public void resume(double x, double y, double z, int flags, float distance) {
+    /**
+     * As after a tick that ended at {@code (x, y, z)}, having walked {@code distance} so far, with the nausea warp at
+     * {@code portal}. The size of the bob is that of someone standing still; steps bring it back within seconds.
+     */
+    public void resume(double x, double y, double z, int flags, float distance, float portal) {
         reset();
         hasPrevious = true;
         px = x;
@@ -69,6 +72,7 @@ public final class ViewBob {
         pz = z;
         prevGround = flag(flags, RewindFormat.FLAG_ON_GROUND);
         distanceWalked = prevDistanceWalked = distance;
+        timeInPortal = prevTimeInPortal = portal;
     }
 
     /**

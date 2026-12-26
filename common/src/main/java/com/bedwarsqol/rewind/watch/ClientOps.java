@@ -63,8 +63,9 @@ public interface ClientOps extends PlaybackRestore.Client {
      *
      * @param titleTicks what the title on screen has left (0: none)
      * @param walked     {@link ViewBob#distanceWalked} by then
+     * @param nausea     {@link ViewBob#timeInPortal} by then
      */
-    default void worldKept(long from, int titleTicks, float walked) {
+    default void worldKept(long from, int titleTicks, float walked, float nausea) {
     }
 
     /** Where the feed hands packets: the current connection's handler. */

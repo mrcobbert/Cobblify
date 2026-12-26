@@ -458,7 +458,7 @@ public final class PlaybackSession {
             ticks.seek(SeekPlanner.plan(from, target)); // from here on sounds and particles are muted
             feeder.resume(history, from, now, ops.sink(), tick -> ops.setUpdateCounter((int) tick));
             ops.setUpdateCounter((int) from);
-            ops.worldKept(from, history.titleTimer(from), history.walked(from));
+            ops.worldKept(from, history.titleTimer(from), history.walked(from), history.nausea(from));
         } catch (Throwable t) {
             log("rewind-watch: jump back failed " + t.getClass().getSimpleName()); // a rebuild starts from nothing
             return false;

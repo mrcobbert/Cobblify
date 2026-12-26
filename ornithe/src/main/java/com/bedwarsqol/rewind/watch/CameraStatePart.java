@@ -73,11 +73,11 @@ public final class CameraStatePart implements PlaybackPart {
         apply(camera(), yourView());
     }
 
-    /** A jump back that kept the world goes on from tick {@code from}: the bob from where it was by then. */
-    void resume(LoadedRecording r, long from, float walked) {
+    /** A jump back that kept the world goes on from tick {@code from}, with the bob and the nausea of then. */
+    void resume(LoadedRecording r, long from, float walked, float nausea) {
         SelfTrack track = r == null ? null : r.selfTrack();
         if (track != null && track.tickState(r.timeline().ticks(), from - 1, state)) {
-            bob.resume(state.x, state.y, state.z, state.flags, walked);
+            bob.resume(state.x, state.y, state.z, state.flags, walked, nausea);
         }
     }
 

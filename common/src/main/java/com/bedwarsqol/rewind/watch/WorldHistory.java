@@ -68,6 +68,7 @@ final class WorldHistory {
     private static final int CRACK_TICKS = 400;
     private static final int FRESH_VELOCITY = 20;
     private static final int MAX_DURATION = 32767;
+    private static final int CONFUSION = 9;
     private static final int MAX_STRING = 1 << 20;
     /** In {@link Chunk#writes}: the block entity there changed, not the block. */
     private static final int TOUCH = 1 << 16;
@@ -386,8 +387,8 @@ final class WorldHistory {
     private final List<Titles> titles = new ArrayList<Titles>();
     private final List<TickFeeder.Mark> feeds = new ArrayList<TickFeeder.Mark>();
     private long[] marks = new long[256];
-    /** Per mark: {@link ViewBob#distanceWalked}, which says where your view is in its swing. */
-    private float[] walked = new float[256];
+    /** Per mark: {@link ViewBob#distanceWalked}, which says where your view is in its swing, and its nausea. */
+    private float[] walked = new float[256], nausea = new float[256];
     private int markCount;
 
     private WorldHistory(LoadedRecording recording) {
@@ -432,6 +433,11 @@ final class WorldHistory {
     /** What {@link ViewBob#distanceWalked} is at mark {@code tick}. */
     float walked(long tick) {
         return walked[Arrays.binarySearch(marks, 0, markCount, tick)];
+    }
+
+    /** What {@link ViewBob#timeInPortal} is at mark {@code tick}. */
+    float nausea(long tick) {
+        return nausea[Arrays.binarySearch(marks, 0, markCount, tick)];
     }
 
     /** Hands over what turns the world after {@code now} ticks into the world at mark {@code tick}. */
@@ -797,7 +803,22 @@ final class WorldHistory {
             SelfTrack track = h.recording.selfTrack();
             if (world != null && track != null && track.tickState(h.recording.timeline().ticks(), k, self)) {
                 bob.step(self.x, self.y, self.z, self.flags, true);
+                bob.nausea(confusion(k));
             }
+        }
+
+        /** What your nausea has left in tick {@code k}, or -1. */
+        private int confusion(long k) {
+            Ent you = ents.get(selfId);
+            Rec r = you == null ? null : you.parts.get(0x1D00 | CONFUSION);
+            if (r == null) {
+                return -1;
+            }
+            Cursor c = new Cursor(r.buf, r.off + 1, r.off + r.len);
+            c.varInt();
+            c.u8();
+            c.u8();
+            return (int) Math.max(0, c.varInt() - (k - Math.max(0, r.fedAt)));
         }
 
         void mark(long tick) {
@@ -821,8 +842,10 @@ final class WorldHistory {
             if (h.markCount == h.marks.length) {
                 h.marks = Arrays.copyOf(h.marks, h.markCount * 2);
                 h.walked = Arrays.copyOf(h.walked, h.markCount * 2);
+                h.nausea = Arrays.copyOf(h.nausea, h.markCount * 2);
             }
             h.walked[h.markCount] = bob.distanceWalked();
+            h.nausea[h.markCount] = bob.timeInPortal();
             h.marks[h.markCount++] = tick;
             h.feeds.add(feeder.mark());
         }

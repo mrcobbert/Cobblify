@@ -179,9 +179,10 @@ final class SyntheticGame {
                 add(new Pk(0x1C).var(mob).b(0x00, random.nextInt(2) * 2).b(0x7F).done()); // sneaks
                 break;
             case 15: {
-                int effect = pick(new int[]{1, 5, 8, 14});
-                add(random.nextInt(4) == 0 ? new Pk(0x1E).var(mob).b(effect).done()
-                        : Pk.effect(mob, effect, random.nextInt(3), pick(new int[]{40, 300, 32767})));
+                int effect = pick(new int[]{1, 5, 8, 9, 14});
+                int who = effect == 9 ? SELF : mob; // nausea bends your own view
+                add(random.nextInt(4) == 0 ? new Pk(0x1E).var(who).b(effect).done()
+                        : Pk.effect(who, effect, random.nextInt(3), pick(new int[]{40, 300, 32767})));
                 break;
             }
             case 16:

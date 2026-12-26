@@ -294,7 +294,7 @@ public class PlaybackSessionTest {
         }
 
         @Override
-        public void worldKept(long from, int titleTicks, float walked) {
+        public void worldKept(long from, int titleTicks, float walked, float nausea) {
             event("worldKept");
         }
 

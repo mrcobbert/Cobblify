@@ -200,14 +200,18 @@ public class ViewBobTest {
         ViewBob all = new ViewBob();
         for (int i = 0; i <= 50; i++) {
             all.step(i * 0.2, 64, 0, RewindFormat.FLAG_ON_GROUND, true);
+            all.nausea(500);
         }
         ViewBob b = new ViewBob();
-        b.resume(50 * 0.2, 64, 0, RewindFormat.FLAG_ON_GROUND, all.distanceWalked());
+        b.resume(50 * 0.2, 64, 0, RewindFormat.FLAG_ON_GROUND, all.distanceWalked(), all.timeInPortal());
         for (int i = 51; i <= 150; i++) {
             all.step(i * 0.2, 64, 0, RewindFormat.FLAG_ON_GROUND, true);
             b.step(i * 0.2, 64, 0, RewindFormat.FLAG_ON_GROUND, true);
             assertEquals("" + i, all.distanceWalked(), b.distanceWalked(), 0f);
             assertEquals("" + i, all.prevDistanceWalked(), b.prevDistanceWalked(), 0f);
+            all.nausea(500);
+            b.nausea(500);
+            assertEquals("" + i, all.timeInPortal(), b.timeInPortal(), 0f);
         }
         assertEquals(all.cameraYaw(), b.cameraYaw(), 1e-6f);
     }

@@ -660,9 +660,9 @@ public final class RewindPlayback implements ClientOps {
     }
 
     @Override
-    public void worldKept(long from, int titleTicks, float walked) {
+    public void worldKept(long from, int titleTicks, float walked, float nausea) {
         sink.worldKept();
-        CameraStatePart.instance().resume(session.recording(), from, walked);
+        CameraStatePart.instance().resume(session.recording(), from, walked, nausea);
         ((GuiIngameAccessor) mc().ingameGUI).bedwarsqol$setTitlesTimer(titleTicks);
     }
 
