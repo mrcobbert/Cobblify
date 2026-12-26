@@ -95,7 +95,7 @@ final class GameState {
             for (DataWatcher.WatchableObject o : e.getDataWatcher().getAllWatched()) {
                 put("entity", id, "data" + o.getDataValueId(), data(o.getObject()));
             }
-            if (g.pushed.contains(e)) {
+            if (g.byChance.contains(e)) {
                 for (String f : new String[]{"x", "y", "z", "ground"}) {
                     chance.add("entity|" + id + "|" + f);
                 }
@@ -390,7 +390,6 @@ final class GameState {
         keys.addAll(other.values.keySet());
         keys.removeAll(rolled);
         keys.removeAll(chance);
-        keys.removeAll(other.chance);
         for (String k : keys) {
             Object a = values.get(k);
             Object b = other.values.get(k);

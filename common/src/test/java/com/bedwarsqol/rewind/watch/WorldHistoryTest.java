@@ -290,6 +290,21 @@ public class WorldHistoryTest {
         assertEquals("already turned", 64, c.i8());
     }
 
+    /** Vanilla gives an item or orb that comes without a speed a random one; where the server put it, it must stay. */
+    @Test
+    public void aThingThatCameWithoutASpeedDoesNotHopAgain() throws IOException {
+        at(20, new Pk(0x0E).var(9).b(2).i(Pk.at(8)).i(Pk.at(6)).i(Pk.at(8)).b(0, 0).i(0).done(),
+                new Pk(0x11).var(10).i(Pk.at(9)).i(Pk.at(6)).i(Pk.at(8)).s(3).done());
+        at(40, new Pk(0x18).var(9).i(Pk.at(8.5)).i(Pk.at(4)).i(Pk.at(8)).b(0, 0, 1).done(),
+                new Pk(0x18).var(10).i(Pk.at(9.5)).i(Pk.at(4)).i(Pk.at(8)).b(0, 0, 1).done());
+        WorldHistory h = history();
+        List<byte[]> speeds = standing(h, 200, 350, 0x12);
+        assertEquals(2, speeds.size());
+        assertArrayEquals(new Pk(0x12).var(9).s(0).s(0).s(0).done(), speeds.get(0));
+        assertArrayEquals(new Pk(0x12).var(10).s(0).s(0).s(0).done(), speeds.get(1));
+        assertTrue("as it came: nobody has moved it yet", standing(h, 40, 350, 0x12).isEmpty());
+    }
+
     @Test
     public void theLastHundredChatLinesComeInOrderAndNoneOfTheLaterOnes() throws IOException {
         for (int i = 0; i < 150; i++) {

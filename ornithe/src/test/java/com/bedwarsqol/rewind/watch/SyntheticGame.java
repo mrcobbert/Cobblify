@@ -333,8 +333,14 @@ final class SyntheticGame {
             add(new Pk(0x1C).var(nextId).b(0x82).str("Name " + nextId).b(0x63, 0, 0, 0, 1).b(0x0A, 16).b(0x7F).done());
             born(true);
         } else { // an item lying on the floor nobody changes
-            add(new Pk(0x0E).var(nextId).b(2).i(Pk.at(42.5)).i(Pk.at(4)).i(Pk.at(z)).b(0, 0).i(1).s(0).s(0).s(0)
-                    .done());
+            Pk item = new Pk(0x0E).var(nextId).b(2).i(Pk.at(42.5)).i(Pk.at(4)).i(Pk.at(z)).b(0, 0);
+            if (random.nextBoolean()) {
+                add(item.i(1).s(0).s(0).s(0).done());
+            } else { // it hops some way, until the server says where it lies
+                add(item.i(0).done());
+                add(new Pk(0x12).var(nextId).s(0).s(0).s(0).done());
+                add(new Pk(0x18).var(nextId).i(Pk.at(42.5)).i(Pk.at(4)).i(Pk.at(z)).b(0, 0, 1).done());
+            }
             add(new Pk(0x1C).var(nextId).b(0xAA).raw(RecordingFixture.itemSlot(266, 1 + random.nextInt(4), 0)).b(0x7F)
                     .done());
             born(false);

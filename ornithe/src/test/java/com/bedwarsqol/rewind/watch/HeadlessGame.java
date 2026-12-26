@@ -3,6 +3,7 @@ package com.bedwarsqol.rewind.watch;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.rewind.RecordingMeta;
+import com.bedwarsqol.rewind.RewindFormat.Cursor;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
@@ -367,7 +368,11 @@ final class HeadlessGame implements AutoCloseable {
         @Override
         public boolean apply(int packetId, byte[] buf, int off, int len) {
             try {
-                return sink.apply(packetId, buf, off, len);
+                boolean applied = sink.apply(packetId, buf, off, len);
+                if (applied && (packetId == 0x0E || packetId == 0x12 || packetId == 0x18)) {
+                    chance(packetId, new Cursor(buf, off, off + len));
+                }
+                return applied;
             } catch (RuntimeException e) {
                 RuntimeException counted = count(packetId, e);
                 if (packetId == 0x3B || packetId == 0x3E) {
@@ -560,8 +565,28 @@ final class HeadlessGame implements AutoCloseable {
         RewindPlayback.onRenderWorld(ops.partial);
     }
 
-    /** Items that lay inside a block: vanilla pushes them out a random way, so where they end up is chance. */
-    final Set<Entity> pushed = Collections.newSetFromMap(new IdentityHashMap<Entity, Boolean>());
+    /**
+     * Items that came without a speed or lay inside a block: vanilla sends them off a random way, so where they end up
+     * is chance until the server says where they are.
+     */
+    final Set<Entity> byChance = Collections.newSetFromMap(new IdentityHashMap<Entity, Boolean>());
+
+    private void chance(int packetId, Cursor c) {
+        c.varInt();
+        Entity e = mc.theWorld.getEntityByID(c.varInt());
+        if (!(e instanceof EntityItem)) {
+            return;
+        }
+        if (packetId == 0x0E) {
+            c.skip(15);
+            if (c.i32() == 0) {
+                byChance.add(e);
+            }
+        } else if (e.motionX == 0 && e.motionZ == 0 && e.getDistanceSq(e.serverPosX / 32.0, e.serverPosY / 32.0,
+                e.serverPosZ / 32.0) < 0.01) {
+            byChance.remove(e);
+        }
+    }
 
     /** {@code Minecraft.runTick}'s GUI and world parts, in vanilla's order. */
     private void tick() {
@@ -574,7 +599,7 @@ final class HeadlessGame implements AutoCloseable {
                 mc.theWorld.updateEntities();
                 for (Entity e : mc.theWorld.loadedEntityList) {
                     if (e instanceof EntityItem && e.noClip) {
-                        pushed.add(e);
+                        byChance.add(e);
                     }
                 }
                 mc.theWorld.tick();

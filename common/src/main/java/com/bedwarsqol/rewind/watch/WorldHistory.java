@@ -8,6 +8,7 @@ import com.bedwarsqol.rewind.RewindFormat.Cursor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -269,12 +270,16 @@ final class WorldHistory {
                     .u8(poses[i + 5]).u8((poses[i + 5] & GROUND) != 0 ? 1 : 0).done();
         }
 
-        /** The spawn at mark {@code tick}, then (or null) what it was turning to and whether it stood on the ground. */
-        byte[][] spawn(byte[] packet, long tick) {
+        /**
+         * The spawn at mark {@code tick}, then what it was turning to and whether it stood on the ground, and its speed
+         * if the spawn does not say one (vanilla makes up one for an item).
+         */
+        List<byte[]> spawn(byte[] packet, long tick) {
             int i = pose(tick);
             if (i < 0 || this.packet == 0x10) {
-                return new byte[][]{packet, null};
+                return Collections.singletonList(packet);
             }
+            boolean speed = this.packet == 0x11;
             byte[] b = packet.clone();
             int at = 1 + RewindFormat.varIntSize(id) + (this.packet == 0x0C ? 16 : this.packet == 0x11 ? 0 : 1);
             at = RewindFormat.putInt(b, at, poses[i + 1]);
@@ -287,10 +292,17 @@ final class WorldHistory {
                 if (this.packet == 0x0E && at + 10 <= b.length) {
                     at = RewindFormat.putInt(b, at + 4, poses[i + 6]);
                     RewindFormat.putShort(b, at, poses[i + 7]);
+                } else {
+                    speed = this.packet == 0x0E;
                 }
             }
-            return new byte[][]{b, new Out(0x16).varInt(id).u8(turn).u8(poses[i + 5])
-                    .u8((poses[i + 5] & GROUND) != 0 ? 1 : 0).done()};
+            List<byte[]> out = new ArrayList<byte[]>();
+            out.add(b);
+            out.add(new Out(0x16).varInt(id).u8(turn).u8(poses[i + 5]).u8((poses[i + 5] & GROUND) != 0 ? 1 : 0).done());
+            if (speed) {
+                out.add(new Out(0x12).varInt(id).i32(poses[i + 6]).u16(poses[i + 7]).done());
+            }
+            return out;
         }
 
         private static int angle(float degrees) {
@@ -464,10 +476,8 @@ final class WorldHistory {
                     }
                     break;
                 case SPAWN: {
-                    byte[][] spawn = r.ent.spawn(b, tick);
-                    to.record(r.kind, r.fedAt, r.timeUs, r.position, spawn[0]);
-                    if (spawn[1] != null) {
-                        to.record(Kind.APPLY, r.fedAt, r.timeUs, r.position, spawn[1]);
+                    for (byte[] p : r.ent.spawn(b, tick)) {
+                        to.record(r.kind, r.fedAt, r.timeUs, r.position, p);
                     }
                     continue;
                 }
@@ -1462,7 +1472,7 @@ final class WorldHistory {
                     put(e.parts, key | c.i16() & 0xFF, add(Kind.APPLY, buf, off, len));
                     break;
                 case 0x12:
-                    if (e.packet == 0x0E) {
+                    if (e.packet == 0x0E || e.packet == 0x11) {
                         e.speedX = c.i16();
                         e.speedY = c.i16();
                         e.speedZ = c.i16();
