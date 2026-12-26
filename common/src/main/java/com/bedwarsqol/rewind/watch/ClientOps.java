@@ -48,6 +48,20 @@ public interface ClientOps extends PlaybackRestore.Client {
      */
     void newConnection();
 
+    /**
+     * A jump back keeps the world and its connection: forget what no packet undoes (sounds, particles, scoreboard, tab
+     * list, the parts' state) and make a fresh {@link #sink()}. {@link WorldHistory#standing} then does the rest.
+     *
+     * @return false if this client cannot, and the seek rebuilds the world as {@link #newConnection} does
+     */
+    default boolean keepWorld() {
+        return false;
+    }
+
+    /** The kept world has the earlier state; {@code titleTicks}: what the title on screen has left (0: none). */
+    default void worldKept(int titleTicks) {
+    }
+
     /** Where the feed hands packets: the current connection's handler. */
     PacketSink sink();
 

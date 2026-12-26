@@ -151,8 +151,12 @@ public class PlaybackCameraStateTest {
         String apply = body(text, "boolean\\s+apply\\s*\\(");
         assertTrue("apply hands the processed packet over: " + apply,
                 apply.matches("(?s).*health\\.applied\\s*\\(\\s*p\\s*,\\s*recordedEntityId\\s*,.*"));
-        String boundary = body(text, "void\\s+boundary\\s*\\(");
-        assertTrue("S01/S07 reset it: " + boundary, boundary.contains("health.reset()"));
+        String atBoundary = body(text, "void\\s+atBoundary\\s*\\(");
+        assertTrue("S01/S07 reset it: " + atBoundary, atBoundary.contains("health.reset()"));
+        for (String way : new String[]{"boundary", "resume"}) { // replayed, or handed over again by a jump back
+            String b = body(text, "void\\s+" + way + "\\s*\\(");
+            assertTrue(way + " goes through it: " + b, b.contains("atBoundary("));
+        }
     }
 
     /**

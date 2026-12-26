@@ -1,6 +1,7 @@
 package com.bedwarsqol.rewind.watch;
 
 import com.bedwarsqol.rewind.RecordingMeta;
+import com.bedwarsqol.rewind.export.ExportPlan;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -113,6 +114,16 @@ public class PlaybackSessionTest {
             return true;
         }
 
+        boolean throwInResume;
+
+        @Override
+        public void resume(int packetId, byte[] buf, int off, int len, long tick) {
+            ops.event("resume " + packetId + " at " + tick);
+            if (throwInResume) {
+                throw new IllegalStateException("resume threw");
+            }
+        }
+
         final List<String> timed = new ArrayList<String>();
 
         @Override
@@ -152,6 +163,8 @@ public class PlaybackSessionTest {
         float partial = -1f;
         final List<Float> partials = new ArrayList<Float>();
         ExtRecords loadExt;
+        boolean workOutHistory;
+        boolean canKeepWorld = true;
         List<Line> chat = new ArrayList<Line>();
         List<String> sent = new ArrayList<String>();
         int counter = 500;
@@ -247,6 +260,9 @@ public class PlaybackSessionTest {
                     load.fail(PlaybackSession.Failure.UNPLAYABLE, String.valueOf(r.problem()));
                 } else {
                     load.succeed(r);
+                    if (workOutHistory) {
+                        r.workOutHistory(state -> true);
+                    }
                 }
             } catch (InterruptedException e) {
                 load.fail(PlaybackSession.Failure.LOAD_ERROR, "interrupted");
@@ -269,6 +285,17 @@ public class PlaybackSessionTest {
             maybeThrow("newConnection");
             event("newConnection");
             world = false;
+        }
+
+        @Override
+        public boolean keepWorld() {
+            event("keepWorld " + canKeepWorld);
+            return canKeepWorld;
+        }
+
+        @Override
+        public void worldKept(int titleTicks) {
+            event("worldKept");
         }
 
         @Override
@@ -571,6 +598,157 @@ public class PlaybackSessionTest {
         session.seekTo(tick);
         loop.frame(1);
         loop.until(PlaybackSession.State.WATCHING, 1);
+    }
+
+    // ------------------------------------------------------------------ jumps back
+
+    /** Watching at tick 190 a recording whose every packet is well formed, its history worked out or not. */
+    private void watchingAt190(boolean history) throws IOException {
+        TickFeederTest.Rec rec = new TickFeederTest.Rec()
+                .segment(1, new byte[][]{RecordingFixture.joinGame(0)}, null)
+                .at(ORIGIN, RecordingFixture.joinGame(0));
+        for (int i = 1; i < END_TICK; i++) {
+            rec.at(ORIGIN + i * TICK, i % 10 == 0 ? Pk.chat("line") : Pk.time(i, i));
+        }
+        File dir = tmp.newFolder();
+        rec.load(dir, ORIGIN + START_TICK * TICK, ORIGIN + END_TICK * TICK).close();
+        ops.loadCbr = new File(dir, ID + ".cbr");
+        ops.loadJson = new File(dir, ID + ".json");
+        ops.workOutHistory = history;
+        watching();
+        session.setPaused(true);
+        seekAndSettle(190);
+        ops.log.clear();
+    }
+
+    private int count(String event) {
+        int n = 0;
+        for (String e : ops.log) {
+            n += e.startsWith(event) ? 1 : 0;
+        }
+        return n;
+    }
+
+    private void assertRebuilt(String why) {
+        assertEquals(why, 1, count("newConnection"));
+        assertEquals(why, "sample 0 head", ops.log.get(indexStarting("sample")));
+    }
+
+    @Test
+    public void aJumpBackKeepsTheWorldAndRunsItsTicksInOneFrameWithNoCard() throws IOException {
+        watchingAt190(true);
+        ops.tickCostNs = 20_000_000L; // a budget would spread them over many frames
+        int world = loop.worldTicks;
+        int effects = loop.effects.size();
+        session.seekTo(180);
+        loop.frame(1);
+        assertEquals("landed in the frame it was asked in", PlaybackSession.State.WATCHING, session.state());
+        assertEquals(180, session.ticks().ticksRun());
+        assertEquals("the ticks since the mark", 100, loop.worldTicks - world);
+        assertEquals(1, count("resume 1 at 80"));
+        assertEquals("sample 80 head", ops.log.get(indexStarting("sample")));
+        assertEquals("sample 179 head", ops.log.get(lastIndexStarting("sample")));
+        assertTrue(ops.log.toString(), index("resetGui") < index("keepWorld true")
+                && index("keepWorld true") < indexStarting("resume") && indexStarting("resume") < index("worldKept")
+                && index("worldKept") < indexStarting("sample"));
+        for (String none : new String[]{"newConnection", "showLoading", "showViewer", "FED-AFTER-EXIT"}) {
+            assertEquals(none, 0, count(none));
+        }
+        assertEquals("the counter says when a chat line came", 180, ops.counter);
+        for (long[] e : loop.effects.subList(effects, loop.effects.size())) {
+            assertEquals("silent", 1, e[1]);
+            assertEquals("particles as after every seek", e[0] < 120 ? 1 : 0, e[2]);
+        }
+        assertTrue("still paused", session.ticks().paused());
+        loop.frames(3, 2);
+        assertEquals(180, session.ticks().ticksRun());
+    }
+
+    /** The Down arrow while paused, several times in a row, then forward again. */
+    @Test
+    public void oneTickStepsBackLandOnEveryTickAndTheFeedGoesOnFromThere() throws IOException {
+        watchingAt190(true);
+        for (long at = 189; at >= 184; at--) {
+            session.seekBy(-Timeline.TICK_US);
+            loop.frame(1);
+            assertEquals(PlaybackSession.State.WATCHING, session.state());
+            assertEquals(at, session.ticks().ticksRun());
+        }
+        assertEquals(6, count("worldKept"));
+        assertEquals(0, count("newConnection"));
+        ops.log.clear();
+        session.setPaused(false);
+        loop.frame(1);
+        assertEquals("sample 184 head", ops.log.get(indexStarting("sample")));
+        assertEquals("the record of tick 184, once", 1, count("apply"));
+    }
+
+    @Test
+    public void aJumpBackRebuildsWhenTheWorldCannotBeKept() throws IOException {
+        watchingAt190(false);
+        seekAndSettle(180);
+        assertRebuilt("the history is not ready");
+        assertEquals(0, count("keepWorld"));
+
+        client();
+        watchingAt190(true);
+        ops.canKeepWorld = false;
+        seekAndSettle(180);
+        assertRebuilt("the client cannot");
+        assertEquals(180, session.ticks().ticksRun());
+
+        client();
+        watchingAt190(true);
+        ops.sink.throwInResume = true;
+        seekAndSettle(180);
+        assertRebuilt("a failure on the way");
+        assertEquals(180, session.ticks().ticksRun());
+
+        client();
+        watchingAt190(true);
+        ops.sink.failIds.add(0x03);
+        seekAndSettle(180);
+        assertRebuilt("a packet that failed");
+        assertEquals(180, session.ticks().ticksRun());
+
+        client();
+        watchingAt190(true);
+        session.rebuildTo(180);
+        loop.frame(1);
+        loop.until(PlaybackSession.State.WATCHING, 1);
+        assertRebuilt("asked for");
+
+        client();
+        watchingAt190(true);
+        session.rebuildInView(new PlaybackSession.Stills() {
+            @Override
+            public boolean wants(long ticksRun) {
+                return false;
+            }
+
+            @Override
+            public boolean shows(long tick) {
+                return true;
+            }
+
+            @Override
+            public boolean covering() {
+                return false;
+            }
+        });
+        seekAndSettle(180);
+        assertRebuilt("the trim mode takes its stills from the replay");
+    }
+
+    /** An export's pictures and sounds come from the full replay, as before. */
+    @Test
+    public void anExportNeverKeepsTheWorld() throws IOException {
+        watchingAt190(true);
+        assertTrue(session.beginExport(new ExportPlan(ORIGIN + 100 * TICK, ORIGIN + 120 * TICK, 60)));
+        loop.frame(1);
+        loop.until(PlaybackSession.State.WATCHING, 1);
+        assertEquals(0, count("keepWorld"));
+        assertEquals(1, count("newConnection"));
     }
 
     // ------------------------------------------------------------------ order

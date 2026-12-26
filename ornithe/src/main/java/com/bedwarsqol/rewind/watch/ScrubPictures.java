@@ -14,9 +14,10 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * What the window shows while the export range is trimmed. Going back in a recording rebuilds its world, so in export
- * mode the viewer keeps the last picture up meanwhile ({@link PlaybackSession#rebuildInView}) and keeps a small still
- * every {@link StillIndex#EVERY} ticks of what a rebuild plays through; a handle dragged over those shows them at once.
+ * What the window shows while the export range is trimmed. There going back rebuilds the world (the stills need every
+ * tick on the way), so the viewer keeps the last picture up meanwhile ({@link PlaybackSession#rebuildInView}) and keeps
+ * a small still every {@link StillIndex#EVERY} ticks of what a rebuild plays through; a handle dragged over those shows
+ * them at once.
  *
  * <p>Copies come from the framebuffer the game draws into, after the world, the HUD and the recorded screen and before
  * the bar. Textures only, no framebuffer objects: a still is drawn small into a corner, copied from there, and drawn

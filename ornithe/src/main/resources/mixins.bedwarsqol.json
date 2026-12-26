@@ -65,6 +65,7 @@
     "EntityRendererRewindPlaybackMixin",
     "GuiNewChatAccessor",
     "GuiIngameAccessor",
+    "NetworkPlayerInfoAccessor",
     "EntityRendererFovInvoker",
     "GuiChatRewindAccessor",
     "NetHandlerPlayClientRewindMixin",
