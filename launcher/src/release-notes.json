@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.20.0-dev.149",
+    "channel": "dev",
+    "date": "2026-12-26",
+    "sections": [
+      ["Changes", [
+        "Updates are checked more strictly: a launcher that has not ticked Test dev builds never takes one, and a download can never grow past its expected size.",
+        "Stats and tags keep coming at a steady pace for everyone when one player sends a flood of lookups.",
+        "/cobblify urchinkey now says when the key is set on the stats server and cannot be changed from the game."
+      ]],
+      ["Fixes", [
+        "Launcher: an update that is refused now says so. Before, it could stay on Downloading or Ready."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.148",
     "channel": "dev",
     "date": "2026-12-24",
