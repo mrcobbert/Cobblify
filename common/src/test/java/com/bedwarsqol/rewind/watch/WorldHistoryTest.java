@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -170,6 +171,35 @@ public class WorldHistoryTest {
             assertTrue(c.getKey() + ": before it happened", h.markFor(150, fed - 1) > 0);
             recording.close();
         }
+    }
+
+    /** Vanilla never slows another player down, but riding stops them; where they get off the server has to say. */
+    @Test
+    public void aPlayersLastSpeedStaysUntilTheyRide() throws IOException {
+        int player = 31;
+        byte[] push = new Pk(0x12).var(player).s(0).s(800).s(0).done();
+        UUID id = new UUID(1, 2);
+        at(5, new Pk(0x38).var(0).var(1).uuid(id).str("Fake").var(0).var(0).var(50).b(0).done());
+        at(5, new Pk(0x0C).var(player).uuid(id).i(0).i(Pk.at(4)).i(0).b(0, 0).s(0).b(0x66).f(20f)
+                .b(0x7F).done());
+        at(5, Pk.mob(MOB, 54, 8, 4, 8));
+        at(10, push);
+        WorldHistory h = history();
+        assertArrayEquals(push, last(h, 200, 350, 0x12));
+        recording.close();
+
+        at(20, new Pk(0x1B).i(player).i(MOB).b(0).done());
+        at(25, push);
+        at(30, new Pk(0x1B).i(player).i(-1).b(0).done());
+        at(31, new Pk(0x18).var(player).i(0).i(Pk.at(4)).i(0).b(0, 0, 0).done());
+        h = history();
+        assertEquals(0, h.unusableWorlds());
+        assertEquals("riding stopped them", 0, standing(h, 200, 350, 0x12).size());
+        recording.close();
+
+        at(170, new Pk(0x1B).i(player).i(MOB).b(0).done());
+        at(171, new Pk(0x1B).i(player).i(-1).b(0).done());
+        assertEquals("off, and nobody said where", 1, history().unusableWorlds());
     }
 
     // ---------------- how old it is (review round 1, B1) ----------------

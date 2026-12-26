@@ -124,6 +124,10 @@ final class GameState {
             if (l instanceof EntityOtherPlayerMP && !(l instanceof RewindSelfPuppet)) { // seen when riding them
                 put("entity", id, "bob", (double) ((EntityPlayer) l).cameraYaw);
                 put("entity", id, "bob pitch", (double) l.cameraPitch);
+                if (pushed(l.motionX) || pushed(l.motionY) || pushed(l.motionZ)) { // vanilla lets a mob or water do it
+                    chance.add("entity|" + id + "|bob");
+                    chance.add("entity|" + id + "|bob pitch");
+                }
             }
             if (l instanceof EntityPlayer) {
                 put("entity", id, "sleeps", l.isPlayerSleeping() + " " + ((EntityPlayer) l).playerLocation + " " + l.width);
@@ -346,6 +350,11 @@ final class GameState {
         put("play", "", "ended", g.session.feeder().endedAtTick());
     }
 
+    /** Not a speed as a packet has it, in 1/8000 of a block a tick. */
+    private static boolean pushed(double motion) {
+        return Math.abs(motion * 8000.0 - Math.rint(motion * 8000.0)) > 1e-6;
+    }
+
     // ------------------------------------------------------------------ comparing
 
     /** One allowed difference: null when {@code a} and {@code b} may stand for the same picture. */
@@ -362,6 +371,9 @@ final class GameState {
             d %= 360.0;
             d = Math.min(d, 360.0 - d);
             return d <= (field.equals("body") ? BODY : 1.5); // an angle travels as 1/256 of a turn
+        }
+        if (field.equals("nausea")) {
+            return d <= 0.1 + 1e-6; // it follows the effect's ticks, 0.05 each
         }
         if (field.endsWith(" ticks")) {
             return d <= 2; // an entity whose chunk goes and comes waits a tick or two for vanilla to add it again

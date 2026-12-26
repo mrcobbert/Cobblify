@@ -208,7 +208,7 @@ final class WorldHistory {
         int turn;
         long turnFrom;
         boolean moved;
-        /** In a bed, and not moved since. */
+        /** In a bed or off what they rode, and not moved since. */
         boolean lay;
         int speedX;
         int speedY;
@@ -692,6 +692,7 @@ final class WorldHistory {
         b.mark(0);
         for (long k = 0; k < end && feeder.state() == TickFeeder.State.RUNNING; k++) {
             feeder.feedForTick(k, b);
+            b.ride();
             b.walk(k);
             if ((k + 1) % STEP == 0 || b.world != null && b.world.from == k) {
                 b.mark(k + 1);
@@ -741,6 +742,7 @@ final class WorldHistory {
         private int session;
         private int openWindow = -1;
 
+        private final Set<Ent> riders = new HashSet<Ent>();
         private final ViewBob bob = new ViewBob();
         private final SelfTrackEncoder.State self = new SelfTrackEncoder.State();
 
@@ -798,6 +800,18 @@ final class WorldHistory {
             }
         }
 
+        /** The world's tick stops whoever rides. */
+        void ride() {
+            for (Iterator<Ent> i = riders.iterator(); i.hasNext(); ) {
+                Ent e = i.next();
+                if (ents.get(e.id) == e && rides(e)) {
+                    put(e.parts, 0x1200, null);
+                } else {
+                    i.remove();
+                }
+            }
+        }
+
         /** Your step in tick {@code k}, as the camera takes it. */
         void walk(long k) {
             SelfTrack track = h.recording.selfTrack();
@@ -827,7 +841,7 @@ final class WorldHistory {
             }
             for (Ent e : ents.values()) {
                 if (e.lay) {
-                    unusable(); // where a bed put them is vanilla's arithmetic
+                    unusable(); // where that put them is vanilla's arithmetic
                 }
                 e.mark(tick);
             }
@@ -1546,7 +1560,12 @@ final class WorldHistory {
                     break;
                 case 0x1B: {
                     int to = c.i32();
-                    put(e.parts, key | c.u8(), to == -1 ? null : add(Kind.APPLY, buf, off, len));
+                    int leash = c.u8();
+                    if (leash == 0) {
+                        e.lay |= to == -1 && rides(e);
+                        riders.add(e);
+                    }
+                    put(e.parts, key | leash, to == -1 ? null : add(Kind.APPLY, buf, off, len));
                     break;
                 }
                 case 0x1C:
@@ -1645,6 +1664,11 @@ final class WorldHistory {
             r.ent = e;
             put(e.parts, 0x0A00, r);
             e.lay = true;
+        }
+
+        private boolean rides(Ent e) {
+            Rec r = e.parts.get(0x1B00);
+            return r != null && ents.containsKey(RewindFormat.getInt(r.buf, r.off + 5));
         }
 
         /** The server took it away; the recorded player's puppet comes back at the next sample. */

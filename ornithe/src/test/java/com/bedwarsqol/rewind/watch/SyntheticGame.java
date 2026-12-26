@@ -7,7 +7,9 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +42,8 @@ final class SyntheticGame {
     private static final int FIREBALL = 7000;
     private int flightEnds;
     private final List<Integer> actors = new ArrayList<Integer>();
+    private final List<Integer> stands = new ArrayList<Integer>();
+    private final Map<Integer, Integer> seated = new HashMap<Integer, Integer>();
     private final List<Integer> all = new ArrayList<Integer>();
     private int nextId = 100;
 
@@ -68,6 +72,8 @@ final class SyntheticGame {
                 sky = false;
                 living.clear();
                 actors.clear();
+                stands.clear();
+                seated.clear();
                 all.clear();
                 loaded.clear();
                 world();
@@ -153,9 +159,17 @@ final class SyntheticGame {
                 break;
             case 7:
                 if (random.nextInt(3) == 0) {
-                    add(Pk.destroy(id));
                     living.remove((Integer) id);
                     actors.remove((Integer) id);
+                    stands.remove((Integer) id);
+                    seated.remove(id);
+                    for (int rider : new ArrayList<Integer>(seated.keySet())) {
+                        if (seated.get(rider) == id) {
+                            seated.remove(rider);
+                            getUp(rider);
+                        }
+                    }
+                    add(Pk.destroy(id));
                     all.remove((Integer) id);
                 }
                 break;
@@ -265,6 +279,15 @@ final class SyntheticGame {
                 add(new Pk(0x1A).i(mob).b(2).done());
                 if (mob != SELF && actors.contains(mob)) { // the hit's push, which bends the view from this player
                     add(new Pk(0x12).var(mob).s(step() * 200).s(step() * 200).s(step() * 200).done());
+                    if (seated.remove(mob) != null) { // gets up again
+                        getUp(mob);
+                    } else if (!stands.isEmpty() && random.nextBoolean()) { // sits down, which stops them
+                        int seat = stands.get(random.nextInt(stands.size()));
+                        if (!seated.containsValue(seat)) {
+                            seated.put(mob, seat);
+                            add(new Pk(0x1B).i(mob).i(seat).b(0).done());
+                        }
+                    }
                 }
                 break;
         }
@@ -310,6 +333,12 @@ final class SyntheticGame {
         born(true);
     }
 
+    /** The server says where somebody stands who no longer rides. */
+    private void getUp(int rider) {
+        add(new Pk(0x1B).i(rider).i(-1).b(0).done());
+        add(new Pk(0x18).var(rider).i(Pk.at(random.nextInt(60) - 30)).i(Pk.at(5)).i(Pk.at(3)).b(step(), step(), 1).done());
+    }
+
     private void born(boolean alive) {
         if (alive) {
             living.add(nextId);
@@ -335,6 +364,7 @@ final class SyntheticGame {
         } else if (kind == 2) { // an armour stand
             add(new Pk(0x0E).var(nextId).b(78).i(Pk.at(x)).i(Pk.at(y)).i(Pk.at(z)).b(0, step()).i(0).done());
             add(new Pk(0x1C).var(nextId).b(0x82).str("Name " + nextId).b(0x63, 0, 0, 0, 1).b(0x0A, 16).b(0x7F).done());
+            stands.add(nextId);
             born(true);
         } else { // an item lying on the floor nobody changes
             Pk item = new Pk(0x0E).var(nextId).b(2).i(Pk.at(42.5)).i(Pk.at(4)).i(Pk.at(z)).b(0, 0);
