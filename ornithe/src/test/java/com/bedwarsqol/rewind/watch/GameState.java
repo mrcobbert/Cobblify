@@ -114,8 +114,8 @@ final class GameState {
             put("entity", id, "head", random ? 0.0 : (double) l.rotationYawHead);
             put("entity", id, "body", (double) l.renderYawOffset);
             put("entity", id, "health", (double) l.getHealth());
-            put("entity", id, "deathTime", l.deathTime);
-            put("entity", id, "hurtTime", l.hurtTime);
+            put("entity", id, "death ticks", (double) l.deathTime);
+            put("entity", id, "hurt ticks", (double) l.hurtTime);
             put("entity", id, "swing", l.isSwingInProgress + " " + l.swingProgressInt);
             for (int i = 0; i < 5; i++) {
                 put("entity", id, "wears" + i, stack(l.getEquipmentInSlot(i)));
