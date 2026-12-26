@@ -4,7 +4,8 @@ package com.bedwarsqol.rewind.watch;
  * Seeks are a number of ticks, not a packet filter. A target at or after the ticks run catches up in place; an
  * earlier one is a RESTART (rebuild the world, ticks run = 0, {@link TickFeeder#restart()}) followed by a catch-up
  * from tick 0. Catch-up length = target - ticks run, or the target itself after a restart. Every restart starts at
- * the file's first segment, so one origin and one tick grid serve every seek.
+ * the file's first segment, so one origin and one tick grid serve every seek. The session can often do an earlier
+ * target without the restart ({@link WorldHistory}); it then catches up from a mark near the target.
  *
  * <p>During a catch-up sounds are muted throughout and particles except in the last {@link #PARTICLE_TAIL_TICKS}
  * ticks ({@link ReplayTicks#soundsMuted()}, {@link ReplayTicks#particlesMuted()}); behind the loading card the world

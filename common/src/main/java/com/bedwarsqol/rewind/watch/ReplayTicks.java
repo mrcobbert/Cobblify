@@ -123,6 +123,11 @@ public final class ReplayTicks {
         }
     }
 
+    /** The world was put back to where {@code tick} ticks have run; a seek forward from there follows. */
+    public void resumeAt(long tick) {
+        ticksRun = Math.max(0, Math.min(tick, endTick));
+    }
+
     public boolean catchingUp() {
         return catchingUp;
     }

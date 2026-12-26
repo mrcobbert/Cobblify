@@ -10,8 +10,8 @@ import net.minecraft.client.gui.ScaledResolution;
 /**
  * The loading card (G49; TASK A5; mockup {@code drawLoading}): an opaque dark screen with a card holding mode · map
  * and a key that fills by the catch-up's progress ({@link PlaybackSession#loadingProgress}), drawn by
- * {@link RewindPainter#loading}. No other text. It stands while a recording opens and while a backward seek rebuilds
- * the world. Esc gives up and ends on the title screen.
+ * {@link RewindPainter#loading}. No other text. It stands while a recording opens and while a backward seek has
+ * to rebuild the world. Esc gives up and ends on the title screen.
  */
 public final class RewindLoadingScreen extends RewindScreen {
 

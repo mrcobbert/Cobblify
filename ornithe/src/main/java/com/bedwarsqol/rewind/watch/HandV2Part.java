@@ -42,7 +42,7 @@ public final class HandV2Part implements PlaybackPart {
 
     @Override
     public void restart() {
-        hand = new HandState(); // a new connection is fed from tick 0, as the sink's own hand state
+        hand = new HandState(); // as the sink's own hand state: the first tick takes everything
         Arrays.fill(recorded, null);
     }
 

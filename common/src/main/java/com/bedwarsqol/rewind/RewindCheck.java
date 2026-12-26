@@ -50,6 +50,7 @@ public final class RewindCheck {
         public int markerKey;
         public int markerDeath;
         public int markerFinalKill;
+        public int markerKill;
         public int markerBedBroken;
         public int markerBedLost;
         public boolean unsupportedVersion;
@@ -127,6 +128,7 @@ public final class RewindCheck {
                     + " markerKey=" + markerKey
                     + " markerDeath=" + markerDeath
                     + " markerFinalKill=" + markerFinalKill
+                    + " markerKill=" + markerKill
                     + " markerBedBroken=" + markerBedBroken
                     + " markerBedLost=" + markerBedLost
                     + " formatVersion=" + formatVersion
@@ -226,6 +228,9 @@ public final class RewindCheck {
                         break;
                     case RewindFormat.MARKER_FINAL_KILL:
                         s.markerFinalKill++;
+                        break;
+                    case RewindFormat.MARKER_KILL:
+                        s.markerKill++;
                         break;
                     case RewindFormat.MARKER_BED_BROKEN:
                         s.markerBedBroken++;

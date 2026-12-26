@@ -244,6 +244,25 @@ public final class LoadedRecording {
         return skippedSegments;
     }
 
+    private volatile WorldHistory history;
+
+    /** What a jump back needs, or null while (or because) it was not worked out ({@link #workOutHistory}). */
+    WorldHistory history() {
+        return history;
+    }
+
+    /**
+     * Plays the recording through once so jumps back can keep the world ({@link WorldHistory#build}); without it they
+     * rebuild. Takes about a second for a long game: call it off the client thread. Never throws.
+     */
+    void workOutHistory(java.util.function.IntPredicate knownBlockState) {
+        try {
+            history = WorldHistory.build(this, knownBlockState);
+        } catch (Throwable t) {
+            history = null; // closed meanwhile, or records it cannot follow
+        }
+    }
+
     /** The timeline, or null when the recording has no playable NET record. */
     public Timeline timeline() {
         return timeline;

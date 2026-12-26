@@ -43,6 +43,24 @@ public class MarkerNavTest {
         assertEquals(200, n.markerTick(1));
     }
 
+    /** The gallery's export starts around the first marker that is not a plain kill, else the first kill. */
+    @Test
+    public void exportStartsAtTheFirstMarkerThatIsNotAPlainKill() {
+        assertEquals(-1, kinds().exportMarker());
+        assertEquals(0, kinds(RewindFormat.MARKER_KILL, RewindFormat.MARKER_KILL).exportMarker());
+        assertEquals(2, kinds(RewindFormat.MARKER_KILL, RewindFormat.MARKER_KILL, RewindFormat.MARKER_BED_BROKEN,
+                RewindFormat.MARKER_FINAL_KILL).exportMarker());
+        assertEquals(0, kinds(RewindFormat.MARKER_DEATH, RewindFormat.MARKER_KILL).exportMarker());
+    }
+
+    private static MarkerNav kinds(int... kinds) {
+        List<Timeline.Marker> ms = new ArrayList<Timeline.Marker>();
+        for (int i = 0; i < kinds.length; i++) {
+            ms.add(new Timeline.Marker((i + 1) * 5 * S, kinds[i]));
+        }
+        return new MarkerNav(Timeline.build(0, 120 * S, 0, 0, ms, null));
+    }
+
     @Test
     public void nextVisitsEachMarkerPaused() {
         MarkerNav n = nav(10 * S, 20 * S, 30 * S);

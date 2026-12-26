@@ -126,6 +126,10 @@ public final class RewindFormat {
     public static final int MARKER_FINAL_KILL = 3;
     public static final int MARKER_BED_BROKEN = 4;
     public static final int MARKER_BED_LOST = 5;
+    /** A kill that was not a final (0.20.0). Builds before it skip the code, here and in the {@code .json}. */
+    public static final int MARKER_KILL = 6;
+    /** The highest marker code. */
+    public static final int MARKER_LAST = MARKER_KILL;
 
     public static final int INFO_MODE = 1;
     public static final int INFO_MAP = 2;
@@ -486,6 +490,8 @@ public final class RewindFormat {
                 return "BED_BROKEN";
             case MARKER_BED_LOST:
                 return "BED_LOST";
+            case MARKER_KILL:
+                return "KILL";
             default:
                 return null;
         }

@@ -1,5 +1,7 @@
 package com.bedwarsqol.rewind.watch;
 
+import com.bedwarsqol.rewind.RewindFormat;
+
 import java.util.List;
 
 /**
@@ -37,6 +39,20 @@ public final class MarkerNav {
         for (int i = 0; i < markerUs.length; i++) {
             markerUs[i] = ms.get(i).timeUs;
         }
+    }
+
+    /**
+     * The marker an export from the gallery starts around: the first that is not a plain kill, else the first kill;
+     * -1 with no markers.
+     */
+    public int exportMarker() {
+        List<Timeline.Marker> ms = timeline.markers();
+        for (int i = 0; i < ms.size(); i++) {
+            if (ms.get(i).kind != RewindFormat.MARKER_KILL) {
+                return i;
+            }
+        }
+        return ms.isEmpty() ? -1 : 0;
     }
 
     public int count() {

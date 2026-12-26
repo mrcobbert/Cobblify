@@ -30,7 +30,7 @@ public class MarkerRulesTest {
         assertEquals(Marker.FINAL_KILL, MarkerRules.forLine(Kind.FINAL_KILL));
         assertEquals(Marker.BED_BROKEN, MarkerRules.forLine(Kind.BED_BREAK));
         assertEquals(Marker.BED_LOST, MarkerRules.forLine(Kind.BED_LOST));
-        assertNull(MarkerRules.forLine(Kind.KILL));
+        assertEquals(Marker.KILL, MarkerRules.forLine(Kind.KILL));
         assertNull(MarkerRules.forLine(Kind.WIN));
         assertNull(MarkerRules.forLine(Kind.LOSS));
         assertNull(MarkerRules.forLine(Kind.ELIMINATED));
@@ -44,7 +44,7 @@ public class MarkerRulesTest {
         for (Kind k : Kind.values()) {
             if (MarkerRules.forLine(k) != null) mapped++;
         }
-        assertEquals(5, mapped);   // DEATH, FINAL_DEATH, FINAL_KILL, BED_BREAK, BED_LOST
+        assertEquals(6, mapped);   // DEATH, FINAL_DEATH, KILL, FINAL_KILL, BED_BREAK, BED_LOST
     }
 
     @Test
@@ -54,9 +54,10 @@ public class MarkerRulesTest {
         assertEquals(3, Marker.FINAL_KILL.code);
         assertEquals(4, Marker.BED_BROKEN.code);
         assertEquals(5, Marker.BED_LOST.code);
+        assertEquals(6, Marker.KILL.code);
         for (Marker m : Marker.values()) assertEquals(m, Marker.fromCode(m.code));
         assertNull(Marker.fromCode(0));
-        assertNull(Marker.fromCode(6));
+        assertNull(Marker.fromCode(7));
     }
 
     @Test
@@ -64,6 +65,7 @@ public class MarkerRulesTest {
         assertTrue(MarkerRules.keepsForever(Marker.KEY));
         assertFalse(MarkerRules.keepsForever(Marker.DEATH));
         assertFalse(MarkerRules.keepsForever(Marker.FINAL_KILL));
+        assertFalse(MarkerRules.keepsForever(Marker.KILL));
         assertFalse(MarkerRules.keepsForever(Marker.BED_BROKEN));
         assertFalse(MarkerRules.keepsForever(Marker.BED_LOST));
     }
@@ -85,7 +87,12 @@ public class MarkerRulesTest {
         assertEquals(70 * S, c.get(0).timeUs);
         assertFalse(c.get(0).keyMarked);
 
-        assertTrue(r.onGameLine(71 * S, Kind.KILL).isEmpty());          // not a marker kind
+        c = r.onGameLine(71 * S, Kind.KILL);
+        assertEquals(1, c.size());                                      // a marker, no flash
+        assertEquals(CommandType.MARKER, c.get(0).type);
+        assertEquals(Marker.KILL, c.get(0).marker);
+        assertFalse(c.get(0).keyMarked);
+        assertTrue(r.onGameLine(71 * S, Kind.ELIMINATED).isEmpty());    // not a marker kind
 
         c = r.onMarkerKey(72 * S);
         assertEquals(2, c.size());

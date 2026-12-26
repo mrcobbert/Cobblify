@@ -144,6 +144,7 @@ public class RewindCheckTest {
         assertTrue(line, line.contains("markerKey=1"));
         assertTrue(line, line.contains("markerDeath=1"));
         assertTrue(line, line.contains("markerFinalKill=0"));
+        assertTrue(line, line.contains("markerKill=0"));
         assertTrue(line, line.contains("markerBedBroken=0"));
         assertTrue(line, line.contains("markerBedLost=0"));
         assertTrue(line, line.contains("pass=true"));

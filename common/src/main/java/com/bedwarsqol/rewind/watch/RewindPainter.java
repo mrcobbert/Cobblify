@@ -56,6 +56,7 @@ public final class RewindPainter {
 
     private static final String[] ART_DEATH = {"##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"};
     private static final String[] ART_FINAL = {".#####.", "#######", "#oo#oo#", "#oo#oo#", "###.###", ".#####.", ".#.#.#."};
+    private static final String[] ART_KILL = {".....##", "....##.", "...##..", "h.##...", ".h#....", ".hh....", "h..h..."};
     private static final String[] ART_BED = {".......", ".......", "wwbbbbb", "wwbbbbb", "ttttttt", "t.....t", "......."};
     private static final String[] ART_OWN_BED = {".......", "....b..", "ww.bbbb", "wwb.bbb", "ttt.ttt", "t.....t", "......."};
     private static final String[] ART_FLAG = {"#yyyy", "#yyyy", "#yyy.", "#....", "#....", "#....", "#...."};
@@ -383,9 +384,12 @@ public final class RewindPainter {
             float mx = mt[0], my = mt[1], mw = mt[2];
             c.fill(mx, my, mw, 3, BLACK);
             c.fill(mx + 1, my + 1, mw - 2, 1, RIM);
-            for (GalleryModel.Mark mk : e.marks) {
-                float w = ViewerLayout.iconWidth(mk.kind);
-                markerIcon(c, mk.kind, Math.round(mx + 1 + (mw - 2) * mk.at - w / 2f), my - 2);
+            for (int pass = 0; pass < 2; pass++) { // plain kills first: they are many and never cover the others
+                for (GalleryModel.Mark mk : e.marks) {
+                    if ((mk.kind == RewindFormat.MARKER_KILL) != (pass == 0)) continue;
+                    float w = ViewerLayout.iconWidth(mk.kind);
+                    markerIcon(c, mk.kind, Math.round(mx + 1 + (mw - 2) * mk.at - w / 2f), my - 2);
+                }
             }
             if (index == m.selected()) ring(c, rx, ry, rw, GalleryModel.ROW_H, TEXT_HI);
         }
@@ -543,6 +547,9 @@ public final class RewindPainter {
                 break;
             case RewindFormat.MARKER_FINAL_KILL:
                 pix(c, ART_FINAL, new char[]{'#', 'o'}, new int[]{0xFFFFFFFF, 0xFF2A2A2A}, x, y, true);
+                break;
+            case RewindFormat.MARKER_KILL:
+                pix(c, ART_KILL, new char[]{'#', 'h'}, new int[]{0xFFD8D8D8, BED_FRAME}, x, y, true);
                 break;
             case RewindFormat.MARKER_BED_BROKEN:
                 pix(c, ART_BED, new char[]{'w', 'b', 't'}, new int[]{0xFFFFFFFF, BED, BED_FRAME}, x, y, true);

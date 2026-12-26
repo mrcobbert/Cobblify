@@ -21,7 +21,8 @@ import java.util.Locale;
  *       ready: every sound still playing stops ({@link Game#stopSounds}, once), the sound tap turns on, and the
  *       session begins the export (its seek and pre-roll).</li>
  *   <li><b>SETTLING</b>: the seek and the 1 s pre-roll are drawn, never sent; their sounds are discarded
- *       ({@link #discardSounds}). Frame 0 is drawn again, time held, until three draws agree ({@link SettleRule}, 2 s
+ *       ({@link #discardSounds}) except in the last {@link ExportPlan#SOUND_LEAD_US}: one still running at the start is
+ *       heard from where it had got to. Frame 0 is drawn again, time held, until three draws agree ({@link SettleRule}, 2 s
  *       cap, counted as {@code settleCapped}); on the vanilla renderer its chunk queues must read idle as well
  *       ({@code queue-wait}, an extra wait only).</li>
  *   <li><b>RENDERING</b>: frame i is sent at its first draw (no mid-range holds, Revision 4; the session paces each
@@ -48,8 +49,8 @@ public final class ExportJob {
         /** {@code exportFrame()}: the frame this pass draws, or -1 (seek, pre-roll, a paced wait, the tail). */
         long frame();
 
-        /** {@code exportPreroll()}. */
-        boolean preroll();
+        /** {@code exportHears()}: a sound played now is in the range or close enough before it. */
+        boolean hears();
 
         /** {@code advanceExportFrame()}. */
         void advance();
@@ -198,7 +199,7 @@ public final class ExportJob {
                 request.partialToken != null ? request.partialToken : ExportFileName.newToken());
         this.bps = ExportQuality.bitsPerSecond(request.width, request.height, plan.fps(), request.quality,
                 request.codec);
-        this.log = new SoundLog(plan.startUs(), plan.endUs());
+        this.log = new SoundLog(plan.startUs() - ExportPlan.SOUND_LEAD_US, plan.endUs());
         this.mixer = new Mixer(plan.startUs(), source);
     }
 
@@ -392,9 +393,9 @@ public final class ExportJob {
         return sent;
     }
 
-    /** Sounds played now are not logged: before frame 0 (the seek and the pre-roll). */
+    /** Sounds played now are not logged: the seek up to {@link ExportPlan#SOUND_LEAD_US} before the range. */
     public boolean discardSounds() {
-        return !begun || session.preroll();
+        return !begun || !session.hears();
     }
 
     /** Where the tap logs the export's sounds. */

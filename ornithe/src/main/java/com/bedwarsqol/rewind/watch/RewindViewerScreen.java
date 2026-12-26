@@ -688,13 +688,13 @@ public final class RewindViewerScreen extends RewindScreen {
             enterExport(ExportRange.forViewer(timeline.lengthUs(), marker, playheadUs()));
         }
 
-        /** Export mode from the gallery (TASK U2): paused at the first marker (or the start), the handles around it. */
+        /** Export mode from the gallery (TASK U2): paused at {@link MarkerNav#exportMarker} (or the start), the handles around it. */
         private void openExportFromGallery() {
-            boolean any = nav != null && nav.count() > 0;
-            long first = any ? Math.max(0L, nav.markerUs(0) - timeline.gameStartUs()) : -1;
+            int m = nav == null ? -1 : nav.exportMarker();
+            long first = m >= 0 ? Math.max(0L, nav.markerUs(m) - timeline.gameStartUs()) : -1;
             enterExport(ExportRange.forGallery(timeline.lengthUs(), first));
             session.setPaused(true);
-            session.seekTo(any ? nav.markerTick(0) : timeline.startTick());
+            session.seekTo(m >= 0 ? nav.markerTick(m) : timeline.startTick());
         }
 
         private void enterExport(ExportRange r) {
@@ -1000,6 +1000,12 @@ public final class RewindViewerScreen extends RewindScreen {
                 case BACK_LONG:
                 case FORWARD_LONG:
                     clearCursor();
+                    session.seekBy(ViewerKeys.seekDeltaUs(a));
+                    break;
+                case STEP_BACK:
+                case STEP_FORWARD:
+                    clearCursor();
+                    session.setPaused(true);
                     session.seekBy(ViewerKeys.seekDeltaUs(a));
                     break;
                 case PREVIOUS_MARKER:

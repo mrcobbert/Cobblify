@@ -19,7 +19,8 @@ public final class MarkerRules {
         DEATH(2),
         FINAL_KILL(3),
         BED_BROKEN(4),
-        BED_LOST(5);
+        BED_LOST(5),
+        KILL(6);
 
         public final int code;
 
@@ -39,7 +40,7 @@ public final class MarkerRules {
 
     /**
      * The automatic marker for one classified game line, or {@code null}: DEATH and FINAL_DEATH are
-     * deaths, FINAL_KILL, BED_BREAK (a bed you broke) and BED_LOST (your own bed). Kills, results,
+     * deaths, KILL and FINAL_KILL, BED_BREAK (a bed you broke) and BED_LOST (your own bed). Results,
      * eliminations and the end-of-game summary are not markers.
      */
     public static Marker forLine(SessionChatLine.Kind kind) {
@@ -48,6 +49,8 @@ public final class MarkerRules {
             case DEATH:
             case FINAL_DEATH:
                 return Marker.DEATH;
+            case KILL:
+                return Marker.KILL;
             case FINAL_KILL:
                 return Marker.FINAL_KILL;
             case BED_BREAK:

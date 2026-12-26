@@ -76,7 +76,6 @@ public class ExportJobTest {
         long timeUs = Long.MIN_VALUE;
         /** time -> sound, played (through the job's discard check) when a step reaches it. */
         final TreeMap<Long, SoundEvent> sounds = new TreeMap<Long, SoundEvent>();
-        final List<Boolean> discardSeenInPreroll = new ArrayList<Boolean>();
 
         @Override
         public boolean begin(ExportPlan p) {
@@ -123,9 +122,6 @@ public class ExportJobTest {
                 timeUs = plan.timeOfFrame(idx);
             }
             for (SoundEvent e : sounds.subMap(from, false, timeUs, true).values()) {
-                if (preroll) {
-                    discardSeenInPreroll.add(job.discardSounds());
-                }
                 if (!job.discardSounds()) { // ExportSoundTap's own check
                     job.soundLog().add(e);
                 }
@@ -138,8 +134,8 @@ public class ExportJobTest {
         }
 
         @Override
-        public boolean preroll() {
-            return begun && preroll;
+        public boolean hears() {
+            return begun && timeUs >= plan.startUs() - ExportPlan.SOUND_LEAD_US;
         }
 
         @Override
@@ -496,24 +492,40 @@ public class ExportJobTest {
     }
 
     @Test
-    public void preRollFramesAreDrawnButNeverSentAndTheirSoundsAreDiscarded() {
+    public void preRollFramesAreDrawnButNeverSentAndASoundOverBeforeTheStartIsNotHeard() {
         job(request(new ExportPlan(1_000_000L, 1_100_000L, 60), "high"));
-        session.sounds.put(960_000L, at(1_000_000L)); // plays during the pre-roll
+        session.sounds.put(960_000L, at(960_000L)); // plays and ends during the pre-roll
         encoder.status = ExportJob.Encoder.Status.READY;
         pass(); // begins
         for (int i = 0; i < 3; i++) {
             pass();
-            assertTrue(session.preroll());
-            assertTrue("sounds are discarded during the pre-roll", job.discardSounds());
+            assertTrue(session.preroll);
+            assertFalse("a sound now may still run at the start", job.discardSounds());
             assertFalse("no pre-roll frame reaches the helper", events.contains("frame"));
         }
-        assertEquals(Arrays.asList(true), session.discardSeenInPreroll);
-        assertTrue(job.soundLog().events().isEmpty());
+        assertEquals(1, job.soundLog().events().size());
         runToEnd();
         assertFalse(job.discardSounds());
         for (short s : samples) {
             assertEquals("nothing from the pre-roll in the mix", 0, s);
         }
+    }
+
+    /** The log's window: {@link ExportPlan#SOUND_LEAD_US} before the start up to the end. */
+    @Test
+    public void soundsAreLoggedFromTheLeadOnAndNoneBeforeTheExportBegan() {
+        job(request(new ExportPlan(10_000_000L, 10_100_000L, 60), "high"));
+        assertTrue("before it began", job.discardSounds());
+        long lead = 10_000_000L - ExportPlan.SOUND_LEAD_US;
+        assertFalse(job.soundLog().add(at(lead - 1)));
+        assertTrue(job.soundLog().add(at(lead)));
+        assertFalse(job.soundLog().add(at(10_100_000L)));
+        encoder.status = ExportJob.Encoder.Status.READY;
+        pass();
+        session.timeUs = lead - 1;
+        assertTrue(job.discardSounds());
+        session.timeUs = lead;
+        assertFalse(job.discardSounds());
     }
 
     @Test

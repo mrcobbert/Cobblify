@@ -9,6 +9,7 @@ import com.bedwarsqol.mixin.MinecraftTimerAccessor;
 import com.bedwarsqol.rewind.RecordingMeta;
 import com.bedwarsqol.rewind.RecordingStore;
 import com.bedwarsqol.rewind.Rewind;
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.entity.EntityPlayerSP;
@@ -584,6 +585,7 @@ public final class RewindPlayback implements ClientOps {
                         return;
                     }
                     load.succeed(r);
+                    r.workOutHistory(state -> Block.BLOCK_STATE_IDS.getByValue(state) != null);
                 } catch (Throwable e) {
                     load.fail(PlaybackSession.Failure.LOAD_ERROR, e.getClass().getSimpleName());
                 }
@@ -644,6 +646,24 @@ public final class RewindPlayback implements ClientOps {
         connection = PlaybackConnection.open(mc, Identity.connectionProfile(mc.getSession().getProfile()));
         sink = new PlaybackSink(mc, connection);
         partsRestart();
+    }
+
+    @Override
+    public boolean keepWorld() {
+        Minecraft mc = mc();
+        if (connection == null || mc.theWorld == null || !(mc.thePlayer instanceof RewindCamera)) {
+            return false;
+        }
+        sink = KeptWorld.begin(mc, connection);
+        partsRestart();
+        return true;
+    }
+
+    @Override
+    public void worldKept(long from, int titleTicks, float walked, float nausea) {
+        sink.worldKept();
+        CameraStatePart.instance().resume(session.recording(), from, walked, nausea);
+        ((GuiIngameAccessor) mc().ingameGUI).bedwarsqol$setTitlesTimer(titleTicks);
     }
 
     private void closeConnection() {
@@ -920,6 +940,11 @@ public final class RewindPlayback implements ClientOps {
                 case FORWARD_SHORT:
                 case BACK_LONG:
                 case FORWARD_LONG:
+                    session.seekBy(ViewerKeys.seekDeltaUs(a));
+                    break;
+                case STEP_BACK:
+                case STEP_FORWARD:
+                    session.setPaused(true);
                     session.seekBy(ViewerKeys.seekDeltaUs(a));
                     break;
                 case SLOWER:

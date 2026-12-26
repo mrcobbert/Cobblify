@@ -10,6 +10,8 @@ import java.util.List;
  *
  * <ul>
  *   <li>A sound starting at {@code t} begins on sample {@link #sampleAt round((t - start) x 48000 / 1e6)}.</li>
+ *   <li>A sound that began before {@code start} is heard from where it had got to, faded in over {@value #FADE_IN}
+ *       samples (5 ms) so the cut does not click.</li>
  *   <li>Gain = {@code volume x max(0, 1 - d / range)}, {@code d} the distance to the listener in blocks.</li>
  *   <li>Mono sounds get constant-power pan: {@code p} = the dot product of the listener's right vector
  *       {@code (-cos yaw, 0, -sin yaw)} with the unit direction to the sound in the horizontal plane (+1 right, -1
@@ -30,6 +32,8 @@ public final class Mixer {
 
     /** Output sample rate (frames per second). */
     public static final int RATE = 48_000;
+    /** The fade-in, in samples, of a sound already running at sample 0. */
+    static final int FADE_IN = 240;
 
     /** The decoded sound for a variant name, or null when it cannot be had (the sound is left out). */
     public interface Source {
@@ -212,13 +216,14 @@ public final class Mixer {
                     break;
                 }
                 double f = pos - i;
+                double fade = v.start < 0 && k < FADE_IN ? (k + 1) / (double) FADE_IN : 1;
                 int o = (int) (k - fromSample) * 2;
                 int at = i * ch;
                 boolean last = i + 1 >= len;
                 if (ch == 1) {
                     double x0 = s[at];
                     double x1 = last ? 0 : s[at + 1];
-                    double x = x0 + (x1 - x0) * f;
+                    double x = (x0 + (x1 - x0) * f) * fade;
                     acc[o] += x * v.left;
                     acc[o + 1] += x * v.right;
                 } else {
@@ -226,8 +231,8 @@ public final class Mixer {
                     double r0 = s[at + 1];
                     double l1 = last ? 0 : s[at + 2];
                     double r1 = last ? 0 : s[at + 3];
-                    acc[o] += (l0 + (l1 - l0) * f) * v.left;
-                    acc[o + 1] += (r0 + (r1 - r0) * f) * v.right;
+                    acc[o] += (l0 + (l1 - l0) * f) * fade * v.left;
+                    acc[o + 1] += (r0 + (r1 - r0) * f) * fade * v.right;
                 }
             }
         }

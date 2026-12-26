@@ -319,6 +319,19 @@ public class RewindViewerActionsTest {
         assertEquals(400, session.playheadTick());
         settle();
         checked.add(ViewerKeys.Action.BACK_LONG);
+        // one tick, and a step while playing pauses
+        cameras.camera = ViewerCameraControls.YOU;
+        session.setPaused(false);
+        key(ViewerKeys.KEY_UP, false);
+        assertEquals(401, session.playheadTick());
+        assertTrue("a step pauses", paused());
+        settle();
+        checked.add(ViewerKeys.Action.STEP_FORWARD);
+        key(ViewerKeys.KEY_DOWN, false);
+        assertEquals(400, session.playheadTick());
+        settle();
+        assertTrue(paused());
+        checked.add(ViewerKeys.Action.STEP_BACK);
 
         // markers: next visits each in order (the first two land on the same tick), previous steps back
         seekTo(START_TICK);

@@ -11,8 +11,10 @@ import net.minecraft.client.network.NetworkPlayerInfo;
  *
  * <p><b>Lifecycle</b>, per session:
  * <ol>
- *   <li>{@link #restart()}: a fresh playback connection (opening, every backward seek), before the headers are fed.
- *       Forget everything world-bound.</li>
+ *   <li>{@link #restart()}: a fresh playback connection (opening, a backward seek), before the headers are fed.
+ *       Forget everything world-bound. A backward seek that keeps the world ({@link KeptWorld}) calls it too: what
+ *       still counts of S01/S07, DIG and CONT is handed over again, then real ticks run from at least
+ *       {@link WorldHistory#TAIL} before the target. Anything older, a part must read from the recording by time.</li>
  *   <li>{@link #boundary()}: after every S01/S07 (a new world and a new camera), after the session's own boundary
  *       hook (the camera's id, the game type, the puppet).</li>
  *   <li>Per world tick k, in this order (PLAN "Event order"): the NET records handled before tick k (vanilla's

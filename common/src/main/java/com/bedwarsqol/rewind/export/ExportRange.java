@@ -6,8 +6,8 @@ package com.bedwarsqol.rewind.export;
  *
  * <ul>
  *   <li>The handles start {@value #BEFORE_US} us before and {@value #AFTER_US} us after a point ({@link #around}):
- *       the marker last jumped to in this viewing, else the playhead ({@link #forViewer}); from the gallery the first
- *       marker, else the game's first 15 s ({@link #forGallery}).</li>
+ *       the marker last jumped to in this viewing, else the playhead ({@link #forViewer}); from the gallery
+ *       {@code MarkerNav.exportMarker}, else the game's first 15 s ({@link #forGallery}).</li>
  *   <li>Both stay inside the game, and the range is never shorter than {@value #MIN_US} us; dragging a handle past the
  *       other stops that far short of it. A game shorter than that is exported whole.</li>
  * </ul>
@@ -51,7 +51,7 @@ public final class ExportRange {
         return around(lengthUs, markerUs >= 0 ? markerUs : playheadUs);
     }
 
-    /** From the gallery: around the first marker ({@code firstMarkerUs}, -1 for none), else the first 15 s. */
+    /** From the gallery: around its marker ({@code firstMarkerUs}, -1 for none), else the first 15 s. */
     public static ExportRange forGallery(long lengthUs, long firstMarkerUs) {
         if (firstMarkerUs >= 0) {
             return around(lengthUs, firstMarkerUs);
