@@ -318,6 +318,11 @@ final class GameState {
         for (DataWatcher.WatchableObject o : c.getDataWatcher().getAllWatched()) {
             put("camera", "", "data" + o.getDataValueId(), data(o.getObject()));
         }
+        put("camera", "", "walked", (double) c.distanceWalkedModified); // where the view's bob is in its swing
+        put("camera", "", "walked before", (double) c.prevDistanceWalkedModified);
+        put("camera", "", "bob", (double) c.cameraYaw);
+        put("camera", "", "bob pitch", (double) c.cameraPitch);
+        put("camera", "", "nausea", (double) c.timeInPortal);
         put("camera", "", "mode", g.mc.playerController.getCurrentGameType() + " " + g.sink.recordedGameType() + " "
                 + g.sink.recordedEntityId());
         Container open = c.openContainer;

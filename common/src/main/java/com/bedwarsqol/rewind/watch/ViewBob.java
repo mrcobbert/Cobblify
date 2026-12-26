@@ -60,6 +60,17 @@ public final class ViewBob {
         timeInPortal = prevTimeInPortal = 0f;
     }
 
+    /** As after a tick that ended at {@code (x, y, z)}, having walked {@code distance} so far, standing still. */
+    public void resume(double x, double y, double z, int flags, float distance) {
+        reset();
+        hasPrevious = true;
+        px = x;
+        py = y;
+        pz = z;
+        prevGround = flag(flags, RewindFormat.FLAG_ON_GROUND);
+        distanceWalked = prevDistanceWalked = distance;
+    }
+
     /**
      * One client tick that ended at {@code (x, y, z)} with the recorded {@code RewindFormat.FLAG_*} flags.
      *

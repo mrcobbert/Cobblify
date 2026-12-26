@@ -4,6 +4,7 @@ import com.bedwarsqol.rewind.ExtCodec;
 import com.bedwarsqol.rewind.RecordingReader;
 import com.bedwarsqol.rewind.RewindFormat;
 import com.bedwarsqol.rewind.RewindFormat.Cursor;
+import com.bedwarsqol.rewind.SelfTrackEncoder;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -385,6 +386,8 @@ final class WorldHistory {
     private final List<Titles> titles = new ArrayList<Titles>();
     private final List<TickFeeder.Mark> feeds = new ArrayList<TickFeeder.Mark>();
     private long[] marks = new long[256];
+    /** Per mark: {@link ViewBob#distanceWalked}, which says where your view is in its swing. */
+    private float[] walked = new float[256];
     private int markCount;
 
     private WorldHistory(LoadedRecording recording) {
@@ -424,6 +427,11 @@ final class WorldHistory {
     int titleTimer(long tick) {
         Titles t = titlesAt(tick);
         return t == null ? 0 : t.left(tick);
+    }
+
+    /** What {@link ViewBob#distanceWalked} is at mark {@code tick}. */
+    float walked(long tick) {
+        return walked[Arrays.binarySearch(marks, 0, markCount, tick)];
     }
 
     /** Hands over what turns the world after {@code now} ticks into the world at mark {@code tick}. */
@@ -678,6 +686,7 @@ final class WorldHistory {
         b.mark(0);
         for (long k = 0; k < end && feeder.state() == TickFeeder.State.RUNNING; k++) {
             feeder.feedForTick(k, b);
+            b.walk(k);
             if ((k + 1) % STEP == 0 || b.world != null && b.world.from == k) {
                 b.mark(k + 1);
             }
@@ -725,6 +734,9 @@ final class WorldHistory {
         private final Map<Object, Rec> windows = new LinkedHashMap<Object, Rec>();
         private int session;
         private int openWindow = -1;
+
+        private final ViewBob bob = new ViewBob();
+        private final SelfTrackEncoder.State self = new SelfTrackEncoder.State();
 
         private final ExtCodec.Block block = new ExtCodec.Block();
         private final ExtCodec.Cont cont = new ExtCodec.Cont();
@@ -780,6 +792,14 @@ final class WorldHistory {
             }
         }
 
+        /** Your step in tick {@code k}, as the camera takes it. */
+        void walk(long k) {
+            SelfTrack track = h.recording.selfTrack();
+            if (world != null && track != null && track.tickState(h.recording.timeline().ticks(), k, self)) {
+                bob.step(self.x, self.y, self.z, self.flags, true);
+            }
+        }
+
         void mark(long tick) {
             if (h.markCount > 0 && h.marks[h.markCount - 1] == tick) {
                 return;
@@ -800,7 +820,9 @@ final class WorldHistory {
             }
             if (h.markCount == h.marks.length) {
                 h.marks = Arrays.copyOf(h.marks, h.markCount * 2);
+                h.walked = Arrays.copyOf(h.walked, h.markCount * 2);
             }
+            h.walked[h.markCount] = bob.distanceWalked();
             h.marks[h.markCount++] = tick;
             h.feeds.add(feeder.mark());
         }
@@ -839,6 +861,7 @@ final class WorldHistory {
                 difficulty = c.u8();
             }
             Rec r = add(Kind.BOUNDARY, buf, off, len);
+            bob.reset();
             endAll(ofCamera);
             endAll(windows);
             openWindow = -1;

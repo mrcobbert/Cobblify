@@ -58,8 +58,13 @@ public interface ClientOps extends PlaybackRestore.Client {
         return false;
     }
 
-    /** The kept world has the earlier state; {@code titleTicks}: what the title on screen has left (0: none). */
-    default void worldKept(int titleTicks) {
+    /**
+     * The kept world has the state it had before tick {@code from}.
+     *
+     * @param titleTicks what the title on screen has left (0: none)
+     * @param walked     {@link ViewBob#distanceWalked} by then
+     */
+    default void worldKept(long from, int titleTicks, float walked) {
     }
 
     /** Where the feed hands packets: the current connection's handler. */

@@ -301,8 +301,9 @@ final class HeadlessGame implements AutoCloseable {
         }
 
         @Override
-        public void worldKept(int titleTicks) {
+        public void worldKept(long from, int titleTicks, float walked) {
             sink.worldKept();
+            CameraStatePart.instance().resume(session.recording(), from, walked);
             set(GuiIngame.class, mc.ingameGUI, "titlesTimer", titleTicks);
         }
 
