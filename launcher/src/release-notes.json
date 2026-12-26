@@ -1,5 +1,33 @@
 [
   {
+    "version": "0.20.0-dev.150",
+    "channel": "dev",
+    "date": "2026-12-26",
+    "sections": [
+      [
+        "Changes",
+        [
+          "Rewind: going back is now almost instant, even late in a long game. The world stays on screen instead of loading again.",
+          "Rewind: every kill gets a marker on the timeline, a small sword, not only final kills. Games recorded before this update keep the markers they have.",
+          "Rewind: two new keys. Down steps one game tick back and Up one forward, and both pause the game."
+        ]
+      ],
+      [
+        "Fixes",
+        [
+          "Rewind Export: a sound that starts just before your clip, like an explosion, carries on into it. Before, it was missing.",
+          "Rewind: jumping ahead no longer flashes empty sky before the map shows."
+        ]
+      ],
+      [
+        "Good to know",
+        [
+          "A few jumps back still load the world again, such as from a game into its waiting lobby."
+        ]
+      ]
+    ]
+  },
+  {
     "version": "0.20.0-dev.149",
     "channel": "dev",
     "date": "2026-12-26",
