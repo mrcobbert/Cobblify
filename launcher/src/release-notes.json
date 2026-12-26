@@ -1,5 +1,38 @@
 [
   {
+    "version": "0.20.0",
+    "channel": "stable",
+    "date": "2026-12-26",
+    "sections": [
+      ["New", [
+        "Duels stats: in a Hypixel Duels match the tab list and name tags show each player's division, wins in the mode you are playing and win/loss ratio. Hover a name in chat or run /bw stats for a full card, and /bw duels <player> shows it from anywhere. Urchin tags and alerts work there too.",
+        "Spotify: a HUD card with the song playing in the Spotify app. Open the chat to skip, pause, turn it down or change its volume. It is off by default: turn it on in the HUD settings, last in the list. No Spotify login.",
+        "Practice, which was Clutch Practice, has a dummy player to hit. In a singleplayer world press V while looking at a block to place it. It takes knockback measured from real Hypixel Bed Wars hits.",
+        "Rewind: choose how many games are saved with Games Kept, from 10 to 100, or Unlimited. A game is about 3 MB.",
+        "Rewind: Down steps one game tick back and Up one forward."
+      ]],
+      ["Changes", [
+        "Rewind: going back is now almost instant, even late in a long game.",
+        "Rewind: every kill gets a marker on the timeline, not only final kills. Games recorded before this update keep the markers they have.",
+        "Rewind now saves your 50 newest games instead of 10. Starred games are still kept forever and do not count.",
+        "Rewind Export: drag Start or End and a picture of that moment shows at once. I starts the clip at the moment you are watching, O ends it there.",
+        "Practice no longer hands out pearls, fire charges or wool. Bring your own items.",
+        "Launcher updates are checked more strictly."
+      ]],
+      ["Fixes", [
+        "Team Upgrades: purchases and traps no longer go missing or come back.",
+        "Rewind: leaving a Bed Wars game and coming back to it gives one recording, not two.",
+        "Rewind: your hand no longer jerks sideways when your view turns through south.",
+        "Rewind Export: on Mac the preview plays while it exports, and a sound that starts just before your clip carries on into it."
+      ]],
+      ["Good to know", [
+        "Mac: when you turn Spotify on, macOS asks whether Cobblify Music Helper may control Spotify. Allow it to get the buttons and the volume.",
+        "Windows: the Spotify card has not been tried with the real Spotify app yet. If something does not work, tell us and turn it off for now.",
+        "Session Stats, Rewind labels and Nick Utils do not cover Duels yet."
+      ]]
+    ]
+  },
+  {
     "version": "0.20.0-dev.150",
     "channel": "dev",
     "date": "2026-12-26",
