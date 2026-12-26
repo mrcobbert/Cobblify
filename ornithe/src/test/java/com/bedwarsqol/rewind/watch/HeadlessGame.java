@@ -142,6 +142,10 @@ final class HeadlessGame implements AutoCloseable {
         }
 
         @Override
+        public void clearEffects(net.minecraft.world.World world) {
+        }
+
+        @Override
         public void emitParticleAtEntity(Entity e, EnumParticleTypes type) {
         }
 
@@ -165,6 +169,10 @@ final class HeadlessGame implements AutoCloseable {
 
         @Override
         public void playDelayedSound(ISound sound, int delay) {
+        }
+
+        @Override
+        public void stopSounds() {
         }
     }
 
@@ -247,6 +255,9 @@ final class HeadlessGame implements AutoCloseable {
         boolean smoothCamera;
         int difficulty = 2;
         int newConnections;
+        int worldsKept;
+        /** As before jumps back kept the world. */
+        boolean alwaysRebuild;
         int cards;
         final List<String> log = new ArrayList<String>();
 
@@ -272,6 +283,22 @@ final class HeadlessGame implements AutoCloseable {
             sink = new PlaybackSink(mc, connection);
             setSink(sink);
             RewindPlayback.partsRestart();
+        }
+
+        @Override
+        public boolean keepWorld() {
+            if (alwaysRebuild) return false;
+            worldsKept++;
+            sink = KeptWorld.begin(mc, connection);
+            setSink(sink);
+            RewindPlayback.partsRestart();
+            return true;
+        }
+
+        @Override
+        public void worldKept(int titleTicks) {
+            sink.worldKept();
+            set(GuiIngame.class, mc.ingameGUI, "titlesTimer", titleTicks);
         }
 
         @Override public PacketSink sink() { return sink == null ? null : watched; }
@@ -358,6 +385,11 @@ final class HeadlessGame implements AutoCloseable {
         @Override
         public void boundary(int packetId, byte[] buf, int off, int len) {
             sink.boundary(packetId, buf, off, len);
+        }
+
+        @Override
+        public void resume(int packetId, byte[] buf, int off, int len, long tick) {
+            sink.resume(packetId, buf, off, len, tick);
         }
 
         @Override
