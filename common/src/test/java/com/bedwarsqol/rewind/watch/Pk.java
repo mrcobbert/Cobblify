@@ -140,6 +140,11 @@ final class Pk {
                 .b(0x66).f(20f).b(0x7F).done();
     }
 
+    /** A fireball someone threw: the client keeps pushing it the way {@code sx, sy, sz} point. */
+    static byte[] fireball(int id, double x, double y, double z, int sx, int sy, int sz) {
+        return new Pk(0x0E).var(id).b(63).i(at(x)).i(at(y)).i(at(z)).b(0, 0).i(42).s(sx).s(sy).s(sz).done();
+    }
+
     static byte[] destroy(int... ids) {
         Pk p = new Pk(0x13).var(ids.length);
         for (int id : ids) {

@@ -46,6 +46,8 @@ final class WorldHistory {
     static final int STEP = 40;
     /** Real ticks run after a mark, at least: longer than a fuse (80), the action bar (60), particles, a death (20). */
     static final int TAIL = 100;
+    /** Ticks more than that, at most, to get to before a fireball was thrown (one flies for some seconds). */
+    private static final int BEFORE_FLIGHT = 240;
 
     enum Kind { APPLY, BOUNDARY, HOOK, WINDOW, LOCAL }
 
@@ -312,6 +314,7 @@ final class WorldHistory {
         long unusable = OPEN;
         final List<Chunk> chunks = new ArrayList<Chunk>();
         final List<Ent> ents = new ArrayList<Ent>();
+        final List<Ent> fireballs = new ArrayList<Ent>();
         /** Pairs: tick and breaker, tick and map id. */
         int[] cracks = new int[0];
         int crackCount;
@@ -320,6 +323,15 @@ final class WorldHistory {
 
         World(long from) {
             this.from = from;
+        }
+
+        boolean fireballFlies(long tick) {
+            for (Ent e : fireballs) {
+                if (e.from < tick && tick <= e.end) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -371,7 +383,8 @@ final class WorldHistory {
 
     /**
      * The mark to go back to for {@code target} in a world that ran {@code now} ticks: at least {@link #TAIL} ticks
-     * before it, in the same recorded world. -1 when only a full rebuild will do.
+     * before it, in the same recorded world, and not while a fireball flies: the client flies it by a thrust that only
+     * its spawn packet has. -1 when only a full rebuild will do.
      */
     long markFor(long target, long now) {
         World w = worldAt(now);
@@ -379,8 +392,12 @@ final class WorldHistory {
             return -1;
         }
         int i = Arrays.binarySearch(marks, 0, markCount, target - TAIL);
-        long mark = i >= 0 ? marks[i] : i == -1 ? -1 : marks[-i - 2];
-        return mark > w.from ? mark : -1;
+        for (i = i >= 0 ? i : -i - 2; i >= 0 && marks[i] > w.from && marks[i] >= target - TAIL - BEFORE_FLIGHT; i--) {
+            if (!w.fireballFlies(marks[i])) {
+                return marks[i];
+            }
+        }
+        return -1;
     }
 
     TickFeeder.Mark feed(long tick) {
@@ -1538,6 +1555,9 @@ final class WorldHistory {
             put(e.parts, "spawn", r);
             ents.put(e.id, e);
             world.ents.add(e);
+            if (id == 0x0E && (e.type == 63 || e.type == 64 || e.type == 66)) { // large, small, a wither's skull
+                world.fireballs.add(e);
+            }
         }
 
         private void remove(Ent e) {

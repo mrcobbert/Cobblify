@@ -112,6 +112,25 @@ public class WorldHistoryTest {
         assertEquals("too close to it: what is short-lived would be missing", -1, h.markFor(100, 300));
     }
 
+    /** Code review 2, I1: its only thrust is in its spawn packet, so no mark is set down in the middle of a flight. */
+    @Test
+    public void noMarkIsUsedWhileAFireballFlies() throws IOException {
+        at(170, Pk.fireball(7, 0, 128, 0, 800, 0, 0));
+        at(230, Pk.destroy(7));
+        WorldHistory h = history();
+        assertEquals("the last mark before it was thrown", 160, h.markFor(320, 350));
+        assertEquals("it is over", 240, h.markFor(340, 350));
+        assertEquals("before it", 160, h.markFor(261, 350));
+
+        packets.clear();
+        at(20, Pk.fireball(7, 0, 128, 0, 800, 0, 0)); // and nobody ever takes it away
+        at(30, Pk.fireball(8, 0, 128, 0, 800, 0, 0));
+        recording.close();
+        h = history();
+        assertEquals(1, h.markFor(330, 390));
+        assertEquals("too many ticks to run again", -1, h.markFor(385, 390));
+    }
+
     @Test
     public void anotherRecordedWorldIsARebuild() throws IOException {
         at(200, RecordingFixture.respawn(-1));

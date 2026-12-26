@@ -37,6 +37,8 @@ final class SyntheticGame {
     private final Set<Long> loaded = new HashSet<Long>();
     private final List<Integer> living = new ArrayList<Integer>();
     /** Those of them with arms (vanilla never ends a villager's or an armour stand's swing). */
+    private static final int FIREBALL = 7000;
+    private int flightEnds;
     private final List<Integer> actors = new ArrayList<Integer>();
     private final List<Integer> all = new ArrayList<Integer>();
     private int nextId = 100;
@@ -76,6 +78,7 @@ final class SyntheticGame {
             for (int n = random.nextInt(6); n > 0; n--) {
                 event();
             }
+            fireball(t);
         }
     }
 
@@ -335,6 +338,24 @@ final class SyntheticGame {
             add(new Pk(0x1C).var(nextId).b(0xAA).raw(RecordingFixture.itemSlot(266, 1 + random.nextInt(4), 0)).b(0x7F)
                     .done());
             born(false);
+        }
+    }
+
+    /** Now and then one fireball, which the server puts right every ten ticks, as a real one does. */
+    private void fireball(int t) {
+        if (t == OTHER_WORLD) {
+            flightEnds = 0;
+        }
+        if (t < flightEnds) {
+            if ((flightEnds - t) % 10 == 0) {
+                add(new Pk(0x18).var(FIREBALL).i(Pk.at(random.nextInt(60) - 30)).i(Pk.at(100)).i(Pk.at(0))
+                        .b(step(), 0, 0).done());
+            }
+        } else if (t == flightEnds && t > 0) {
+            add(Pk.destroy(FIREBALL));
+        } else if (random.nextInt(100) == 0) {
+            add(Pk.fireball(FIREBALL, 0, 100, 0, random.nextInt(800) - 400, 100, random.nextInt(800) - 400));
+            flightEnds = t + 1 + random.nextInt(130);
         }
     }
 
