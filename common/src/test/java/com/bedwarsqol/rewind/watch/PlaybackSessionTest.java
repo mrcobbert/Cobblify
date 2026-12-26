@@ -602,6 +602,23 @@ public class PlaybackSessionTest {
 
     // ------------------------------------------------------------------ jumps back
 
+    private static final PlaybackSession.Stills NO_STILLS = new PlaybackSession.Stills() {
+        @Override
+        public boolean wants(long ticksRun) {
+            return false;
+        }
+
+        @Override
+        public boolean shows(long tick) {
+            return true;
+        }
+
+        @Override
+        public boolean covering() {
+            return false;
+        }
+    };
+
     /** Watching at tick 190 a recording whose every packet is well formed, its history worked out or not. */
     private void watchingAt190(boolean history) throws IOException {
         TickFeederTest.Rec rec = new TickFeederTest.Rec()
@@ -720,22 +737,7 @@ public class PlaybackSessionTest {
 
         client();
         watchingAt190(true);
-        session.rebuildInView(new PlaybackSession.Stills() {
-            @Override
-            public boolean wants(long ticksRun) {
-                return false;
-            }
-
-            @Override
-            public boolean shows(long tick) {
-                return true;
-            }
-
-            @Override
-            public boolean covering() {
-                return false;
-            }
-        });
+        session.rebuildInView(NO_STILLS);
         seekAndSettle(180);
         assertRebuilt("the trim mode takes its stills from the replay");
     }
@@ -744,11 +746,61 @@ public class PlaybackSessionTest {
     @Test
     public void anExportNeverKeepsTheWorld() throws IOException {
         watchingAt190(true);
+        int landings = session.landings();
         assertTrue(session.beginExport(new ExportPlan(ORIGIN + 100 * TICK, ORIGIN + 120 * TICK, 60)));
         loop.frame(1);
         loop.until(PlaybackSession.State.WATCHING, 1);
         assertEquals(0, count("keepWorld"));
         assertEquals(1, count("newConnection"));
+        assertEquals("nor waits for terrain in the frame it lands in", landings, session.landings());
+        assertEquals(-1, TerrainSettle.capNs(session, landings - 1, true));
+    }
+
+    /** The frame after each landing is the one that waits for the terrain ({@link TerrainSettle}). */
+    @Test
+    public void everySeekThatLandsIsCountedOnce() throws IOException {
+        watchingAt190(true);
+        int landings = session.landings();
+        seekAndSettle(180); // kept
+        assertEquals(landings + 1, session.landings());
+        seekAndSettle(195); // forward
+        assertEquals(landings + 2, session.landings());
+        session.rebuildTo(180);
+        loop.frame(1);
+        loop.until(PlaybackSession.State.WATCHING, 1);
+        assertEquals(landings + 3, session.landings());
+        session.setPaused(false);
+        loop.frames(5, 20);
+        assertEquals("playing on is none", landings + 3, session.landings());
+    }
+
+    @Test
+    public void onlyTheFramesOfASeekWaitForTerrain() throws IOException {
+        assertEquals("no session", -1, TerrainSettle.capNs(session, 1, true));
+        watchingAt190(true);
+        int drawn = session.landings();
+        assertEquals(-1, TerrainSettle.capNs(session, drawn, true));
+        seekAndSettle(150);
+        assertEquals(TerrainSettle.LANDED_NS, TerrainSettle.capNs(session, drawn, true));
+        assertEquals(TerrainSettle.LANDED_NS, TerrainSettle.capNs(session, drawn, false));
+        drawn = session.landings();
+        assertEquals("the frame after it does not", -1, TerrainSettle.capNs(session, drawn, true));
+
+        ops.tickCostNs = 20_000_000L;
+        session.seekTo(190);
+        loop.frame(1);
+        assertEquals("over several frames", PlaybackSession.State.CATCHING_UP, session.state());
+        assertEquals(TerrainSettle.FLYING_NS, TerrainSettle.capNs(session, drawn, true));
+        assertEquals("vanilla finds its sections in the frame itself", -1, TerrainSettle.capNs(session, drawn, false));
+        loop.until(PlaybackSession.State.WATCHING, 1);
+        assertEquals(TerrainSettle.LANDED_NS, TerrainSettle.capNs(session, drawn, true));
+        drawn = session.landings();
+
+        session.rebuildInView(NO_STILLS);
+        session.seekTo(150);
+        loop.frame(1);
+        assertTrue("the trim mode has its picture up", session.holding());
+        assertEquals(-1, TerrainSettle.capNs(session, drawn, true));
     }
 
     // ------------------------------------------------------------------ order

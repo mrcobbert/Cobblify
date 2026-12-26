@@ -215,6 +215,7 @@ public final class PlaybackSession {
     /** The rebuild running now is one of those. */
     private boolean inView;
     private int rebuilds;
+    private int landings;
     private boolean forceRebuild;
     /** The ticks of a {@link #jumpBack} run: all in one frame. */
     private boolean jumping;
@@ -518,6 +519,8 @@ public final class PlaybackSession {
         state = State.WATCHING;
         if (export != null) {
             exportAppliedNs = ops.nanoTime(); // the seek landed: the first step waits from here (Revision 4.1)
+        } else {
+            landings++;
         }
         if (parkUs != Long.MIN_VALUE) {
             // a park lands at its time, not at its tick's: inside the range even when no tick is (code review 2 I3)
@@ -789,6 +792,11 @@ public final class PlaybackSession {
     /** How many rebuilds in view (or long seeks forward behind the picture) have begun, ever. */
     public int rebuilds() {
         return rebuilds;
+    }
+
+    /** How many seeks have landed, ever, an export's not counted: the next frame shows the world somewhere else. */
+    public int landings() {
+        return landings;
     }
 
     /** {@link #seekTo}, playing again from the start even when {@code tick} is not behind (so stills are taken). */

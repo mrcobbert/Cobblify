@@ -544,6 +544,17 @@ public final class RewindExport {
                 : ArgentumTerrain.ready();
     }
 
+    /** The renderer draws the sections it looked for in the frame before (Argentum does so beside the frame). */
+    public static boolean terrainLate() {
+        return !VanillaChunkQueues.vanillaRenderer();
+    }
+
+    /** {@link #terrainReady}, false also while a section is being built or what is seen has to be looked for again. */
+    public static Boolean terrainIdle() {
+        return VanillaChunkQueues.vanillaRenderer() ? VanillaChunkQueues.ready(Minecraft.getMinecraft())
+                : ArgentumTerrain.idle();
+    }
+
     /**
      * {@code runGameLoop}, right after {@code updateCameraAndRender} returned: the OWN route's read-back and, when the
      * game presents the main framebuffer, the WINDOW route's read-back and the window picture ({@link ExportPresent}).

@@ -3,6 +3,7 @@ package com.bedwarsqol.rewind.watch;
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
 import com.bedwarsqol.rewind.RewindFormat;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.RenderGlobal;
@@ -503,6 +504,27 @@ public class PlaybackCameraStateTest {
         String b = body(text, "boolean\\s+" + Pattern.quote(found.get(0).getName()) + "\\s*\\(");
         assertTrue(b, b.contains("CameraStatePart.terrainSpectator(RewindPlayback.active(), "
                 + "CameraController.freeCamera(), "));
+    }
+
+    /** A seek's frame takes the renderer's further steps after its own ({@link SeekTerrain}), with the same view. */
+    @Test
+    public void setupTerrainRunsAsBeforeAndThenFinishesASeeksTerrain() throws Exception {
+        Class<?> mixin = Class.forName("com.bedwarsqol.mixin.EntityRendererRewindPlaybackMixin");
+        List<Method> found = new ArrayList<Method>();
+        for (Method m : mixin.getDeclaredMethods()) {
+            WrapOperation w = m.getAnnotation(WrapOperation.class);
+            if (w == null) continue;
+            assertEquals("renderWorldPass", w.method()[0]);
+            assertEquals("Lnet/minecraft/client/renderer/RenderGlobal;setupTerrain(Lnet/minecraft/entity/Entity;D"
+                    + "Lnet/minecraft/client/renderer/culling/ICamera;IZ)V", w.at()[0].target());
+            assertEquals(1, w.require());
+            found.add(m);
+        }
+        assertEquals(1, found.size());
+        String b = body(source("com/bedwarsqol/mixin/EntityRendererRewindPlaybackMixin.java"),
+                "void\\s+" + Pattern.quote(found.get(0).getName()) + "\\s*\\(");
+        int own = b.indexOf("setup.call(world, viewer, partialTicks, camera, frame, spectator);");
+        assertTrue(b, own >= 0 && own < b.indexOf("SeekTerrain.afterSetup(world, viewer, partialTicks, camera, spectator);"));
     }
 
     /** The part asks the session's view and writes through the camera's one entry point. */
