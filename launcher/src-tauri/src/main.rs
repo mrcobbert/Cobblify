@@ -1446,7 +1446,8 @@ fn compute_launch_progress_in(
     let now = env.now();
     // The game JVM first, then the log: lines the game wrote before an exit are on disk
     // when they are read below.
-    let jvm = progress.watch.observe_game(env, baseline, now);
+    let crashed = || ornithe::saved_game_dir(home).is_some_and(|dir| report::crashed(&dir, baseline));
+    let jvm = progress.watch.observe_game(env, baseline, now, &crashed);
     // The Ornithe instance's game folder, where Fabric writes `logs/latest.log`.
     let path = ornithe::saved_game_dir(home).map(|game_dir| game_dir.join("logs/latest.log"));
     // Re-stat by path every poll: recreation/truncation mid-session is fine.
@@ -1461,8 +1462,7 @@ fn compute_launch_progress_in(
     let loaded = progress.watch.loaded(env, home, baseline, now);
     // Prism before any game: wait while it runs; it closing first ends the launch.
     let client = progress.watch.observe_client(env, log.is_some(), baseline, now);
-    let crashed = jvm == progress::GameJvm::Exited
-        && ornithe::saved_game_dir(home).is_some_and(|dir| report::crashed(&dir, baseline));
+    let crashed = jvm == progress::GameJvm::Exited && crashed();
     let outcome = progress.watch.verdict(
         log.as_deref()
             .zip(fresh_mtime)
@@ -1527,8 +1527,8 @@ async fn launch_progress(
 }
 
 /// "Copy report": the last launch's report, on the clipboard (`report.rs`, privacy). Refused
-/// with "nothing_to_report" before any launch, and with "accounts_unreadable" when no name can
-/// be taken out of it.
+/// with "nothing_to_report" before any launch, and with "player_unknown" when a name could be
+/// left in it.
 #[tauri::command]
 async fn copy_report(app: tauri::AppHandle, session: tauri::State<'_, SessionParts>) -> Result<(), String> {
     let home = home()?;
@@ -1544,8 +1544,7 @@ async fn copy_report(app: tauri::AppHandle, session: tauri::State<'_, SessionPar
             now: SystemTime::now(),
         };
         let now = accounts::own_words(&accounts::read(&launch_data(&home)));
-        let own = accounts::ever_own(started.own, now).ok_or("accounts_unreadable")?;
-        report::copy(&report::build(&head, &game_dir, started.baseline, &own))
+        report::copy(&report::build(&head, &game_dir, started.baseline, started.own, now).ok_or("player_unknown")?)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2036,6 +2035,30 @@ mod tests {
                 let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
                 assert_eq!(p.outcome, Some(says), "{age:?}");
                 assert_eq!(st.last.as_ref().unwrap().1 == CRASHED, says == progress::Outcome::Crashed);
+            }
+        }
+
+        /// Review code-2 I1: a game that lives shorter than the time between two scans.
+        #[test]
+        fn a_game_that_crashed_before_any_scan_saw_it_still_crashed() {
+            for with_log in [false, true] {
+                let home = tempfile::tempdir().unwrap();
+                let baseline = SystemTime::now() - Duration::from_secs(5);
+                let (mut st, game) = prism_state(home.path(), baseline);
+                st.last = Some((started_at(baseline), NOT_LOADED));
+                let mut env = FakeEnv::new(SystemTime::now());
+                env.client = Some(true);
+                assert!(compute_launch_progress_in(&mut st, home.path(), &mut env).outcome.is_none());
+                if with_log {
+                    fabric_log(&game, FABRIC_READY);
+                }
+                std::fs::create_dir_all(&game).unwrap();
+                let file = std::fs::File::create(game.join("hs_err_pid123.log")).unwrap();
+                file.set_modified(baseline + Duration::from_secs(1)).unwrap();
+                env.advance(2);
+                let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
+                assert_eq!(p.outcome, Some(progress::Outcome::Crashed), "with a log: {with_log}");
+                assert_eq!(st.last.unwrap().1, CRASHED);
             }
         }
 

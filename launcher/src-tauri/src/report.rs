@@ -64,13 +64,32 @@ pub struct Head {
     pub now: SystemTime,
 }
 
-/// The report for the launch that started at `since`. `own` are the names and ids to take out.
-pub fn build(head: &Head, game_dir: &Path, since: SystemTime, own: &[String]) -> String {
+/// The report for the launch that started at `since`. Taken out are the names and ids of the
+/// accounts that launch read (`at_launch`), of those there are `now`, and the player the game's own
+/// log names. `at_launch` is `None` when the launch did not know who plays; if the log does not say
+/// it either there is no report, since a name could be left in it.
+pub fn build(head: &Head, game_dir: &Path, since: SystemTime, at_launch: Option<Vec<String>>, now: Vec<String>) -> Option<String> {
     let files = crash_files(game_dir, since);
     let log = Some(game_dir.join("logs/latest.log"))
         .filter(|p| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|at| at >= since));
     let text = |path: &Option<PathBuf>| path.as_deref().map(read_ends).unwrap_or_default();
-    form(head, &text(&log), &text(&files.game), &text(&files.java), own)
+    let log = text(&log);
+    let players = players(&log);
+    if at_launch.is_none() && players.is_empty() {
+        return None;
+    }
+    let own: Vec<String> = at_launch.into_iter().flatten().chain(now).chain(players).collect();
+    Some(form(head, &log, &text(&files.game), &text(&files.java), &own))
+}
+
+/// Who plays, as Minecraft itself says when it starts. Only ever used to take the name out.
+fn players(log: &str) -> Vec<String> {
+    log.lines()
+        .filter_map(|l| l.split_once("Setting user: "))
+        .map(|(_, name)| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .take(8)
+        .collect()
 }
 
 /// The start and the end of a file, decoded leniently.
@@ -506,6 +525,29 @@ USERNAME=MARKER
         assert!(out.contains("[player]_mod 1.0") && out.contains("net.[player]_1.Main.run"));
     }
 
+    /// Reviews code-1 B1 and code-2 B1: whatever became of the accounts, no report holds a name.
+    #[test]
+    fn a_report_names_nobody_even_when_the_accounts_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let since = SystemTime::now() - Duration::from_secs(60);
+        fs::create_dir_all(dir.path().join("crash-reports")).unwrap();
+        fs::write(dir.path().join("crash-reports/crash-1-client.txt"), "java.lang.RuntimeException\n\tat net.WoolBridger.Main.run(Main.java:1)\n").unwrap();
+        let report = |at_launch: Option<&str>, now: &[&str]| {
+            build(&head(), dir.path(), since, at_launch.map(|n| vec![n.into()]), now.iter().map(|n| n.to_string()).collect())
+        };
+        let clean = |out: Option<String>| {
+            let out = out.expect("a report");
+            assert!(out.contains("net.[player].Main.run") && !out.contains("WoolBridger"), "{out}");
+        };
+        clean(report(Some("WoolBridger"), &[]));
+        assert_eq!(report(None, &[]), None, "nobody knows who played");
+        assert_eq!(report(None, &["SomebodyElse"]), None, "and today's accounts do not prove it");
+        fs::create_dir_all(dir.path().join("logs")).unwrap();
+        fs::write(dir.path().join("logs/latest.log"), "[12:00:01] [Render thread/INFO]: Setting user: WoolBridger\n").unwrap();
+        clean(report(None, &[]));
+        clean(report(Some("SomebodyElse"), &[]));
+    }
+
     #[test]
     fn long_files_give_a_short_report() {
         let log = |name: &str| {
@@ -555,8 +597,8 @@ USERNAME=MARKER
         fs::create_dir_all(dir.path().join("logs")).unwrap();
         fs::write(dir.path().join("logs/latest.log"), LOG).unwrap();
         let now = SystemTime::now();
-        assert!(build(&head(), dir.path(), now - Duration::from_secs(60), &[]).contains("argentum"));
-        assert!(!build(&head(), dir.path(), now + Duration::from_secs(60), &[]).contains("argentum"));
+        assert!(build(&head(), dir.path(), now - Duration::from_secs(60), Some(vec![]), vec![]).unwrap().contains("argentum"));
+        assert!(!build(&head(), dir.path(), now + Duration::from_secs(60), Some(vec![]), vec![]).unwrap().contains("argentum"));
     }
 
     #[test]

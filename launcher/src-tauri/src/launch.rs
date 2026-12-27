@@ -55,7 +55,7 @@ pub struct LaunchAttempt {
 #[derive(Clone)]
 pub struct Started {
     pub baseline: SystemTime,
-    /// `accounts::own_words` as the launch read them; `None` when it could not.
+    /// `accounts::own_words` as the launch read them; `None` when it did not know who plays.
     pub own: Option<Vec<String>>,
 }
 
@@ -171,7 +171,7 @@ pub(crate) fn dispatch_prism_with(
     cmd.args(prism_launch_args(instance_id, profile.as_deref()));
     spawn(&mut cmd)?;
     Ok(DispatchResult {
-        started: Started { baseline, own: accounts::own_words(&read) },
+        started: Started { baseline, own: ask.expected_account.map(|_| accounts::own_words(&read)) },
         outcome: LaunchOutcome {
             use_external_overlay: ask.use_external_overlay,
             action: LaunchAction::GameLaunchRequested,
@@ -417,16 +417,12 @@ mod tests {
         let rig = Rig::new();
         rig.accounts(&[(A, "WoolBridger", true), (B, "Two", false)]);
         let started = rig.attempt(Some(A)).0.started.unwrap();
-        for (after, gone) in [(r#"{"formatVersion":3,"accounts":[]}"#, "removed"), ("{", "unreadable")] {
-            rig.accounts_file(after);
-            let now = accounts::own_words(&accounts::read(&rig.home().join("prism")));
-            let own = accounts::ever_own(started.own.clone(), now).unwrap();
-            assert!([A, B, "WoolBridger", "Two"].iter().all(|w| own.iter().any(|o| o == w)), "{gone}");
+        assert_eq!(started.own.unwrap(), ["WoolBridger", A, "Two", B]);
+        // Prism decides who plays: whoever that is, this launch cannot name them.
+        for unnamed in ["{", r#"{"formatVersion":3,"accounts":[]}"#] {
+            rig.accounts_file(unnamed);
+            assert!(rig.attempt(None).0.started.unwrap().own.is_none(), "{unnamed}");
         }
-        rig.accounts_file("{");
-        let started = rig.attempt(None).0.started.unwrap();
-        assert!(accounts::ever_own(started.own.clone(), None).is_none(), "never read: no report");
-        assert_eq!(accounts::ever_own(started.own, Some(vec!["Later".into()])).unwrap(), ["Later"]);
     }
 
     #[test]
