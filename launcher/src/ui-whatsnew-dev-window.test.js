@@ -27,7 +27,7 @@ const home = el("app");
 const $ = (s) => home.querySelector(s);
 
 test("dev.92 after dev.91, with no dev.92 note: no What's New, and no 0.19.0 note", async () => {
-  await waitFor(() => $('#main [data-act="play"]') != null, { label: "the ready home" });
+  await waitFor(() => $('#go [data-act="play"]') != null, { label: "the ready home" });
   await waitFor(() => countCalls("open_info") > 0, { label: "open_info" });
   await tick(2500);
   assert.equal($(".modal"), null);

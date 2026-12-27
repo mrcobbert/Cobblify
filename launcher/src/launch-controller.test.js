@@ -274,6 +274,7 @@ test("a launch owns the session from the click to the reset", async () => {
   assert.equal(st.launchPhase, "loading");
   assert.equal(st.launchBusy, true);
 
+  await new Promise((r) => setImmediate(r)); // the command goes out once the account is known
   release();
   await pending;
   st = ctrl.getState();

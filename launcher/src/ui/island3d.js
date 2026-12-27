@@ -16,8 +16,7 @@
  *
  * No WebGL: mount() returns null (and appends nothing to the host) when the renderer cannot be created - three 0.181
  * needs a WebGL2 context - or the page lacks what the component needs (ResizeObserver). The caller then shows the still
- * image (./island-fallback.png). The prototype let the exception escape and its page caught it; null is the launcher's
- * contract for a scene that cannot boot (scene.js does the same).
+ * image (../game/still.js).
  *
  * Drawing: flat face shading (top 98%, left 80%, right 60.8%, the Minecraft Wiki render ratios) from the turned normal
  * against a light fixed to the view; no lights, PBR, tone mapping, shadows, glow or bloom. The camera is the sprite's 2:1
@@ -238,7 +237,7 @@ const VERT = "attribute vec4 col; attribute float ao; varying vec3 vCol; void ma
 const FRAG = "varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol, 1.0); }";
 // art edges: the art-pixel render is scaled up by whole device pixels with nearest sampling
 const BLIT_V = "uniform vec2 span; uniform vec2 off; varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(-1.0 + 2.0 * (off.x + uv.x * span.x), 1.0 - 2.0 * (off.y + (1.0 - uv.y) * span.y), 0.0, 1.0); }";
-const BLIT_F = "uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = texture2D(map, vUv); }";
+const BLIT_F = "uniform sampler2D map; uniform vec2 texels; uniform float k; varying vec2 vUv; void main(){ vec2 p = vUv * texels, s = floor(p + 0.5); gl_FragColor = texture2D(map, (s + clamp((p - s) * k, -0.5, 0.5)) / texels); }";
 
 // ------------------------------------------------------------------ an instance
 /**
@@ -270,7 +269,7 @@ export function mount(host, opts = {}) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false; grp.add(mesh); scene.add(grp);
   const blitScene = new THREE.Scene(), blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const blitMat = new THREE.ShaderMaterial({ vertexShader: BLIT_V, fragmentShader: BLIT_F, uniforms: { map: { value: null }, span: { value: new THREE.Vector2(1, 1) }, off: { value: new THREE.Vector2(0, 0) } }, depthTest: false, depthWrite: false });
+  const blitMat = new THREE.ShaderMaterial({ vertexShader: BLIT_V, fragmentShader: BLIT_F, uniforms: { map: { value: null }, texels: { value: new THREE.Vector2(1, 1) }, k: { value: 1 }, span: { value: new THREE.Vector2(1, 1) }, off: { value: new THREE.Vector2(0, 0) } }, depthTest: false, depthWrite: false });
   const blitGeo = new THREE.PlaneGeometry(2, 2), blit = new THREE.Mesh(blitGeo, blitMat);
   blit.frustumCulled = false; blitScene.add(blit);
   let rt = null, rtMS = null, renderer = null, canvas = null, ro = null;
@@ -316,7 +315,7 @@ export function mount(host, opts = {}) {
     if (dirty) kick();
   }
   function sizeCanvas() {
-    const dpr = window.devicePixelRatio || 1, W = (box.maxX - box.minX) * k, H = (box.maxY - box.minY) * k;
+    const dpr = window.devicePixelRatio || 1, W = Math.ceil((box.maxX - box.minX) * k - 1e-6), H = Math.ceil((box.maxY - box.minY) * k - 1e-6);
     canvas.style.width = W / dpr + "px"; canvas.style.height = H / dpr + "px";
     devW = W; devH = H; renderer.setSize(W, H, false);
   }
@@ -491,7 +490,7 @@ export function mount(host, opts = {}) {
     if (old && old.width === w && old.height === h) return old;
     if (old) old.dispose();
     const t = new THREE.WebGLRenderTarget(w, h, {
-      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.NoColorSpace, generateMipmaps: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, colorSpace: THREE.NoColorSpace, generateMipmaps: false,
       depthBuffer: true, stencilBuffer: false, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedShortType),
       resolveDepthBuffer: false, samples,
     });
@@ -505,7 +504,7 @@ export function mount(host, opts = {}) {
     const offX = Math.max(0, Math.floor((devW - W) / 2 / k)) * k, offY = Math.max(0, Math.floor((devH - H) / 2 / k)) * k;
     let Wr = devW, Hr = devH, ox = offX - box.minX * k, oy = offY - box.minY * k, p = a * k;
     // art: render at art resolution (texel 0 at device 0, 0: offX and offY are whole multiples of k)
-    if (art) { Wr = Math.ceil(devW / k); Hr = Math.ceil(devH / k); ox = offX / k - box.minX; oy = offY / k - box.minY; p = a; }
+    if (art) { Wr = Math.ceil(devW / k - 1e-6); Hr = Math.ceil(devH / k - 1e-6); ox = Math.round(offX / k) - box.minX; oy = Math.round(offY / k) - box.minY; p = a; }
     const sx = p * Math.SQRT2, sy = (p * Math.sqrt(6)) / 2;
     cam.left = -ox / sx; cam.right = (Wr - ox) / sx; cam.top = oy / sy; cam.bottom = (oy - Hr) / sy;
     cam.updateProjectionMatrix();
@@ -523,7 +522,7 @@ export function mount(host, opts = {}) {
       renderer.clear();
       renderer.render(scene, cam);
       renderer.setRenderTarget(null);
-      blitMat.uniforms.map.value = target.texture;
+      blitMat.uniforms.map.value = target.texture; blitMat.uniforms.texels.value.set(Wr, Hr); blitMat.uniforms.k.value = k;
       blitMat.uniforms.span.value.set((Wr * k) / devW, (Hr * k) / devH);
       renderer.clear();
       renderer.render(blitScene, blitCam);
@@ -764,6 +763,10 @@ export function mount(host, opts = {}) {
       shown = true;
       return api;
     },
+    // scene.js: the angle and the size
+    turn(y) { yaw = y; ease = drag = null; dirty = true; kick(); },
+    size(kk) { a = 6; k = kk; box = boxFor(6); fitArgs = null; sizeCanvas(); dirty = true; }, // any size: k device px per art px, not only whole ones
+    skip() { clearTweens(); contentDirty = true; kick(); }, now() { if (raf) cancelAnimationFrame(raf); tick(); },
     // partdrop's tempo: 1 is the setup build; < 1 replays it faster (the open build, 2026-10-05)
     pace(x) { pace = Math.max(0.1, +x || 1); return api; },
     options(o = {}) {

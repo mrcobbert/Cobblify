@@ -22,10 +22,25 @@ export function createLaunchChoices(invoke, { onChange, setTimer = setTimeout, c
   let gameOp = 0;
   let addTimer = null;
   let addUntil = 0;
+  /** The first read of the accounts, once it is under way. */
+  let firstRead = null;
+  // The backend stores one thing at a time, so saves wait for each other.
+  let saves = Promise.resolve();
+  const inTurn = (save) => {
+    const run = saves.then(save);
+    saves = run.catch(() => {});
+    return run;
+  };
 
   const notify = () => onChange?.();
 
-  async function refreshAccounts() {
+  function refreshAccounts() {
+    const read = readAccounts();
+    firstRead ??= read;
+    return read;
+  }
+
+  async function readAccounts() {
     const op = ++peopleOp;
     try {
       const reply = await accounts(invoke);
@@ -60,14 +75,16 @@ export function createLaunchChoices(invoke, { onChange, setTimer = setTimeout, c
     error = null;
     notify();
     try {
-      const reply = await pickAccount(invoke, id);
+      const reply = await inTurn(() => pickAccount(invoke, id));
       if (op === peopleOp) people = reply;
       return true;
     } catch (e) {
-      if (op === peopleOp) people = before;
       error = String(e);
-      // Gone since the list was read: show the list as it is now.
-      if (error === "account_gone") refreshAccounts();
+      if (op === peopleOp) {
+        people = before;
+        // What is really stored, and who is still there.
+        refreshAccounts();
+      }
       return false;
     } finally {
       notify();
@@ -82,12 +99,15 @@ export function createLaunchChoices(invoke, { onChange, setTimer = setTimeout, c
     error = null;
     notify();
     try {
-      const reply = await save();
+      const reply = await inTurn(save);
       if (op === gameOp) game = reply;
       return true;
     } catch (e) {
-      if (op === gameOp) game = before;
       error = String(e);
+      if (op === gameOp) {
+        game = before;
+        refreshGame();
+      }
       return false;
     } finally {
       notify();
@@ -121,6 +141,11 @@ export function createLaunchChoices(invoke, { onChange, setTimer = setTimeout, c
     stopWatching,
     /** The id a launch must play as, for `expectedAccount`. */
     me: () => people?.me ?? null,
+    /** When the accounts were read and every choice made so far is stored: a launch waits for it. */
+    settled: async () => {
+      await (firstRead ?? refreshAccounts());
+      await saves;
+    },
     getState: () => ({ people, game, error }),
   };
 }

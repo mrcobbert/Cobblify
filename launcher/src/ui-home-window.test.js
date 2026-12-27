@@ -46,7 +46,7 @@ const home = el("app");
 const $ = (s) => home.querySelector(s);
 const root = document.documentElement;
 
-await waitFor(() => $('#main [data-act="play"]') != null, { label: "the ready home" });
+await waitFor(() => $('#go [data-act="play"]') != null, { label: "the ready home" });
 
 test("What's New opens once after an update, for the running version, and Continue closes it", async () => {
   await waitFor(() => $(".modal") != null, { label: "What's New" });
@@ -58,7 +58,7 @@ test("What's New opens once after an update, for the running version, and Contin
 });
 
 test("Launch starts Prism, one key with no client menu, and the theme follows Prism's game config", async () => {
-  assert.equal($('#main [data-act="play"]').getAttribute("aria-label"), "Launch Cobblify in Prism Launcher");
+  assert.equal($('#go [data-act="play"]').getAttribute("aria-label"), "Launch Cobblify in Prism Launcher");
   assert.equal($(".caret"), null, "no arrow beside Launch");
   assert.equal($('[aria-haspopup="menu"]'), null, "nothing opens a menu of clients");
   await waitFor(() => root.style.getPropertyValue("--acc").toLowerCase() === "#047664", { label: "Prism's accent" });
@@ -70,14 +70,14 @@ test("Launch starts Prism, one key with no client menu, and the theme follows Pr
 test("the settings sheet: its rows, a switch that saves, Esc returns to Settings beside Launch", async () => {
   assert.equal($(".hdr [data-act='settings']"), null);
   assert.equal($(".hdr .ver"), null, "version belongs in the side sheet");
-  assert.ok($(".launch-row .heros"));
-  assert.ok($(".launch-row [data-act='settings']"), "Settings is alongside the launch action");
+  const order = [...document.querySelectorAll("#home button:not([hidden])")].map((b) => b.dataset.act);
+  assert.deepEqual(order, ["play", "settings"], "nothing else to press, in this order");
   $('[data-act="settings"]').click();
   const sheet = el("sheet");
   await waitFor(() => sheet.classList.contains("open"), { label: "the sheet" });
   const labels = [...sheet.querySelectorAll(".srow .lbl > .t:first-child")].map((t) => t.textContent);
   assert.deepEqual(labels, ["External Overlay", "Auto-update", "Preview updates", "Cobblify 0.18.0-next.2", "Prism Launcher"]);
-  assert.equal(sheet.querySelector('[data-row="prism"] .key').textContent.trim(), "Repair", "Prism is set up: Repair runs its setup again");
+  assert.equal(sheet.querySelector('[data-row="prism"] .key:last-child').textContent.trim(), "Repair", "Prism is set up: Repair runs its setup again");
   assert.equal(sheet.querySelector('.tog[data-key="auto"]').getAttribute("aria-checked"), "true", "auto-update is on until chosen");
   assert.match(sheet.textContent, /Not an official Minecraft product/);
 
@@ -103,23 +103,23 @@ test("the settings sheet: its rows, a switch that saves, Esc returns to Settings
 
 test("while launching, Launch is the progress and the sheet's launch settings are locked", async () => {
   document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  await waitFor(() => $("#main .hero.prog") != null, { label: "the progress key" });
-  assert.match($("#main .hero.prog").getAttribute("aria-label"), /Opening Prism/);
-  assert.ok(calls.some((c) => c.command === "launch_prism"), "Enter launched Prism");
+  await waitFor(() => $("#go .hero.prog") != null, { label: "the progress key" });
+  assert.match($("#go .hero.prog").getAttribute("aria-label"), /Opening Prism/);
+  await waitFor(() => calls.some((c) => c.command === "launch_prism"), { label: "Enter to launch Prism" });
 
   $('[data-act="settings"]').click();
   const sheet = el("sheet");
-  await waitFor(() => sheet.querySelector(".reason") != null, { label: "the locked reason" });
+  await waitFor(() => sheet.classList.contains("open"), { label: "the sheet" });
   assert.equal(sheet.querySelector('.tog[data-key="overlay"]').disabled, true);
   assert.equal(sheet.querySelector('.tog[data-key="dev"]').disabled, true);
   assert.equal(sheet.querySelector('.tog[data-key="auto"]').disabled, false);
   sheet.querySelector('[data-act="close"]').click();
 
   pendingLaunch(LAUNCHED);
-  await waitFor(() => $("#main .hero.prog")?.getAttribute("aria-label").startsWith("Starting Minecraft"), { label: "the next phase", timeout: 3000 });
-  assert.equal($("#main .keys2"), null, "no Cancel: Cobblify can't stop Prism");
+  await waitFor(() => $("#go .hero.prog")?.getAttribute("aria-label").startsWith("Starting Minecraft"), { label: "the next phase", timeout: 3000 });
+  assert.equal($("#go").querySelectorAll("button").length, 1, "no Cancel: Cobblify can't stop Prism");
   replies.lobby_state = () => ({ kind: "session_ended", reason: "game_session_ended" });
-  await waitFor(() => $('#main [data-act="play"]') != null, { label: "home again once the game ended" });
+  await waitFor(() => $('#go [data-act="play"]') != null, { label: "home again once the game ended" });
   replies.lobby_state = () => ({ kind: "unavailable" });
 });
 
@@ -130,7 +130,7 @@ test("the version in Settings opens release notes; Back and Escape return to Set
   assert.ok(home.querySelectorAll(".hist-list .row").length >= 2);
   assert.ok($("#rel-0_18_0"));
   $('[data-act="back"]').click();
-  assert.ok($('#main [data-act="play"]'));
+  assert.ok($('#go [data-act="play"]'));
   assert.equal(el("sheet").classList.contains("open"), true);
   $('#sheet [data-act="history"]').click();
   await waitFor(() => $(".hist-list") != null, { label: "history again" });
@@ -141,7 +141,7 @@ test("the version in Settings opens release notes; Back and Escape return to Set
 
 // ── a launch that ends with an outcome (progress.rs `outcome`) ─────────────────────────────
 
-const hero = () => $("#main .hero");
+const hero = () => $("#go .hero");
 const launchNow = async (generation) => {
   const before = calls.filter((c) => c.command === "launch_prism").length;
   document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -158,11 +158,10 @@ test("Cobblify didn't load: the launch ends on home with Try again, released thr
     timeout: 3000,
   });
   assert.equal(calls.filter((c) => c.command === "abort_launch_session").length, aborts + 1);
-  assert.equal($("#main .hero.prog"), null, "no progress, and never a Join Hypixel wait");
-  const row = $("#main .heros .under.wait");
-  assert.equal(row?.textContent.trim(), "Cobblify didn't load", "the reason under Try again");
-  assert.equal(row.querySelector(".key"), null, "with nothing to press");
-  assert.equal($("#main .sr").textContent, "Cobblify didn't load. Minecraft started without Cobblify.");
+  assert.equal($("#go .hero.prog"), null, "no progress, and never a Join Hypixel wait");
+  assert.equal($("#why .ntag").textContent.trim(), "Cobblify didn't load", "the words over Try again");
+  assert.equal($("#why .key").textContent.trim(), "Copy report");
+  assert.equal($("#said").textContent, "Cobblify didn't load. Minecraft started without it.");
   assert.equal(calls.some((c) => c.command === "launch_prism" && "expectedAutoJoinHypixel" in (c.args ?? {})), false);
   assert.deepEqual(calls.filter((c) => c.command === "launch_prism").at(-1).args, { expectedUseExternalOverlay: true, expectedAccount: null });
 });

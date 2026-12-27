@@ -15,8 +15,8 @@ import { classifyLive } from "./lobby-validator.js";
 
 /**
  * @param {Function} invoke
- * @param {{ onChange?: () => void, account?: () => string | null }} [opts] `account`: the id of
- *   the account the window shows (launch-choices.js)
+ * @param {{ onChange?: () => void, account?: () => string | null | Promise<string | null> }} [opts] `account`:
+ *   the id of the account the window shows (launch-choices.js)
  */
 export function createLaunchController(invoke, { onChange, account = () => null } = {}) {
   let operationGen = 0;
@@ -158,7 +158,7 @@ export function createLaunchController(invoke, { onChange, account = () => null 
     const gen = ++operationGen;
     notify();
     try {
-      const reply = await launchPrism(invoke, confirmedOverlay, account());
+      const reply = await launchPrism(invoke, confirmedOverlay, await account());
       if (gen !== operationGen) return;
       launchBusy = false;
       if (reply.status === "launched") {
@@ -249,6 +249,13 @@ export function createLaunchController(invoke, { onChange, account = () => null 
         launchKind,
         classifyLive,
       };
+    },
+    /** Another account was picked: what the last launch was refused for is over. */
+    clearRefusal() {
+      if (refusal == null) return;
+      refusal = null;
+      prefError = null;
+      notify();
     },
     settleLaunchPhase() {
       launchPhase = "done";

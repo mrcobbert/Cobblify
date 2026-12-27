@@ -46,9 +46,9 @@ const app = await bootWindow({ replies });
 const { el, waitFor, tick, countCalls } = app;
 const home = el("app");
 const $ = (s) => home.querySelector(s);
-const hero = () => $("#main .hero");
+const hero = () => $("#go .hero");
 
-await waitFor(() => $('#main [data-act="play"]') != null, { label: "the ready home" });
+await waitFor(() => $('#go [data-act="play"]') != null, { label: "the ready home" });
 
 /** Press the home's main key and answer the launch with a launched reply. */
 async function launch(generation) {
@@ -78,7 +78,7 @@ test("settled, then the didn't-load verdict: no quit, home shows Cobblify didn't
     label: "Try again",
     timeout: 3000,
   });
-  assert.equal($("#main .heros .under.wait")?.textContent.trim(), "Cobblify didn't load");
+  assert.equal($("#why .ntag")?.textContent.trim(), "Cobblify didn't load");
   await tick(700);
   assert.equal(countCalls("quit_app"), 0, "the outcome is shown, the launcher stays open");
 });
@@ -98,7 +98,7 @@ test("settled without loaded never quits; loaded quits exactly once", async () =
 test("a confirmed launch stays home through unavailable and snapshot polls, with no pre-game screen, and quits on loaded", async () => {
   // home again: the last session's game ends
   replies.lobby_state = () => ({ kind: "session_ended", reason: "game_session_ended" });
-  await waitFor(() => $('#main [data-act="play"]') != null, { label: "home", timeout: 3000 });
+  await waitFor(() => $('#go [data-act="play"]') != null, { label: "home", timeout: 3000 });
   replies.lobby_state = () => ({ kind: "unavailable" });
   progressReply = () => ({ stage: "prism_fired", percent: 10 });
   const quits = countCalls("quit_app");

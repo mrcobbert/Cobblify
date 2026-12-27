@@ -28,7 +28,7 @@ const { el, waitFor, document } = await bootWindow({ replies });
 test("the board's header shows the Preview tag on the dev channel, as home does", async () => {
   await waitFor(() => !el("dash-dev").hidden, { label: "the board's dev tag" });
   assert.equal(el("dash-dev").textContent, "Preview");
-  assert.ok(el("app").querySelector(".brand .tag.dev"), "home shows it too");
+  assert.equal(el("pv").hidden, false, "home shows it too");
 });
 
 test("macOS lets the sheet reach the window top, reserving the native bar only for main content", () => {
@@ -50,10 +50,11 @@ test("Preview updates keeps home and dashboard badges synchronized with the sele
   assert.equal(toggle.getAttribute("aria-label"), "Preview updates");
   toggle.click();
   await waitFor(() => el("dash-dev").hidden && !toggle.disabled, { label: "stable channel badges" });
-  assert.equal(el("app").querySelector(".brand .tag.dev"), null);
+  assert.equal(el("pv").hidden, true);
   toggle.click();
   await waitFor(() => !el("dash-dev").hidden && !toggle.disabled, { label: "preview channel badges" });
-  assert.equal(el("app").querySelector(".brand .tag.dev").textContent, "Preview");
+  assert.equal(el("pv").hidden, false);
+  assert.equal(el("pv").textContent, "Preview");
 });
 
 test("the top of the window moves it: the title-bar band on home, the band above the board, the settings header", async () => {
@@ -65,7 +66,8 @@ test("the top of the window moves it: the title-bar band on home, the band above
   const css = readFileSync(new URL("./ui/app.css", import.meta.url), "utf8");
   assert.match(css, /\.tbar\{[^}]*height:var\(--window-top-inset/, "as high as the band #main leaves");
   const z = (rule) => Number(css.match(new RegExp(`${rule}\\{[^}]*z-index:(\\d+)`))[1]);
-  assert.ok(z("\\.tbar") > z("\\.col") && z("\\.tbar") > z("\\.home \\.art"), "above the island and Launch's column");
+  const parts = readFileSync(new URL("./ui/parts.css", import.meta.url), "utf8");
+  assert.ok(z("\\.tbar") > Number(parts.match(/\.go\{[^}]*z-index:(\d+)/)[1]), "above the island and Launch");
   assert.ok(z("\\.tbar") < z("\\.sheet"), "under the settings sheet, so its close key still clicks");
 
   el("app").querySelector(".gear").click();

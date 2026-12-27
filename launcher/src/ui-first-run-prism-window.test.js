@@ -36,8 +36,10 @@ const app = await bootWindow({ replies });
 const { el, waitFor, tick, calls, emit } = app;
 const home = el("app");
 const $ = (s) => home.querySelector(s);
-const hero = () => $("#main .heros .hero");
-const said = () => $("#main .sr")?.textContent ?? "";
+const hero = () => $("#go .hero");
+/** The bar on the key: its label and percent, as read out. */
+const bar = () => $("#go .hero.prog")?.getAttribute("aria-label") ?? "";
+const said = () => $("#said").textContent ?? "";
 const callsOf = (cmd) => calls.filter((c) => c.command === cmd);
 
 await waitFor(() => hero()?.dataset.act === "setup-prism", { label: "Set up Prism" });
@@ -45,7 +47,6 @@ await waitFor(() => hero()?.dataset.act === "setup-prism", { label: "Set up Pris
 test("Prism installed: Set up Prism with no download mark, and no What's New on a first run after an update", async () => {
   assert.equal(said(), "Set up Cobblify in Prism Launcher.");
   assert.equal(hero().textContent.trim(), "Set up Prism");
-  assert.equal($("#main .heros .under"), null, "nothing to download");
   await tick(30);
   assert.equal($(".modal"), null);
 });
@@ -56,16 +57,15 @@ test("Prism: setup begins at once, with no instance pick, and the column leaves 
   assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "prism" });
   assert.equal(callsOf("get_launcher").length, 0, "no download page");
   assert.equal($('#main [role="radiogroup"]'), null, "no pick");
-  await waitFor(() => $("#main .hero.slim") != null, { label: "the slim bar" });
-  assert.equal($(".body.home.solo"), null);
-  assert.equal($("#main .hero.slim").getAttribute("aria-label"), "Setting up Prism");
+  await waitFor(() => bar() === "Setting up Prism, 4 percent", { label: "the bar" });
 });
 
-test("Prism's sign-in stop: Sign in to Prism + Open, which opens Prism", async () => {
+test("Prism's sign-in stop: Sign in to Prism over Open Prism, which opens it", async () => {
   emit("setup://progress", { gen, kind: "prism", check: 2, phase: "stop", stop: "signin" });
-  await waitFor(() => $("#main .hero.slim")?.getAttribute("aria-label") === "Sign in to Prism", { label: "the stop" });
+  await waitFor(() => $("#why .ntag")?.textContent.trim() === "Sign in to Prism", { label: "the stop" });
+  assert.equal(hero().textContent.trim(), "Open Prism");
   assert.equal(said(), "Sign in to Prism. Prism has no Microsoft account on this computer yet.");
-  $('#main .under [data-act="open-client"]').click();
+  hero().click();
   await waitFor(() => callsOf("open_launcher").length === 1, { label: "Prism opened" });
   assert.deepEqual(callsOf("open_launcher")[0].args, { kind: "prism" });
 });

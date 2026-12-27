@@ -14,6 +14,8 @@ function rig(opts = {}) {
   const choices = createLaunchChoices(invoke, { onChange: () => (changes += 1), ...opts });
   return { calls, choices, changes: () => changes };
 }
+/** Saves wait for each other, so a command goes out a moment after the choice. */
+const soon = () => new Promise((r) => setImmediate(r));
 async function ready() {
   const r = rig();
   const reads = [r.choices.refreshAccounts(), r.choices.refreshGame()];
@@ -35,6 +37,7 @@ test("nobody is named until the accounts are read", async () => {
 test("a pick shows at once and stays when it is stored", async () => {
   const { choices, calls } = await ready();
   const done = choices.pick("b");
+  await soon();
   assert.equal(choices.me(), "b");
   assert.deepEqual([calls[0].cmd, calls[0].args], ["pick_account", { id: "b" }]);
   calls[0].ok({ ...LIST, me: "b" });
@@ -48,6 +51,7 @@ test("a pick shows at once and stays when it is stored", async () => {
 test("a pick that is not stored goes back, and a gone account reads the list again", async () => {
   const { choices, calls } = await ready();
   const done = choices.pick("b");
+  await soon();
   calls[0].no("account_gone");
   assert.equal(await done, false);
   assert.equal(choices.me(), "a");
@@ -59,6 +63,7 @@ test("an answer from before a pick never undoes it", async () => {
   const { choices, calls } = await ready();
   const read = choices.refreshAccounts();
   const done = choices.pick("b");
+  await soon();
   calls[0].ok(LIST);
   await read;
   assert.equal(choices.me(), "b");
@@ -70,11 +75,13 @@ test("an answer from before a pick never undoes it", async () => {
 test("memory and full screen show at once, and go back when refused", async () => {
   const { choices, calls } = await ready();
   const six = choices.setMemory(6);
+  await soon();
   assert.equal(choices.getState().game.memory.gb, 6);
   assert.deepEqual([calls[0].cmd, calls[0].args], ["set_memory", { gb: 6 }]);
   calls[0].ok({ ...GAME, memory: { ...GAME.memory, gb: 6 } });
   assert.equal(await six, true);
   const full = choices.setFullScreen(true);
+  await soon();
   assert.equal(choices.getState().game.fullScreen, true);
   assert.deepEqual([calls[1].cmd, calls[1].args], ["set_full_screen", { on: true }]);
   calls[1].no("game_running");
@@ -113,4 +120,43 @@ test("after Add account the list is read every 2 s for 5 minutes, then never", (
   choices.watchForNew();
   choices.stopWatching();
   assert.equal(next, null);
+});
+
+test("choices are stored one after the other, and a launch waits for them and for the first read", async () => {
+  const { choices, calls } = rig();
+  let free = false;
+  const settled = choices.settled().then(() => (free = true));
+  await soon();
+  assert.deepEqual(calls.map((c) => c.cmd), ["accounts"], "a launch before anyone read the accounts reads them");
+  assert.equal(free, false);
+  calls[0].ok(LIST);
+  await settled;
+
+  const r = await ready();
+  free = false;
+  const six = r.choices.setMemory(6), pick = r.choices.pick("b"), again = r.choices.settled().then(() => (free = true));
+  await soon();
+  assert.deepEqual(r.calls.map((c) => c.cmd), ["set_memory"], "one at a time");
+  r.calls[0].no("busy");
+  assert.equal(await six, false);
+  await soon();
+  assert.equal(free, false);
+  r.calls.find((c) => c.cmd === "pick_account").ok({ ...LIST, me: "b" });
+  await Promise.all([pick, again]);
+  assert.equal(r.choices.me(), "b", "the refused memory did not hold up the pick");
+});
+
+test("a refused choice goes back to what is stored", async () => {
+  const { choices, calls } = await ready();
+  const six = choices.setMemory(6), seven = choices.setMemory(7);
+  await soon();
+  calls[0].no("busy");
+  await six;
+  await soon();
+  calls[1].no("busy");
+  await seven;
+  assert.equal(calls[2].cmd, "game_settings");
+  calls[2].ok(GAME);
+  await soon();
+  assert.equal(choices.getState().game.memory.gb, 4);
 });

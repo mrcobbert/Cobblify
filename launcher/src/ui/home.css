@@ -1,0 +1,27 @@
+/* the end of Launch: a white cell with your face and a small arrow that points where the row opens */
+.key.who{--acc:var(--key);--acc-hl:var(--key-hl);--acc-ln:var(--key-ln);--acc-dp:var(--key-dp);--acc-sh:var(--key-sh);--acc-sh2:var(--key-sh2);
+  display:flex;gap:calc(2*var(--su));width:calc(32*var(--su));height:calc(24*var(--su));padding:calc(3*var(--su)) 0 0 calc(3*var(--su));justify-content:flex-start}
+.key.who.dn,.key.who:active:not(:disabled):not(.static){height:calc(22*var(--su));margin-top:calc(2*var(--su));padding-top:calc(3*var(--su))}
+.who img,.who .noface{display:block;flex:none;margin:calc(2*var(--su)) calc(2*var(--su)) 0;width:calc(12*var(--su));height:calc(12*var(--su));image-rendering:pixelated}
+.noface{background:#646464}
+/* seven wide, four high, in whole su */
+.who .car{flex:none;width:calc(7*var(--su));height:calc(4*var(--su));margin-top:calc(6*var(--su));}
+.who .car svg{display:block}
+/* the accounts: a face and a name on every row, as wide as Launch, hanging under it */
+.alist{width:calc(157*var(--su));background:var(--ground);border:var(--ln) solid #000}
+
+.ascroll{height:calc(var(--rh)*var(--n)*var(--su));overflow-y:auto;overscroll-behavior:contain}
+.arow{display:flex;align-items:flex-start;gap:calc(6*var(--su));width:100%;height:calc(var(--rh,16)*var(--su));padding:calc((var(--rh,16) - 8)*var(--su)/2) calc(6*var(--su)) 0 calc(7*var(--su));line-height:var(--row-line);color:var(--hi);text-align:left;background:none;border:0}
+/* as tall as the name beside it, like the game's Tab list. The edge keeps a black skin from vanishing into the list */
+.arow :is(img,.noface){flex:none;display:block;width:calc(8*var(--su));height:calc(8*var(--su));image-rendering:pixelated;box-shadow:0 0 0 var(--ln) var(--edge)}
+.arow:hover,.arow:focus-visible{background:var(--face)}
+.arow.on{background:var(--pit);box-shadow:inset var(--ln2) 0 0 var(--acc)}
+.arow:focus-visible{outline-offset:calc(-1*var(--su))!important}
+.arow.add{height:calc(16*var(--su));padding-top:calc(4*var(--su));color:var(--mid);box-shadow:0 calc(-1*var(--ln)) 0 #000}
+.arow.add:hover,.arow.add:focus-visible{color:var(--hi)}
+.arow.add .nm{margin-top:0}
+.arow.add svg{flex:none;margin:0 var(--su) 0 0; /* its picture is 7 wide, a head 8: the words start in one column */width:calc(8*var(--su));overflow:visible}
+.ascroll::-webkit-scrollbar{width:calc(4*var(--su))}
+.ascroll::-webkit-scrollbar-track{background:var(--band)}
+.ascroll::-webkit-scrollbar-thumb{background:var(--thumb);border:var(--ln) solid #000}
+.piece:focus-within{z-index:2}

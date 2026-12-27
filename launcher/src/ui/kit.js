@@ -13,7 +13,7 @@ function unlin(x) {
   x = Math.min(1, Math.max(0, x));
   return Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055));
 }
-function toLab(hex) {
+export function toLab(hex) {
   const n = parseInt(hex.slice(1), 16), r = lin((n >> 16) & 255), g = lin((n >> 8) & 255), b = lin(n & 255);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
     m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
@@ -101,6 +101,21 @@ export function snap(cssTarget, dpr) {
   return Math.max(1, Math.round(cssTarget * d)) / d;
 }
 
+/** The window whose proportions the user likes best (2026-12-26). Everything on home keeps them at every size. */
+export const BEST = { w: 846, h: 491 };
+/** The same for a window that is taller than wide: there the island stands above the keys. 752 = 846 * 8 / 9, so on the line between the two layouts the keys are the same size in both. */
+export const BEST_TALL = { w: 564, h: 752 };
+/** The one question both layouts hang on: under 9 wide to 8 high, or under 640 px wide, the island goes above the keys. Going back takes 2% more, so a hand that shakes on the line changes nothing. */
+let tall = false;
+export function isTall(w, h) { const f = tall ? 1.02 : 1; return (tall = w < 640 * f || w * 8 < h * 9 * f); }
+export const homeScale = (w, h) => { const b = isTall(w, h) ? BEST_TALL : BEST; return Math.min(w / b.w, h / b.h); };
+/** The home window's own unit: 2 CSS px at that size, and in step with the window above it, any fraction, as the island does. Never under 2: the text must stay readable. */
+export const homeSu = (win = window) => Math.max(2, 2 * homeScale(win.innerWidth, win.innerHeight));
+/** Puts it on #app. */
+export function homeUnits(win = window) {
+  const home = win.document.getElementById("app"); if (home) for (const v of ["--su", "--fpx"]) home.style.setProperty(v, homeSu(win) + "px");
+}
+
 /** Sets --su (1 sheet unit, in-game GUI scale 2) and --fpx (1 Minecraft-font pixel) on whole device pixels. */
 export function units(win = window) {
   const root = win.document.documentElement;
@@ -108,6 +123,7 @@ export function units(win = window) {
   root.style.setProperty("--su", snap(2, dpr) + "px");
   root.style.setProperty("--fpx", snap(2, dpr) + "px");
   root.style.setProperty("--dpr", String(dpr));
+  homeUnits(win);
   win.document.dispatchEvent(new win.CustomEvent("cobblify:units"));
 }
 
@@ -140,8 +156,8 @@ export function wordmark(k = 2, opts = {}, dpr = (typeof window !== "undefined" 
   const fill = opts.fill || (mc ? "#FFFFFF" : "#EDEDED");
   const shadow = opts.shadow === false ? null : opts.shadow || (mc ? "#3F3F3F" : "#3B3B3B");
   return (
-    `<svg class="wordmark" viewBox="0 0 64 11" width="${64 * px}" height="${11 * px}" shape-rendering="crispEdges" role="img" aria-label="Cobblify">` +
-    (shadow ? `<path transform="translate(1 1)" fill="${shadow}" d="${WM}"/>` : "") +
+    `<svg class="wordmark" viewBox="0 0 64 11" width="${64 * px}" height="${11 * px}" shape-rendering="crispEdges" role="img" aria-label="Cobblify"${opts.any ? ` data-w="64" data-wm="${WM}"` : ""}>` +
+    (shadow ? `<path data-s="1" transform="translate(1 1)" fill="${shadow}" d="${WM}"/>` : "") +
     `<path fill="${fill}" d="${WM}"/></svg>`
   );
 }

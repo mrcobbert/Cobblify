@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 import { JSDOM, VirtualConsole } from "jsdom";
 
-import { CHECKS, homeModel, sheetModel, stuckAfter } from "./ui/model.js";
+import { CHECKS, homeModel, sheetModel } from "./ui/model.js";
 import { CONNECTION_COPY } from "./connection-view.js";
 
 /**
@@ -23,8 +23,8 @@ import { CONNECTION_COPY } from "./connection-view.js";
 const CHOOSER_WORDS = /choose|client|\badd\b/i;
 /** Every capitalised word any reachable state draws (text, aria-label, title). A new one fails here on purpose. */
 const UI_WORDS = new Set([
-  "Adding", "Auto", "Check", "Checking", "Close", "Cobblify", "Could", "Download", "Downloading", "External", "Game",
-  "In", "Install", "Java", "Launch", "Launcher", "Loading", "Locked", "Looking", "Making", "Microsoft", "Minecraft",
+  "Adding", "Auto", "Check", "Checking", "Close", "Cobblify", "Copy", "Could", "Downloading", "External", "Game", "Get",
+  "Hypixel", "In", "Install", "Java", "Join", "Launch", "Launcher", "Loading", "Looking", "Making", "Microsoft", "Minecraft",
   "Mojang", "Not", "Nothing", "Open", "Opening", "Overlay", "Play", "Preview", "Prism", "Release", "Repair", "Restart",
   "Right", "Set", "Setting", "Settings", "Setup", "Shift", "Sign", "Starting", "The", "Try", "Up", "Update",
   "Updating", "Waiting",
@@ -62,6 +62,7 @@ const LAUNCHES = [
   { kind: "prism", phase: "done", stage: "prism_settled", active: true, inGame: true },
   { outcome: "not_started" },
   { outcome: "not_loaded" },
+  { outcome: "crashed" },
   { prefError: "The previous launch may still be starting - try again in a moment." },
   { prefHealth: "invalid" },
   { prefUncertain: true, prefError: "Could not confirm the save. Try again." },
@@ -104,7 +105,7 @@ function reachableStates() {
     }
     out.push([`${name} fresh`, homeModel({ status, freshSetup: true }), sheetModel({ status })]);
     for (const s of SETUPS) {
-      const setup = { snap: s, stuckAt: stuckAfter(null, s) };
+      const setup = { snap: s };
       out.push([`${name} setup ${JSON.stringify(s)}`, homeModel({ status, setup }), sheetModel({ status, setupActive: true })]);
     }
   }
@@ -117,11 +118,9 @@ test("no home or settings model offers a client chooser or names another client"
   for (const [label, home, sheet] of states) {
     assert.notEqual(home.hero.kind, "setup", `${label}: no Choose Your Setup key`);
     // No list of clients, no menu of them, nothing to add, no instance pick: the home carries exactly these.
-    assert.deepEqual(Object.keys(home).sort(), ["hero", "island", "keys", "launching", "said", "sel", "setup", "solo", "under", "updReady"], label);
-    assert.ok(home.sel == null || home.sel === "prism", `${label}: sel ${home.sel}`);
-    for (const id of [home.under?.id, home.hero.open?.id]) assert.ok(id == null || id === "prism", `${label}: ${id}`);
+    assert.deepEqual(Object.keys(home).sort(), ["blocked", "failed", "hero", "island", "launching", "loading", "reason", "said", "setup"], label);
     // Settings: the overlay, updates, the version and Prism's row; no second client row, no per-client switch.
-    assert.deepEqual(Object.keys(sheet).sort(), ["autoUpdate", "dev", "locked", "overlay", "prism", "reason", "version"], label);
+    assert.deepEqual(Object.keys(sheet).sort(), ["autoUpdate", "dev", "locked", "overlay", "prism", "version"], label);
     for (const m of [home, sheet]) {
       const json = JSON.stringify(m);
       assert.doesNotMatch(json, CHOOSER_WORDS, label);
