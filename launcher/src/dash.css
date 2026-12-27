@@ -96,7 +96,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
+  top: calc(-0.5 * var(--su)); /* the wordmark stands exactly where home's does, and on a whole screen pixel */
   height: calc(24 * var(--su));
   z-index: 6;
   display: flex;
@@ -111,7 +111,13 @@ body {
 .stage .dhdr svg { display: block; margin-top: var(--su); }
 .stage .htitle {
   margin-left: auto;
+  padding-left: calc(8 * var(--su));
   display: flex;
+  /* a window with no room for both keeps the view's name: the sub goes to a second line, which is cut off */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  height: calc(9 * var(--su));
+  overflow: hidden;
   align-items: baseline;
   gap: calc(5 * var(--su));
   white-space: nowrap;

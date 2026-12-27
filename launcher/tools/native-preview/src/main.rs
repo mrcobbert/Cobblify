@@ -50,6 +50,33 @@ fn game_theme(options: tauri::State<Options>) -> Value { json!({"font":options.f
 fn open_info(options: tauri::State<Options>, fixtures: tauri::State<Mutex<Fixtures>>) -> Value {
     json!({"version":"0.18.1-dev.0","updated":options.whats_new && fixtures.lock().unwrap().scene == "home","fresh":false})
 }
+/// Two made-up accounts without skins, and an instance's settings that forget everything.
+#[tauri::command]
+fn accounts() -> Value { json!({"state":"ready","accounts":[{"id":"a","name":"WoolBridger"},{"id":"b","name":"bed_defender"}],"me":"a"}) }
+#[tauri::command]
+fn pick_account(id: String) -> Value {
+    let mut people = accounts();
+    people["me"] = json!(id);
+    people
+}
+#[tauri::command]
+fn game_settings() -> Value { json!({"memory":{"gb":4,"min":2,"max":8,"mark":4,"total":16},"fullScreen":false}) }
+#[tauri::command]
+fn set_memory(gb: u32) -> Value {
+    let mut game = game_settings();
+    game["memory"]["gb"] = json!(gb);
+    game
+}
+#[tauri::command]
+fn set_full_screen(on: bool) -> Value {
+    let mut game = game_settings();
+    game["fullScreen"] = json!(on);
+    game
+}
+#[tauri::command]
+fn copy_report() {}
+#[tauri::command]
+fn open_launcher() {}
 #[tauri::command]
 fn launch_preferences(prefs: tauri::State<Mutex<Preferences>>) -> Value {
     json!({"useExternalOverlay":prefs.lock().unwrap().overlay,"health":"valid"})
@@ -250,6 +277,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             window_top_inset, status, refresh_setup, setup_state, game_theme, open_info,
+            accounts, pick_account, game_settings, set_memory, set_full_screen, copy_report, open_launcher,
             launch_preferences, set_use_external_overlay, update_preferences, set_auto_update,
             set_update_channel, update_status, check_for_update,
             launch_prism, launch_progress, lobby_state, acknowledge_lobby_snapshot,

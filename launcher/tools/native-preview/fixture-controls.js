@@ -8,7 +8,7 @@ window.__COBBLIFY_GUI_TEST__ = { ready: (async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
   };
-  await until(() => document.querySelector('.gear') && document.querySelector('#dash-wm .wordmark'));
+  await until(() => document.querySelector('#gear') && document.querySelector('#dash-wm .wordmark'));
   const scene = await invoke('preview_scene');
   const label = document.createElement('label');
   label.style.cssText = 'position:fixed;bottom:4px;right:6px;z-index:99999;font:11px system-ui;color:#c8d5d2;background:#1a1a1aee;padding:2px 4px';

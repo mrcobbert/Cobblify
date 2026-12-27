@@ -42,7 +42,7 @@ try {
    await page.waitForFunction(()=>window.__islandTargets.some(t=>t.built===0));
    await page.evaluate(()=>document.dispatchEvent(new CustomEvent('cobblify:units')));
   }
-  if(scenario==='skip-with-pointer'){await page.waitForFunction(()=>window.__islandTargets.some(t=>t.intro&&t.built===0));await page.locator('.gear').click();}
+  if(scenario==='skip-with-pointer'){await page.waitForFunction(()=>window.__islandTargets.some(t=>t.intro&&t.built===0));await page.locator('#gear').click();}
   await page.waitForTimeout(3600);
   if(scenario.includes('updated'))await page.locator('.modal').waitFor({timeout:5000});
   const targets=await page.evaluate(()=>window.__islandTargets.filter(t=>t.intro)),start=targets.findIndex(t=>t.built===0),progression=targets.slice(start).filter(t=>!t.hidden).map(t=>t.built);

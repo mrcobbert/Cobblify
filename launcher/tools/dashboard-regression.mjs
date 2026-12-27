@@ -15,8 +15,7 @@ const sample = (page, home = false) => page.evaluate((home) => {
     const r = document.querySelector(selector)?.getBoundingClientRect();
     return r ? { y: r.y, x: r.x, height: r.height, bottom: r.bottom } : null;
   };
-  const header = home ? ".hdr" : ".dhdr";
-  return { mark: rect(`${header} .wordmark`), badge: rect(`${header} .tag.dev`),
+  return { mark: rect(home ? "#home .wm svg" : ".dhdr .wordmark"), badge: rect(home ? "#pv" : ".dhdr .tag.dev"),
     stage: rect("#stage"), board: rect("#dash"), msg: rect("#joining.on .msg"),
     mode: document.querySelector("#dash").dataset.mode };
 }, home);
@@ -41,25 +40,25 @@ const inset = async (page, value) => {
 };
 try {
   for (const dpr of [1, 2]) for (const font of ["minecraft", "modern"]) {
-    for (const viewport of [{ width: 640, height: 480 }, { width: 900, height: 552 }]) {
+    for (const viewport of [{ width: 640, height: 480 }, { width: 846, height: 491 }]) {
       const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, reducedMotion: "reduce" });
       const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
       const url = `${base}/?state=prismReady&update=currentDev&font=${font}`;
       await page.goto(url);
       await page.waitForFunction((font) => document.documentElement.dataset.font === font, font);
-      await page.locator(".hdr .wordmark").waitFor();
+      await page.locator("#home .wm svg").waitFor();
       await page.evaluate(() => document.fonts.ready);
       await inset(page, 32);
       const home = await sample(page, true);
-      assert.equal(await page.locator('.hdr .tag.dev').textContent(), "Preview");
-      await page.locator('.gear').click();
+      assert.equal(await page.locator('#pv').textContent(), "Preview");
+      await page.locator('#gear').click();
       const channel = page.getByRole('switch', { name: 'Preview updates', exact: true });
       await channel.click();
-      await page.waitForFunction(() => document.querySelector('#dash-dev').hidden && !document.querySelector('.hdr .tag.dev'));
+      await page.waitForFunction(() => document.querySelector('#dash-dev').hidden && document.querySelector('#pv').hidden);
       check((await sample(page, true)).mark.y === home.mark.y, 'Channel badge removal cannot move home title');
       await channel.click();
-      await page.waitForFunction(() => !document.querySelector('#dash-dev').hidden && document.querySelector('.hdr .tag.dev'));
+      await page.waitForFunction(() => !document.querySelector('#dash-dev').hidden && !document.querySelector('#pv').hidden);
       check((await sample(page, true)).mark.y === home.mark.y, 'Channel badge insertion cannot move home title');
       for (const ctx of ["disconnected", "lobby", "queueFours", "gameSolo", "gameDoubles", "unsupported"]) {
         await page.goto(`${url}&ctx=${ctx}`);

@@ -21,11 +21,11 @@
   const snapshot = () => ({
     inset: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--window-top-inset")) || 0,
     width: innerWidth, height: innerHeight,
-    main: rect("#main"), wordmark: rect(".wordmark"), art: rect("#art"), island: rect(".isl3d") ?? rect("#isl"),
-    launch: rect(".split"), menu: rect("#client-menu"),
+    home: rect("#home"), wordmark: rect("#home .wm svg"), island: rect(".isl3d"),
+    launch: rect("#go .hero"), list: rect(".alist"),
     sheet: rect("#sheet"), sheetOpen: !!document.querySelector("#sheet.open"),
     appHidden: document.querySelector("#app").hidden,
-    gearExpanded: document.querySelector(".gear")?.getAttribute("aria-expanded"),
+    gearExpanded: document.querySelector("#gear")?.getAttribute("aria-expanded"),
     stageView: document.querySelector("#stage")?.dataset.view,
     modal: !!document.querySelector(".modal"), hidden: document.hidden, focused: document.hasFocus(),
     sheetTransform: getComputedStyle(document.querySelector("#sheet")).transform,
@@ -49,14 +49,14 @@
       await invoke("preview_unavailable");
       return;
     }
-    await until(() => document.querySelector(".gear") && snapshot().island, "ready home");
+    await until(() => document.querySelector(".who") && snapshot().island, "ready home");
     await document.fonts?.ready;
     await pause(3000); // Let the production intro finish before measuring.
     const original = snapshot();
     if (!original.webGL) throw Error("native check requires the real WebGL island; fallback alone is insufficient");
     await report({ phase: "before", ...original });
     for (let cycle = 1; cycle <= 3; cycle++) {
-      document.querySelector(".caret").click();
+      document.querySelector(".who").click();
       await invoke("preview_toggle_fullscreen");
       await until(() => invoke("preview_fullscreen"), "enter fullscreen");
       await pause(1400);
@@ -67,10 +67,10 @@
       const exited = snapshot();
       sameViewport(exited, original);
       equal(exited.inset, original.inset, "restored inset");
-      equal(exited.main.y, original.main.y, "restored main position");
+      equal(exited.home.y, original.home.y, "restored home position");
       equal(exited.wordmark.y, original.wordmark.y, "restored wordmark position");
       equal(exited.island.y, original.island.y, "island returns to original position");
-      if (exited.menu) equal(exited.menu.y - exited.launch.bottom, 4, "client menu stays anchored");
+      if (exited.list && exited.width > exited.height) equal(exited.list.x, exited.launch.x, "the accounts stay under Launch");
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       // Exercise the real native blur/focus bridge, then open Settings while the
       // production 400ms focus refresh is still queued (the original jump trigger).
@@ -80,7 +80,7 @@
         await invoke("preview_unavailable");
         return;
       }
-      const gear = document.querySelector(".gear");
+      const gear = document.querySelector("#gear");
       gear.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, pointerType: "mouse", button: 0 }));
       gear.click();
       const immediate = snapshot();

@@ -167,7 +167,7 @@ export function homeModel({ status, launch = {}, update = {}, setup = null, wait
   // Set up, but its files could not be brought up to date (a game was open, a jar it may not touch, a write that
   // failed): its setup runs again, through the flow and its stops.
   if (target?.state !== "ready") {
-    return { ...shut, reason: { text: "Setup didn't finish" }, hero: { kind: "act", label: "Try again", act: "repair-setup" }, said: "Setup didn't finish. Play waits until setup finishes." };
+    return { ...shut, reason: { text: "Setup didn't finish" }, hero: { kind: "act", label: "Try again", act: "repair-setup" }, said: "Setup didn't finish. Launch waits until setup finishes." };
   }
   // The picked account left Prism: somebody has to be picked before anything starts.
   if (people?.state === "gone") {

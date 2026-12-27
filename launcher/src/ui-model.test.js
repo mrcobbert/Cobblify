@@ -176,7 +176,7 @@ test("a set-up Prism whose files couldn't be updated runs its setup again from T
   assert.deepEqual(m.hero, { kind: "act", label: "Try again", act: "repair-setup" });
   assert.deepEqual(m.reason, { text: "Setup didn't finish" });
   assert.equal(m.island.bed, false, "no bed while Launch cannot run");
-  assert.equal(m.said, "Setup didn't finish. Play waits until setup finishes.");
+  assert.equal(m.said, "Setup didn't finish. Launch waits until setup finishes.");
 });
 
 test("just set up: the ready line", () => {
