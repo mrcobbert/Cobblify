@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod game_settings;
 mod launch;
 mod launch_watch;
 #[cfg(test)]
@@ -933,6 +934,47 @@ async fn pick_account(id: String, session: tauri::State<'_, SessionParts>) -> Re
     .await
 }
 
+fn game_settings_now(home: &Path) -> Result<game_settings::GameSettings, String> {
+    let chosen = preferences::launch_choices(home).map_err(|e| format!("{e:?}"))?.memory_gb;
+    Ok(game_settings::view(chosen, ornithe::saved_root(home).as_deref(), &prism_data()))
+}
+
+/// Memory and full screen as the next launch will have them. Reads only.
+#[tauri::command]
+async fn game_settings() -> Result<game_settings::GameSettings, String> {
+    let home = home()?;
+    tauri::async_runtime::spawn_blocking(move || game_settings_now(&home)).await.map_err(|e| e.to_string())?
+}
+
+/// Stores the memory choice; it reaches Prism's files at the next launch (`game_settings.rs`).
+#[tauri::command]
+async fn set_memory(gb: u32, session: tauri::State<'_, SessionParts>) -> Result<game_settings::GameSettings, String> {
+    let home = home()?;
+    save_choice(&session, move || {
+        if !game_settings::in_range(gb) {
+            return Err("out_of_range".into());
+        }
+        preferences::set_memory_gb(&home, gb)?;
+        game_settings_now(&home)
+    })
+    .await
+}
+
+/// Refused with "game_running" while the instance's game runs: it writes the file itself.
+#[tauri::command]
+async fn set_full_screen(on: bool, session: tauri::State<'_, SessionParts>) -> Result<game_settings::GameSettings, String> {
+    let home = home()?;
+    save_choice(&session, move || {
+        let game_dir = ornithe::saved_game_dir(&home).ok_or("not_set_up")?;
+        if !proc::java_in_dir_scan(&game_dir).pids.is_empty() {
+            return Err("game_running".into());
+        }
+        game_settings::set_full_screen(&game_dir, on)?;
+        game_settings_now(&home)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn lobby_state(session: tauri::State<'_, SessionParts>) -> Result<LobbyPoll, String> {
     let home = home()?;
@@ -1216,6 +1258,7 @@ fn session_guards_block_launch(lobby: &Mutex<LobbySession>) -> bool {
 async fn launch_target(
     kind: LaunchKind,
     expected_use_external_overlay: bool,
+    expected_account: Option<String>,
     session: tauri::State<'_, SessionParts>,
 ) -> Result<LaunchReply, String> {
     let home = home()?;
@@ -1268,7 +1311,7 @@ async fn launch_target(
 
     let watch_home = home.clone();
     let attempt = match tauri::async_runtime::spawn_blocking(move || {
-        launch::launch_with_preflight(&home, kind, expected_use_external_overlay, generation)
+        launch::launch_with_preflight(&home, kind, expected_use_external_overlay, expected_account.as_deref(), generation)
     })
     .await
     {
@@ -1326,6 +1369,7 @@ async fn launch_target(
 #[tauri::command(rename_all = "camelCase")]
 async fn launch_prism(
     expected_use_external_overlay: bool,
+    expected_account: Option<String>,
     session: tauri::State<'_, SessionParts>,
     updater_service: tauri::State<'_, updater::UpdaterService>,
 ) -> Result<LaunchReply, String> {
@@ -1335,7 +1379,7 @@ async fn launch_prism(
             "Install the required Cobblify update before starting another game.".into(),
         ));
     }
-    launch_target(LaunchKind::Prism, expected_use_external_overlay, session).await
+    launch_target(LaunchKind::Prism, expected_use_external_overlay, expected_account, session).await
 }
 
 /// Stepped progress for the launch key, and the launch's outcome. Stats the game's log (Fabric's
@@ -2540,6 +2584,9 @@ fn main() {
             set_use_external_overlay,
             accounts,
             pick_account,
+            game_settings,
+            set_memory,
+            set_full_screen,
             set_auto_update,
             set_update_channel,
             updater::update_status,

@@ -42,7 +42,7 @@ test("invoke uses exact wire keys", async () => {
   assert.deepEqual(calls[0].args, { enabled: false });
   assert.equal(calls[1].cmd, CMD.launchPrism);
   assert.equal(calls[1].cmd, "launch_prism");
-  assert.deepEqual(calls[1].args, { expectedUseExternalOverlay: true });
+  assert.deepEqual(calls[1].args, { expectedUseExternalOverlay: true, expectedAccount: null });
   assert.equal(calls[2].cmd, CMD.resetSessionEnd);
   assert.equal(calls[2].args, undefined);
   assert.equal(calls[3].cmd, CMD.quitApp);
@@ -53,7 +53,7 @@ test("invoke uses exact wire keys", async () => {
   assert.equal(calls[5].args, undefined);
 });
 
-test("the launch command carries only the External Overlay check, and no other client is on the wire", () => {
+test("the launch command carries the External Overlay and account checks, and no other client is on the wire", () => {
   assert.deepEqual(Object.keys(CMD).filter((k) => /^launch[A-Z]/.test(k) && k !== "launchPreferences" && k !== "launchProgress"), ["launchPrism"]);
   for (const name of Object.values(CMD)) assert.match(name, /^[a-z_]+$/);
   // The instance pick and the per-client folder and version commands are gone.
@@ -87,8 +87,8 @@ test("Prism's names on the wire: the launch command and the kind", async () => {
   assert.equal(CMD.launchPrism, "launch_prism");
   const calls = [];
   const invoke = async (cmd, args) => calls.push({ cmd, args });
-  await launchPrism(invoke, false);
-  assert.deepEqual(calls, [{ cmd: "launch_prism", args: { expectedUseExternalOverlay: false } }]);
+  await launchPrism(invoke, false, "0123");
+  assert.deepEqual(calls, [{ cmd: "launch_prism", args: { expectedUseExternalOverlay: false, expectedAccount: "0123" } }]);
 });
 
 test("the backend names Prism's one target, setup and stages \"prism\"", () => {

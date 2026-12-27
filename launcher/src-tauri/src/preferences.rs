@@ -304,12 +304,14 @@ impl LockedPrefs {
         }
     }
 
-    /// What the player chose for launches. A file that cannot be read has no choices: the launch
-    /// itself refuses such a file (`read_strict`).
-    pub(crate) fn read_choices(&self) -> LaunchChoices {
-        read_doc(&pref_path(&self.home))
-            .map(|doc| LaunchChoices { account: doc.account, memory_gb: doc.memory_gb })
-            .unwrap_or_default()
+    /// What the player chose for launches; `Err` when the file is there and cannot be read, so
+    /// that a launch never takes "unreadable" for "nobody picked".
+    pub(crate) fn read_choices(&self) -> Result<LaunchChoices, String> {
+        match read_doc(&pref_path(&self.home)) {
+            Ok(doc) => Ok(LaunchChoices { account: doc.account, memory_gb: doc.memory_gb }),
+            Err(ReadOutcome::Missing) => Ok(LaunchChoices::default()),
+            Err(ReadOutcome::Invalid(msg)) => Err(msg),
+        }
     }
 
     /// Saves one launch choice, preserving every other key. `Err` when it is not on disk.
@@ -509,8 +511,13 @@ pub fn set_update_channel(
     Ok(locked.write_update_channel(channel))
 }
 
+/// The choices to show: from a broken file whatever can still be read (a launch refuses it).
 pub fn launch_choices(home: &Path) -> Result<LaunchChoices, PreferenceReadError> {
-    Ok(LockedPrefs::acquire(home)?.read_choices())
+    let locked = LockedPrefs::acquire(home)?;
+    Ok(locked.read_choices().unwrap_or_else(|_| {
+        let doc = read_fields_lenient(&pref_path(&locked.home));
+        LaunchChoices { account: doc.account, memory_gb: doc.memory_gb }
+    }))
 }
 
 pub fn set_account(home: &Path, id: &str) -> Result<(), String> {

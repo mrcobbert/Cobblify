@@ -97,10 +97,11 @@ pub fn who(read: &Read, picked: Option<&str>) -> Who {
     if let Some(picked) = picked {
         return accounts.iter().filter(|a| a.id.as_deref() == Some(picked)).find_map(named).unwrap_or(Who::Gone);
     }
-    if let Some(active) = accounts.iter().find(|a| a.active) {
-        if let Some((id, _)) = playable(active) {
-            return named(active).unwrap_or(Who::Account { id: id.into(), profile: None });
-        }
+    if let Some(active) = accounts.iter().find(|a| a.active && a.online && a.owns) {
+        return match playable(active) {
+            Some((id, _)) => named(active).unwrap_or(Who::Account { id: id.into(), profile: None }),
+            None => Who::Prism,
+        };
     }
     accounts.iter().find_map(named).unwrap_or(Who::Prism)
 }
@@ -210,6 +211,8 @@ mod tests {
         for read in [file(&[]), file(&[offline(C, "Three")]), Read::Missing, Read::Unreadable] {
             assert_eq!(who(&read, None), Who::Prism, "as before: Prism decides");
         }
+        let odd = file(&[account(A, "One", false), account("no id", "Two", true)]);
+        assert_eq!(who(&odd, None), Who::Prism, "an active account we cannot name is still Prism's own choice");
     }
 
     #[test]

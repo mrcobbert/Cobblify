@@ -445,6 +445,24 @@ pub fn prism_exe_for(instance_root: Option<&Path>) -> PathBuf {
     prism_exe()
 }
 
+/// The data folder of the Prism at `exe` (`prism_exe_for`): the one whose accounts it launches.
+pub fn data_of(exe: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        windows_data_dir(
+            Some(exe),
+            std::env::var_os("APPDATA").map(PathBuf::from).as_deref(),
+            std::env::var_os("PRISMLAUNCHER_DATA_DIR"),
+        )
+        .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        Env::from_process().and_then(|env| env.prism_data()).unwrap_or_default()
+    }
+}
+
 pub fn prism_installed() -> bool {
     prism_exe().is_file()
 }
@@ -642,31 +660,27 @@ pub fn ini_value(v: &str) -> String {
     out
 }
 
-/// Sets `keys` in the `[General]` section of an existing cfg file, keeping every other
-/// line as it is, and writes it atomically (temp file in the same folder, then rename).
+/// Sets `keys` in the `[General]` section of an existing cfg file and writes it atomically
+/// (temp file in the same folder, then rename). No other byte changes: every line keeps its own
+/// ending, and a missing newline at the end of the file stays missing.
 pub fn set_ini_keys(path: &Path, keys: &[(&str, &str)]) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    // Each line with its ending.
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+    let is_header = |l: &String| l.trim().starts_with('[') && l.trim().ends_with(']');
     // The [General] section's line range; a file without sections is all "General".
-    let has_sections = lines.iter().any(|l| {
-        let t = l.trim();
-        t.starts_with('[') && t.ends_with(']')
-    });
-    let (start, mut end) = if has_sections {
-        match lines
-            .iter()
-            .position(|l| l.trim().eq_ignore_ascii_case("[General]"))
-        {
+    let (start, mut end) = if lines.iter().any(is_header) {
+        match lines.iter().position(|l| l.trim().eq_ignore_ascii_case("[General]")) {
             Some(header) => {
                 let end = lines[header + 1..]
                     .iter()
-                    .position(|l| l.trim().starts_with('['))
-                    .map(|i| header + 1 + i)
-                    .unwrap_or(lines.len());
+                    .position(is_header)
+                    .map_or(lines.len(), |i| header + 1 + i);
                 (header + 1, end)
             }
             None => {
-                lines.insert(0, "[General]".to_string());
+                lines.insert(0, format!("[General]{newline}"));
                 (1, 1)
             }
         }
@@ -678,7 +692,9 @@ pub fn set_ini_keys(path: &Path, keys: &[(&str, &str)]) -> Result<(), String> {
         let matches = |l: &String| l.split_once('=').is_some_and(|(k, _)| k.trim() == *key);
         match lines[start..end].iter().position(matches) {
             Some(i) => {
-                lines[start + i] = line;
+                let old = &lines[start + i];
+                let ending = &old[old.trim_end_matches(['\r', '\n']).len()..];
+                lines[start + i] = format!("{line}{ending}");
                 // Drop any later duplicate of the key in the section.
                 let mut j = start + i + 1;
                 while j < end {
@@ -696,14 +712,19 @@ pub fn set_ini_keys(path: &Path, keys: &[(&str, &str)]) -> Result<(), String> {
                 while at > start && lines[at - 1].trim().is_empty() {
                     at -= 1;
                 }
-                lines.insert(at, line);
+                match at.checked_sub(1).map(|i| &mut lines[i]).filter(|l| !l.ends_with('\n')) {
+                    // The file ends without a newline, and still does.
+                    Some(last) => {
+                        last.push_str(newline);
+                        lines.insert(at, line);
+                    }
+                    None => lines.insert(at, format!("{line}{newline}")),
+                }
                 end += 1;
             }
         }
     }
-    let mut out = lines.join("\n");
-    out.push('\n');
-    write_atomic(path, out.as_bytes())
+    write_atomic(path, lines.concat().as_bytes())
 }
 
 /// Temp file beside `path`, then rename over it.
@@ -1237,6 +1258,27 @@ pub(crate) mod tests {
         );
         let leftovers: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert_eq!(leftovers.len(), 1, "no temp file left");
+    }
+
+    #[test]
+    fn set_ini_keys_keeps_every_other_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("instance.cfg");
+        for (before, after) in [
+            ("[General]\na=1\nk=0", "[General]\na=1\nk=9"),
+            ("[General]\na=1", "[General]\na=1\nk=9"),
+            ("[General]\r\na=1\r\n", "[General]\r\na=1\r\nk=9\r\n"),
+            ("[General]\r\nk=0\r\nb=2\n", "[General]\r\nk=9\r\nb=2\n"),
+            ("[General]\nk=0\nk=1\nb=[2]\n", "[General]\nk=9\nb=[2]\n"),
+            ("[General]\nb=1\n[list\nk=0\n", "[General]\nb=1\n[list\nk=9\n"),
+            ("[UI]\r\nk=0", "[General]\r\nk=9\r\n[UI]\r\nk=0"),
+            ("a=1\n", "a=1\nk=9\n"),
+            ("", "k=9\n"),
+        ] {
+            fs::write(&cfg, before).unwrap();
+            set_ini_keys(&cfg, &[("k", "9")]).unwrap();
+            assert_eq!(fs::read_to_string(&cfg).unwrap(), after, "{before:?}");
+        }
     }
 
     #[test]

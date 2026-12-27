@@ -18,6 +18,13 @@ use std::path::{Path, PathBuf};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
+/// The computer's memory in bytes.
+pub fn computer_memory() -> u64 {
+    let mut system = System::new();
+    system.refresh_memory();
+    system.total_memory()
+}
+
 /// The default process snapshot shape: executable path only. The scan path
 /// additionally refreshes the owning user (`scan_snapshot`) - and nothing
 /// else, ever: argv carries the game's live access token (see the module

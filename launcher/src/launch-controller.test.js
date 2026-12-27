@@ -618,3 +618,26 @@ test("a second launch after reset uses the fresh backend generation", async () =
   assert.equal(st.launchGen, 6, "fresh generation adopted end to end");
   assert.equal(st.activeOutcome?.action, "game_launch_requested");
 });
+
+test("a launch names the account shown, and a refusal keeps its code until the next try", async () => {
+  const sent = [];
+  let reply = { status: "rejected", code: "account_gone", preferences: { useExternalOverlay: true, health: "valid" } };
+  const invoke = fakeInvoke({
+    ...baseHandlers,
+    [CMD.launchPrism]: (args) => {
+      sent.push(args?.expectedAccount);
+      return reply;
+    },
+  });
+  let me = "a1";
+  const ctrl = createLaunchController(invoke, { account: () => me });
+  await ctrl.refreshPreferences();
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
+  assert.equal(ctrl.getState().refusal, "account_gone");
+  assert.equal(ctrl.getState().launchPhase, "idle");
+  me = null;
+  reply = { status: "launched", generation: 1, outcome: { useExternalOverlay: true, action: "game_launch_requested" } };
+  await ctrl.launch("prism", { onLaunchReply() {}, onProgressStart() {} });
+  assert.equal(ctrl.getState().refusal, null);
+  assert.deepEqual(sent, ["a1", null]);
+});

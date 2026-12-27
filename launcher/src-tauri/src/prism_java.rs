@@ -91,7 +91,7 @@ pub enum Plan {
 }
 
 /// QVariant's string-to-bool: false for "", "0" and "false" (any case), true otherwise.
-fn qt_bool(v: &str) -> bool {
+pub fn qt_bool(v: &str) -> bool {
     let v = v.trim();
     !(v.is_empty() || v == "0" || v.eq_ignore_ascii_case("false"))
 }

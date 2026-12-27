@@ -164,5 +164,5 @@ test("Cobblify didn't load: the launch ends on home with Try again, released thr
   assert.equal(row.querySelector(".key"), null, "with nothing to press");
   assert.equal($("#main .sr").textContent, "Cobblify didn't load. Minecraft started without Cobblify.");
   assert.equal(calls.some((c) => c.command === "launch_prism" && "expectedAutoJoinHypixel" in (c.args ?? {})), false);
-  assert.deepEqual(calls.filter((c) => c.command === "launch_prism").at(-1).args, { expectedUseExternalOverlay: true });
+  assert.deepEqual(calls.filter((c) => c.command === "launch_prism").at(-1).args, { expectedUseExternalOverlay: true, expectedAccount: null });
 });

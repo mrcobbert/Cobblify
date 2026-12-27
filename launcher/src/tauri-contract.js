@@ -7,6 +7,9 @@ export const CMD = {
   setUseExternalOverlay: "set_use_external_overlay",
   accounts: "accounts",
   pickAccount: "pick_account",
+  gameSettings: "game_settings",
+  setMemory: "set_memory",
+  setFullScreen: "set_full_screen",
   launchPrism: "launch_prism",
   lobbyState: "lobby_state",
   acknowledgeLobbySnapshot: "acknowledge_lobby_snapshot",
@@ -95,6 +98,23 @@ export function pickAccount(invoke, id) {
   return invoke(CMD.pickAccount, { id });
 }
 
+/**
+ * What the next launch gets: `{ memory: { gb, min, max, mark, total }, fullScreen }`, all in
+ * whole GB; `fullScreen` is null while Cobblify has no instance. The setters reply the same.
+ */
+export function gameSettings(invoke) {
+  return invoke(CMD.gameSettings);
+}
+
+export function setMemory(invoke, gb) {
+  return invoke(CMD.setMemory, { gb });
+}
+
+/** Rejects with "game_running" while the game runs: it writes that file itself. */
+export function setFullScreen(invoke, on) {
+  return invoke(CMD.setFullScreen, { on });
+}
+
 export function updatePreferences(invoke) {
   return invoke(CMD.updatePreferences);
 }
@@ -123,11 +143,12 @@ export function installUpdate(invoke) { return invoke(CMD.installUpdate); }
 export function deferUpdate(invoke) { return invoke(CMD.deferUpdate); }
 
 /**
- * Launches never join a server: Prism starts with `--launch <id>` only. The player joins
- * Hypixel themselves.
+ * Launches never join a server: Prism starts with `--launch <id>`, and `--profile <name>` for
+ * the account. The player joins Hypixel themselves. `expectedAccount` is the id the window
+ * shows, or null; when it is not who would play, the launch is refused ("account_changed").
  */
-export function launchPrism(invoke, expectedUseExternalOverlay) {
-  return invoke(CMD.launchPrism, { expectedUseExternalOverlay });
+export function launchPrism(invoke, expectedUseExternalOverlay, expectedAccount = null) {
+  return invoke(CMD.launchPrism, { expectedUseExternalOverlay, expectedAccount });
 }
 
 export function resetSessionEnd(invoke) {

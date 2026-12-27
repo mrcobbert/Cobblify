@@ -8,6 +8,7 @@ import { PREVIEW_LOBBY } from "./board-fixtures.js";
 import { PREVIEW_UPDATE, resolvePreviewUpdate } from "./update-fixtures.js";
 import { createConnectionModel } from "./connection-state.js";
 import { createConnectionShell } from "./connection-shell.js";
+import { createLaunchChoices } from "./launch-choices.js";
 import { createLaunchController } from "./launch-controller.js";
 import { createOverlayExit } from "./overlay-exit.js";
 import { createSessionReset } from "./session-reset.js";
@@ -771,8 +772,10 @@ const connectionShell = createConnectionShell({
   },
 });
 
+const launchChoices = createLaunchChoices(invoke, { onChange: () => refreshUi() });
 const launchController = createLaunchController(invoke, {
   onChange: () => refreshUi(),
+  account: launchChoices.me,
 });
 const updateController = createUpdateController(invoke, { onChange: () => refreshUi() });
 
@@ -978,7 +981,11 @@ function startLaunch({ retry = false } = {}) {
   launchOutcome = null;
   freshSetup = false;
   const run = retry ? launchController.tryAgainLaunch(kind, launchHooks) : launchController.launch(kind, launchHooks);
-  return run.finally(releaseRefreshUnlessLive);
+  return run.finally(() => {
+    releaseRefreshUnlessLive();
+    // The list shown is not the one the launch found.
+    if (/^account/.test(launchController.getState().refusal ?? "")) launchChoices.refreshAccounts();
+  });
 }
 
 /**
@@ -1167,7 +1174,11 @@ const bootParams = new URLSearchParams(location.search);
 
 function afterStatus(status) {
   setStatus(status);
-  if (!previewing) launchController.refreshPreferences();
+  if (!previewing) {
+    launchController.refreshPreferences();
+    launchChoices.refreshAccounts();
+    launchChoices.refreshGame();
+  }
   if (!previewing) return;
   const ctx = bootParams.get("ctx");
   if (ctx === "disconnected") {
@@ -1273,5 +1284,8 @@ if (!previewing) {
     if (!lostFocus) return;
     lostFocus = false;
     scheduleRefresh();
+    // Prism may have been in front, with its accounts and settings.
+    launchChoices.refreshAccounts();
+    launchChoices.refreshGame();
   });
 }
