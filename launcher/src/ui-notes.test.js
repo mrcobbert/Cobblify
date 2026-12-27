@@ -23,6 +23,10 @@ test("the bundled notes are well formed and newest first", () => {
   assert.deepEqual([...dates].sort().reverse(), dates, "dates run newest first");
 });
 
+test("the notes call the Preview updates setting by its name", () => {
+  assert.doesNotMatch(JSON.stringify(NOTES), /test dev builds/i);
+});
+
 test("a next or dev build reads its release's note", () => {
   assert.equal(baseVersion("0.18.0-next.3"), "0.18.0");
   assert.equal(noteFor(NOTES, "0.18.0-next.3").version, "0.18.0");

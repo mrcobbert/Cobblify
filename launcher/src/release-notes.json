@@ -90,7 +90,7 @@
     "date": "2026-12-26",
     "sections": [
       ["Changes", [
-        "Updates are checked more strictly: a launcher that has not ticked Test dev builds never takes one, and a download can never grow past its expected size.",
+        "Updates are checked more strictly: a launcher that has not ticked Preview updates never takes one, and a download can never grow past its expected size.",
         "Stats and tags keep coming at a steady pace for everyone when one player sends a flood of lookups.",
         "/cobblify urchinkey now says when the key is set on the stats server and cannot be changed from the game."
       ]],

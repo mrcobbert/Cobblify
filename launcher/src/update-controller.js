@@ -108,7 +108,7 @@ export function createUpdateController(invoke, deps = {}) {
   }
 
   /**
-   * The "Test dev builds" checkbox. Saving the channel is enough for the next
+   * The "Preview updates" checkbox. Saving the channel is enough for the next
    * scheduled check; a fresh check right away is what makes the row answer
    * the click (a waiting dev build appears, or "Up to date" is confirmed).
    */
