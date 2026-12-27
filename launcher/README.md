@@ -326,12 +326,19 @@ user to quit and reopen. It lives behind a `Mutex` because an *explicit* user
 action - setting up Prism - produces a new one; it is never recomputed behind
 the user's back.
 
-**No auto-join.** Prism always launches with `--launch <instance-id>` only. The
+**No auto-join.** Prism launches with `--launch <instance-id>`, plus `--profile <name>` for the
+account the player picked, never with a server. The
 `auto_join_hypixel` key in `~/.cobblify/launcher-preferences.json` is still read
 leniently and written back unchanged, but nothing acts on it. The UI does not
 narrate Hypixel connectivity until a verified live lobby snapshot proves it.
 
-**Test dev builds (update channel).** A settings checkbox switches the
+**Accounts and memory.** Prism owns the sign-in and the accounts; the launcher reads six fields
+per account from `accounts.json` (`src-tauri/src/accounts.rs`, privacy note) and never writes it.
+The pick and the memory are kept in `~/.cobblify/launcher-preferences.json` and applied at each
+launch: the name as `--profile`, the memory in the instance's own `instance.cfg`. If either cannot
+be applied, nothing starts. Prism's own default account and global settings stay as they are.
+
+**Preview updates (update channel).** A settings checkbox switches the
 updater to the opt-in dev channel (`update_channel` in the same preference file). Ticked,
 the launcher is offered whichever of the stable and dev channels is newer and labels a
 `-dev.N` build as a dev build in the update strip; unticked, nothing about the update
