@@ -445,12 +445,13 @@ pub fn prism_exe_for(instance_root: Option<&Path>) -> PathBuf {
     prism_exe()
 }
 
-/// The data folder of the Prism at `exe` (`prism_exe_for`): the one whose accounts it launches.
-pub fn data_of(exe: &Path) -> PathBuf {
+/// The data folder of the Prism that launches the saved instance (`prism_exe_for`): the one whose
+/// accounts and settings count. Without an instance, that of the Prism found first.
+pub fn data_for(instance_root: Option<&Path>) -> PathBuf {
     #[cfg(windows)]
     {
         windows_data_dir(
-            Some(exe),
+            Some(&prism_exe_for(instance_root)),
             std::env::var_os("APPDATA").map(PathBuf::from).as_deref(),
             std::env::var_os("PRISMLAUNCHER_DATA_DIR"),
         )
@@ -458,7 +459,7 @@ pub fn data_of(exe: &Path) -> PathBuf {
     }
     #[cfg(not(windows))]
     {
-        let _ = exe;
+        let _ = instance_root;
         Env::from_process().and_then(|env| env.prism_data()).unwrap_or_default()
     }
 }

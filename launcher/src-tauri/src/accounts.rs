@@ -140,12 +140,20 @@ pub fn view(read: &Read, picked: Option<&str>) -> AccountsView {
     AccountsView { state, accounts, me }
 }
 
-/// The names and ids of every account, for `report.rs` to take out of a report.
-pub fn own_words(read: &Read) -> Vec<String> {
+/// The names and ids of every account, for `report.rs` to take out of a report; `None` when they
+/// cannot be known.
+pub fn own_words(read: &Read) -> Option<Vec<String>> {
     match read {
-        Read::Accounts(all) => all.iter().flat_map(|a| [a.name.clone(), a.id.clone()]).flatten().collect(),
-        _ => Vec::new(),
+        Read::Accounts(all) => Some(all.iter().flat_map(|a| [a.name.clone(), a.id.clone()]).flatten().collect()),
+        Read::Missing => Some(Vec::new()),
+        Read::Unreadable => None,
     }
+}
+
+/// The names of the accounts a launch saw and of those there are now: one that left Prism since is
+/// still taken out. `None` when neither is known.
+pub fn ever_own(at_launch: Option<Vec<String>>, now: Option<Vec<String>>) -> Option<Vec<String>> {
+    (at_launch.is_some() || now.is_some()).then(|| at_launch.into_iter().chain(now).flatten().collect())
 }
 
 /// Whether `id` can be picked now.

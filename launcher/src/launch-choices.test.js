@@ -160,3 +160,47 @@ test("a refused choice goes back to what is stored", async () => {
   await soon();
   assert.equal(choices.getState().game.memory.gb, 4);
 });
+
+test("a read that starts while a choice is being stored never hides what was stored", async () => {
+  const { choices, calls } = await ready();
+  const six = choices.setMemory(6);
+  const read = choices.refreshGame();
+  await soon();
+  // The read was quicker than the save and still found the old amount.
+  calls.find((c) => c.cmd === "game_settings")?.ok(GAME);
+  calls.find((c) => c.cmd === "set_memory").ok({ ...GAME, memory: { ...GAME.memory, gb: 6 } });
+  await Promise.all([six, read]);
+  assert.equal(choices.getState().game.memory.gb, 6);
+
+  const pick = choices.pick("b");
+  const list = choices.refreshAccounts();
+  await soon();
+  calls.find((c) => c.cmd === "accounts")?.ok(LIST);
+  calls.find((c) => c.cmd === "pick_account").ok({ ...LIST, me: "b" });
+  await Promise.all([pick, list]);
+  assert.equal(choices.me(), "b");
+});
+
+test("of two choices, a refused one never undoes the other, even if nothing can be read after", async () => {
+  const { choices, calls } = await ready();
+  const six = choices.setMemory(6), full = choices.setFullScreen(true);
+  await soon();
+  calls[0].no("busy");
+  await six;
+  await soon();
+  assert.equal(choices.getState().game.fullScreen, true, "still being stored");
+  calls[1].ok({ ...GAME, fullScreen: true });
+  await full;
+  assert.deepEqual([choices.getState().game.memory.gb, choices.getState().game.fullScreen], [4, true]);
+
+  const seven = choices.setMemory(7), eight = choices.setMemory(8);
+  await soon();
+  calls[2].no("busy");
+  await seven;
+  await soon();
+  calls[3].no("busy");
+  await eight;
+  calls[4].no("no answer");
+  await soon();
+  assert.equal(choices.getState().game.memory.gb, 4, "what is stored, not the refused 7");
+});

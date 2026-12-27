@@ -22,7 +22,8 @@ if (OUT) fs.mkdirSync(OUT, { recursive: true });
 
 const KINDS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".otf": "font/otf", ".png": "image/png" };
 const server = http.createServer((q, r) => {
-  const file = path.join(DIST, path.normalize(new URL(q.url, "http://x").pathname).replace(/^\/$/, "/index.html"));
+  const { pathname } = new URL(q.url, "http://x");
+  const file = path.join(DIST, pathname === "/" ? "index.html" : path.normalize(pathname));
   if (!fs.existsSync(file)) return r.writeHead(404).end();
   r.writeHead(200, { "content-type": KINDS[path.extname(file)] ?? "application/octet-stream" });
   r.end(fs.readFileSync(file));

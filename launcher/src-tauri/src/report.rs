@@ -326,16 +326,16 @@ pub fn copy(text: &str) -> Result<(), String> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
     #[cfg(not(windows))]
-    let (mut cmd, bytes) = (Command::new("/usr/bin/pbcopy"), text.as_bytes().to_vec());
+    let (mut cmd, text) = (Command::new("/usr/bin/pbcopy"), text);
     #[cfg(windows)]
-    let (mut cmd, bytes) = {
+    let (mut cmd, text) = {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let mut cmd = Command::new(root.join(r"System32\clip.exe"));
         cmd.creation_flags(CREATE_NO_WINDOW);
-        let lines = text.replace('\n', "\r\n");
-        (cmd, std::iter::once(0xFEFF).chain(lines.encode_utf16()).flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+        // Plain ASCII as it is: a byte order mark would be pasted along as an invisible character.
+        (cmd, text.replace('\n', "\r\n"))
     };
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -344,7 +344,7 @@ pub fn copy(text: &str) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("Cannot copy: {e}"))?;
     // Dropped at the end of the statement, which tells the program that this was all.
-    let written = child.stdin.take().ok_or("Cannot copy.")?.write_all(&bytes);
+    let written = child.stdin.take().ok_or("Cannot copy.")?.write_all(text.as_bytes());
     let status = child.wait().map_err(|e| format!("Cannot copy: {e}"))?;
     written.map_err(|e| format!("Cannot copy: {e}"))?;
     if status.success() { Ok(()) } else { Err("Cannot copy.".into()) }

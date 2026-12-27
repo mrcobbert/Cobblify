@@ -144,7 +144,7 @@ fn launch_of(rig: &Rig) -> (LaunchReply, Option<(PathBuf, Vec<String>)>) {
         1,
         &mut |home, kind, ask| {
             assert_eq!(kind, LaunchKind::Prism);
-            let prism = launch::Prism { exe_for: &|_root| exe.clone(), data_of: &|_exe| rig.prism() };
+            let prism = launch::Prism { exe_for: &|_root| exe.clone(), data_for: &|_root| rig.prism() };
             launch::dispatch_prism_with(home, ask, &prism, &mut |cmd| {
                 let args = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
                 *record.lock().unwrap() = Some((PathBuf::from(cmd.get_program()), args));

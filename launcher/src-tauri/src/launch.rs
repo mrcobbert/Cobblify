@@ -46,7 +46,17 @@ pub enum LaunchReply {
 /// Internal launch result carrying the pre-dispatch freshness baseline.
 pub struct LaunchAttempt {
     pub reply: LaunchReply,
-    pub baseline: Option<SystemTime>,
+    /// What was started; `None` when nothing was.
+    pub started: Option<Started>,
+}
+
+/// What a launch leaves for later: when it began, and the names a report about it must not hold.
+/// No `Debug`: nothing may print them.
+#[derive(Clone)]
+pub struct Started {
+    pub baseline: SystemTime,
+    /// `accounts::own_words` as the launch read them; `None` when it could not.
+    pub own: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +65,7 @@ pub enum LaunchKind {
 }
 
 pub struct DispatchResult {
-    pub baseline: SystemTime,
+    pub started: Started,
     pub outcome: LaunchOutcome,
 }
 
@@ -97,7 +107,7 @@ pub(crate) struct Prism<'a> {
     /// The Prism that holds this instance (Windows can have several, each with its own data).
     pub exe_for: &'a dyn Fn(&Path) -> PathBuf,
     /// That Prism's data folder, with its accounts.
-    pub data_of: &'a dyn Fn(&Path) -> PathBuf,
+    pub data_for: &'a dyn Fn(&Path) -> PathBuf,
 }
 
 pub fn dispatch(home: &Path, kind: LaunchKind, ask: &Ask) -> Result<DispatchResult, Refusal> {
@@ -105,7 +115,7 @@ pub fn dispatch(home: &Path, kind: LaunchKind, ask: &Ask) -> Result<DispatchResu
         LaunchKind::Prism => dispatch_prism_with(
             home,
             ask,
-            &Prism { exe_for: &|root| crate::prism::prism_exe_for(Some(root)), data_of: &crate::prism::data_of },
+            &Prism { exe_for: &|root| crate::prism::prism_exe_for(Some(root)), data_for: &|root| crate::prism::data_for(Some(root)) },
             &mut |cmd| {
                 cmd.spawn()
                     .map(|_| ())
@@ -145,7 +155,7 @@ pub(crate) fn dispatch_prism_with(
         crate::game_settings::apply_memory(&root, gb).map_err(|_| Refusal::of("settings_not_written"))?;
     }
 
-    let read = accounts::read(&(prism.data_of)(&exe));
+    let read = accounts::read(&(prism.data_for)(&root));
     let (id, profile) = match accounts::who(&read, ask.choices.account.as_deref()) {
         Who::Account { id, profile } => (Some(id), profile),
         Who::Prism => (None, None),
@@ -161,7 +171,7 @@ pub(crate) fn dispatch_prism_with(
     cmd.args(prism_launch_args(instance_id, profile.as_deref()));
     spawn(&mut cmd)?;
     Ok(DispatchResult {
-        baseline,
+        started: Started { baseline, own: accounts::own_words(&read) },
         outcome: LaunchOutcome {
             use_external_overlay: ask.use_external_overlay,
             action: LaunchAction::GameLaunchRequested,
@@ -208,7 +218,7 @@ pub(crate) fn launch_with_preflight_using(
                     preferences: None,
                     message: Some(format!("{e:?}")),
                 },
-                baseline: None,
+                started: None,
             };
         }
     };
@@ -222,7 +232,7 @@ pub(crate) fn launch_with_preflight_using(
                     preferences: Some(prefs.clone()),
                     message: Some(msg),
                 },
-                baseline: None,
+                started: None,
             };
         }
     };
@@ -233,13 +243,13 @@ pub(crate) fn launch_with_preflight_using(
                 preferences: Some(prefs),
                 message: None,
             },
-            baseline: None,
+            started: None,
         };
     }
     if preexisting_writer(home) {
         return LaunchAttempt {
             reply: LaunchReply::PreexistingGame { preferences: prefs },
-            baseline: None,
+            started: None,
         };
     }
     let ask = Ask { use_external_overlay: strict_overlay, expected_account, choices: &choices };
@@ -249,7 +259,7 @@ pub(crate) fn launch_with_preflight_using(
                 outcome: result.outcome,
                 generation,
             },
-            baseline: Some(result.baseline),
+            started: Some(result.started),
         },
         Err(refusal) => LaunchAttempt {
             reply: LaunchReply::Rejected {
@@ -257,7 +267,7 @@ pub(crate) fn launch_with_preflight_using(
                 preferences: Some(prefs),
                 message: refusal.message,
             },
-            baseline: None,
+            started: None,
         },
     }
 }
@@ -336,21 +346,26 @@ mod tests {
         fn cfg_now(&self) -> String {
             std::fs::read_to_string(self.root.join("instance.cfg")).unwrap()
         }
-        /// What was started, or the refusal's code.
-        fn launch(&self, expected: Option<&str>) -> Result<Vec<String>, &'static str> {
+        /// The attempt, and the arguments of what it started.
+        fn attempt(&self, expected: Option<&str>) -> (LaunchAttempt, Option<Vec<String>>) {
             let mut started = None;
             let exe = self.home().join("prism.exe");
             let data = self.home().join("prism");
             let attempt = launch_with_preflight_using(self.home(), LaunchKind::Prism, true, expected, 1, &mut |home, _, ask| {
-                dispatch_prism_with(home, ask, &Prism { exe_for: &|_| exe.clone(), data_of: &|_| data.clone() }, &mut |cmd| {
+                dispatch_prism_with(home, ask, &Prism { exe_for: &|_| exe.clone(), data_for: &|_| data.clone() }, &mut |cmd| {
                     started = Some(cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect());
                     Ok(())
                 })
             });
+            (attempt, started)
+        }
+        /// What was started, or the refusal's code.
+        fn launch(&self, expected: Option<&str>) -> Result<Vec<String>, &'static str> {
+            let (attempt, started) = self.attempt(expected);
             match attempt.reply {
                 LaunchReply::Launched { .. } => Ok(started.expect("started")),
                 LaunchReply::Rejected { code, .. } => {
-                    assert!(started.is_none() && attempt.baseline.is_none(), "refused, yet something started");
+                    assert!(started.is_none() && attempt.started.is_none(), "refused, yet something started");
                     Err(code)
                 }
                 other => panic!("{other:?}"),
@@ -394,6 +409,24 @@ mod tests {
         }
         rig.accounts(&[(A, "One", true), (B, "New Name", false)]);
         assert_eq!(rig.launch(Some(B)).unwrap(), ["--launch", "cob", "--profile", "New Name"]);
+    }
+
+    /// Review code-1 B1: a report names nobody, whatever happened to the accounts since.
+    #[test]
+    fn a_launch_remembers_the_names_for_its_report() {
+        let rig = Rig::new();
+        rig.accounts(&[(A, "WoolBridger", true), (B, "Two", false)]);
+        let started = rig.attempt(Some(A)).0.started.unwrap();
+        for (after, gone) in [(r#"{"formatVersion":3,"accounts":[]}"#, "removed"), ("{", "unreadable")] {
+            rig.accounts_file(after);
+            let now = accounts::own_words(&accounts::read(&rig.home().join("prism")));
+            let own = accounts::ever_own(started.own.clone(), now).unwrap();
+            assert!([A, B, "WoolBridger", "Two"].iter().all(|w| own.iter().any(|o| o == w)), "{gone}");
+        }
+        rig.accounts_file("{");
+        let started = rig.attempt(None).0.started.unwrap();
+        assert!(accounts::ever_own(started.own.clone(), None).is_none(), "never read: no report");
+        assert_eq!(accounts::ever_own(started.own, Some(vec!["Later".into()])).unwrap(), ["Later"]);
     }
 
     #[test]

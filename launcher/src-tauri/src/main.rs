@@ -491,11 +491,16 @@ fn spawn_setup_run(
     });
 }
 
-/// Prism's data directory on this machine (empty when it cannot be located).
+/// The data folder of the Prism that setup works in (empty when it cannot be located).
 fn prism_data() -> PathBuf {
     prism::Env::from_process()
         .and_then(|env| env.prism_data())
         .unwrap_or_default()
+}
+
+/// The data folder of the Prism a launch starts, so what the window shows is what a launch gets.
+fn launch_data(home: &Path) -> PathBuf {
+    prism::data_for(ornithe::saved_root(home).as_deref())
 }
 
 /// Starts setting up `kind` ("prism") from check 1. Prism always gets Cobblify's
@@ -631,7 +636,9 @@ fn open_launcher(
     };
     let result = (|| -> Result<(), String> {
         parse_launcher_kind(&kind)?;
-        let exe = prism::prism_exe();
+        // Setup works in the Prism found first; after it, the one that holds Cobblify counts.
+        let root = if claimed { ornithe::saved_root(&home()?) } else { None };
+        let exe = prism::prism_exe_for(root.as_deref());
         if !exe.is_file() {
             return Err("Prism Launcher is not installed.".to_string());
         }
@@ -658,8 +665,8 @@ struct ProgressState {
     steady_polls: u32,
     /// Whether Cobblify loaded in this launch's game, or the launch ended without it.
     watch: launch_watch::Watch,
-    /// The last launch, kept after its end for "Copy report": when it began, and how it ended.
-    last: Option<(SystemTime, &'static str)>,
+    /// The last launch, kept after its end for "Copy report", and how it ended.
+    last: Option<(launch::Started, &'static str)>,
 }
 
 /// How a report names the end of its launch.
@@ -912,17 +919,26 @@ async fn save_choice<T: Send + 'static>(
     result.map_err(|e| e.to_string())?
 }
 
+fn accounts_now(home: &Path) -> Result<accounts::AccountsView, String> {
+    let picked = preferences::launch_choices(home).map_err(|e| format!("{e:?}"))?.account;
+    Ok(accounts::view(&accounts::read(&launch_data(home)), picked.as_deref()))
+}
+
 /// The accounts Prism knows and who a launch would play as. Reads only; never a reason why a
 /// read failed (`accounts.rs`, privacy).
 #[tauri::command]
 async fn accounts() -> Result<accounts::AccountsView, String> {
     let home = home()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let picked = preferences::launch_choices(&home).map_err(|e| format!("{e:?}"))?.account;
-        Ok(accounts::view(&accounts::read(&prism_data()), picked.as_deref()))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || accounts_now(&home)).await.map_err(|e| e.to_string())?
+}
+
+fn pick_now(home: &Path, id: &str) -> Result<accounts::AccountsView, String> {
+    let read = accounts::read(&launch_data(home));
+    if !accounts::can_pick(&read, id) {
+        return Err("account_gone".into());
+    }
+    preferences::set_account(home, id)?;
+    Ok(accounts::view(&read, Some(id)))
 }
 
 /// Picks who Cobblify launches as; Prism's own default stays. Refused with "account_gone" for
@@ -930,20 +946,12 @@ async fn accounts() -> Result<accounts::AccountsView, String> {
 #[tauri::command]
 async fn pick_account(id: String, session: tauri::State<'_, SessionParts>) -> Result<accounts::AccountsView, String> {
     let home = home()?;
-    save_choice(&session, move || {
-        let read = accounts::read(&prism_data());
-        if !accounts::can_pick(&read, &id) {
-            return Err("account_gone".into());
-        }
-        preferences::set_account(&home, &id)?;
-        Ok(accounts::view(&read, Some(&id)))
-    })
-    .await
+    save_choice(&session, move || pick_now(&home, &id)).await
 }
 
 fn game_settings_now(home: &Path) -> Result<game_settings::GameSettings, String> {
     let chosen = preferences::launch_choices(home).map_err(|e| format!("{e:?}"))?.memory_gb;
-    Ok(game_settings::view(chosen, ornithe::saved_root(home).as_deref(), &prism_data()))
+    Ok(game_settings::view(chosen, ornithe::saved_root(home).as_deref(), &launch_data(home)))
 }
 
 /// Memory and full screen as the next launch will have them. Reads only.
@@ -1345,10 +1353,11 @@ async fn launch_target(
 
     match &attempt.reply {
         LaunchReply::Launched { .. } => {
-            if let Some(baseline) = attempt.baseline {
+            if let Some(started) = attempt.started {
+                let baseline = started.baseline;
                 let mut progress = session.progress.lock().unwrap_or_else(|e| e.into_inner());
                 progress.baseline = Some(baseline);
-                progress.last = Some((baseline, NOT_LOADED));
+                progress.last = Some((started, NOT_LOADED));
                 progress.last_mtime = None;
                 progress.steady_polls = 0;
                 progress.watch = launch_watch::Watch::prism(&watch_home);
@@ -1518,14 +1527,15 @@ async fn launch_progress(
 }
 
 /// "Copy report": the last launch's report, on the clipboard (`report.rs`, privacy). Refused
-/// with "nothing_to_report" before any launch.
+/// with "nothing_to_report" before any launch, and with "accounts_unreadable" when no name can
+/// be taken out of it.
 #[tauri::command]
 async fn copy_report(app: tauri::AppHandle, session: tauri::State<'_, SessionParts>) -> Result<(), String> {
     let home = home()?;
-    let last = session.progress.lock().unwrap_or_else(|e| e.into_inner()).last;
+    let last = session.progress.lock().unwrap_or_else(|e| e.into_inner()).last.clone();
     let version = app.package_info().version.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        let ((since, outcome), game_dir) = last.zip(ornithe::saved_game_dir(&home)).ok_or("nothing_to_report")?;
+        let ((started, outcome), game_dir) = last.zip(ornithe::saved_game_dir(&home)).ok_or("nothing_to_report")?;
         let head = report::Head {
             version,
             system: proc::system_name(),
@@ -1533,8 +1543,9 @@ async fn copy_report(app: tauri::AppHandle, session: tauri::State<'_, SessionPar
             outcome,
             now: SystemTime::now(),
         };
-        let own = accounts::own_words(&accounts::read(&prism_data()));
-        report::copy(&report::build(&head, &game_dir, since, &own))
+        let now = accounts::own_words(&accounts::read(&launch_data(&home)));
+        let own = accounts::ever_own(started.own, now).ok_or("accounts_unreadable")?;
+        report::copy(&report::build(&head, &game_dir, started.baseline, &own))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1561,6 +1572,32 @@ mod tests {
         walk(home, home, &mut out);
         out.sort();
         out
+    }
+
+    /// Review code-1 I2: with two Prisms, the window lists, picks and measures from the one a
+    /// launch starts, not from the one discovery finds first. Only Windows can have two.
+    #[cfg(windows)]
+    #[test]
+    fn the_window_shows_the_prism_that_holds_cobblify() {
+        let home = tempfile::tempdir().unwrap();
+        let portable = home.path().join("Games/Prism");
+        std::fs::create_dir_all(portable.join("instances")).unwrap();
+        std::fs::write(portable.join("prismlauncher.exe"), b"").unwrap();
+        std::fs::write(portable.join("portable.txt"), b"").unwrap();
+        std::fs::write(portable.join("prismlauncher.cfg"), "[General]\nMaxMemAlloc=7168\n").unwrap();
+        let id = "0123456789abcdef0123456789abcdef";
+        let account = format!(r#"{{"type":"MSA","active":true,"profile":{{"id":"{id}","name":"OnlyInPortable"}},"entitlement":{{"ownsMinecraft":true}}}}"#);
+        std::fs::write(portable.join("accounts.json"), format!(r#"{{"formatVersion":3,"accounts":[{account}]}}"#)).unwrap();
+        let root = ornithe::make_instance(&portable.join("instances")).unwrap();
+        let target = ornithe::Target { instance: root.display().to_string(), pins: "p".into(), first_launch_pending: false };
+        ornithe::save_target(home.path(), &target).unwrap();
+
+        assert_eq!(prism::prism_exe_for(Some(&root)), portable.join("prismlauncher.exe"));
+        let view = accounts_now(home.path()).unwrap();
+        assert_eq!(view.accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["OnlyInPortable"]);
+        assert_eq!(view.me.as_deref(), Some(id));
+        assert_eq!(pick_now(home.path(), id).unwrap().me.as_deref(), Some(id));
+        assert_eq!(game_settings_now(home.path()).unwrap().memory.gb, 7);
     }
 
     fn clear() -> setup::GameScan {
@@ -1970,6 +2007,10 @@ mod tests {
 [12:00:20] [Render thread/INFO]: Cobblify ready (ornithe)
 ";
 
+        fn started_at(baseline: SystemTime) -> launch::Started {
+            launch::Started { baseline, own: None }
+        }
+
         fn crash_file(game: &Path, at: SystemTime) {
             let dir = game.join("crash-reports");
             std::fs::create_dir_all(&dir).unwrap();
@@ -1983,7 +2024,7 @@ mod tests {
                 let home = tempfile::tempdir().unwrap();
                 let baseline = SystemTime::now() - Duration::from_secs(5);
                 let (mut st, game) = prism_state(home.path(), baseline);
-                st.last = Some((baseline, NOT_LOADED));
+                st.last = Some((started_at(baseline), NOT_LOADED));
                 let mut env = FakeEnv::new(SystemTime::now());
                 env.spawn(77, baseline + Duration::from_secs(1));
                 if let Some(secs) = age {
@@ -1994,7 +2035,7 @@ mod tests {
                 env.advance(5);
                 let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
                 assert_eq!(p.outcome, Some(says), "{age:?}");
-                assert_eq!(st.last.unwrap().1 == CRASHED, says == progress::Outcome::Crashed);
+                assert_eq!(st.last.as_ref().unwrap().1 == CRASHED, says == progress::Outcome::Crashed);
             }
         }
 
@@ -2007,15 +2048,15 @@ mod tests {
                 let parts = SessionParts::new();
                 active_with_latch(&parts, 1);
                 parts.lobby.lock().unwrap().latch_terminal_for_test(reason);
-                *parts.progress.lock().unwrap() = ProgressState { last: Some((baseline, NOT_LOADED)), ..st };
+                *parts.progress.lock().unwrap() = ProgressState { last: Some((started_at(baseline), NOT_LOADED)), ..st };
                 if file {
                     crash_file(&game, baseline + Duration::from_secs(1));
                 }
                 let reply = reset_session_end_inner(&parts, home.path(), ResetMode::Terminal);
                 assert!(matches!(reply, ResetReply::Ok { crashed, .. } if crashed == says), "{reason} {file} {reply:?}");
                 assert_eq!(serde_json::to_value(&reply).unwrap()["crashed"], says);
-                let last = parts.progress.lock().unwrap().last;
-                assert_eq!(last, Some((baseline, if says { CRASHED } else { NOT_LOADED })), "kept for the report");
+                let (started, how) = parts.progress.lock().unwrap().last.clone().unwrap();
+                assert_eq!((started.baseline, how), (baseline, if says { CRASHED } else { NOT_LOADED }), "kept for the report");
             }
         }
 

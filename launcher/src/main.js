@@ -58,6 +58,7 @@ const connAnnounce = el("conn-announce");
  *   ?ctx=gameSolo|gameDoubles|gameThrees|gameFours|game4v4
  *   ?open=updated|fresh&version=…&previous=…  what open_info answers
  *   ?accent=<token>&font=minecraft|modern  what game_theme answers
+ *   ?accounts=0..40|gone|unreadable|odd  the accounts of the preview (account-fixtures.js)
  *   ?setup=signin|game|fail  a preview setup stops at sign-in / Close Minecraft, or fails once at check 5
  */
 const invoke = window.__TAURI__?.core?.invoke ?? previewInvoke;
