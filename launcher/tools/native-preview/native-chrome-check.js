@@ -15,7 +15,8 @@
       badgeY: document.querySelector(dash ? '#dash-dev' : '#pv')?.getBoundingClientRect().y,
     };
   };
-  document.addEventListener('cobblify:window-chrome', () => {
+  document.addEventListener('cobblify:window-chrome', async () => {
+    await null; // after every other listener: home places itself in one of them
     const event = geometry();
     events.push(event);
     Promise.all([invoke('window_top_inset'), invoke('preview_fullscreen')]).then(([native, full]) => {
@@ -40,7 +41,9 @@
     await sleep(500);
     const baseline = geometry();
     assert(baseline.inset > 0, 'Expected initial title-bar inset');
-    assert(Math.abs(baseline.mainY - baseline.inset) < 1, 'Main content must reserve the native bar');
+    if (baseline.view === 'dash') assert(Math.abs(baseline.mainY - baseline.inset) < 1, 'The board must reserve the native bar');
+    assert(baseline.titleY >= baseline.inset, `The wordmark must stand under the window's buttons: ${baseline.titleY}`);
+    await report({ baseline, page: [innerWidth, innerHeight], outer: [outerWidth, outerHeight] });
     for (let cycle = 1; cycle <= 3; cycle++) {
       await invoke('preview_toggle_fullscreen');
       await until(async () => {

@@ -5,12 +5,15 @@
  *   idle   a window nobody touches draws nothing and writes nothing for 10 s
  *   use    accounts and settings by mouse and keyboard, 40 accounts, odd names, a held key, less motion, the system's own colours
  * Requires Playwright and Chrome, see tools/native-preview/README.md. OUT=<folder> keeps the pictures.
+ * Windows, in the engine the launcher uses there and without a desktop: PLAYWRIGHT_CHROMIUM=<msedge.exe>.
+ * The Mac's own engine: tools/type-check/webkit.mjs.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { judge, textsInView } from "./type-check/judge.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : "playwright");
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -36,7 +39,7 @@ async function browserAt(scale, use) {
   const browser = await chromium.launch({
     headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : { channel: "chrome" }),
-    args: [`--force-device-scale-factor=${scale}`, "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"],
+    args: [`--force-device-scale-factor=${scale}`, ...(process.platform === "darwin" ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])],
   });
   try { return await use(browser); } finally { await browser.close(); }
 }
@@ -61,53 +64,6 @@ const shot = async (page, name) => {
 };
 
 /* ---- type ---- */
-/** In the page: every text in view, and where it is drawn, in device px. */
-function textsInView() {
-  const d = devicePixelRatio, su = parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--su")) * d;
-  return [...document.querySelectorAll(".t")].flatMap((e) => {
-    const q = e.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, svg = e.querySelector("svg");
-    if (!q.width || x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight || getComputedStyle(e).visibility !== "visible") return [];
-    if (!document.elementsFromPoint(x, y).some((o) => o === e || o === e.parentElement)) return []; // under something
-    const v = svg?.getBoundingClientRect();
-    return [{ text: e.firstChild.data, drawn: v ? { x: v.left * d, line: v.bottom * d } : null, s: su, width: q.width * d }];
-  });
-}
-/** In the page: the picture itself, text by text. Answers what is wrong with it. */
-async function judge([png, texts]) {
-  const img = new Image();
-  img.src = "data:image/png;base64," + png;
-  await img.decode();
-  const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }), g = c.getContext("2d", { willReadFrequently: true });
-  g.drawImage(img, 0, 0);
-  const bad = [];
-  for (const { text, drawn, s, width } of texts) {
-    if (!drawn) { bad.push(`${text}: not lettered`); continue; }
-    const n = Math.max(1, Math.round(s)), x0 = Math.round(drawn.x), y1 = Math.round(drawn.line), y0 = y1 - Math.round(7 * s), w = Math.round(width - s / 2) + 2, h = y1 - y0;
-    if (x0 < 0 || y0 < 0 || x0 + w > c.width || y1 > c.height) continue;
-    const { data } = g.getImageData(x0, y0, w, h), at = (x, y) => (data[(y * w + x) * 4] << 16) | (data[(y * w + x) * 4 + 1] << 8) | data[(y * w + x) * 4 + 2], count = new Map();
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) count.set(at(x, y), (count.get(at(x, y)) ?? 0) + 1);
-    const sum = (k) => (k >> 16) + ((k >> 8) & 255) + (k & 255), order = [...count].sort((a, b) => b[1] - a[1]).map(([k]) => k);
-    const ink = order.reduce((a, b) => (Math.abs(sum(b) - sum(order[0])) > Math.abs(sum(a) - sum(order[0])) ? b : a));
-    // ink, ground, shadow; and a key's lit edge or the bar's fill where the text runs over it
-    if (order.length > 4) bad.push(`${text}: ${order.length} colours`);
-    const is = (x, y) => x >= 0 && x < w && y >= 0 && y < h && at(x, y) === ink;
-    let thin = 0;
-    for (let y = 0; y < h; y++) for (let x = 0, run = 0; x <= w; x++) {
-      if (is(x, y)) { run++; continue; }
-      if (run && run < n) {
-        // a lone pixel of a slanted stroke may be 1 narrower; an upright stroke may not
-        const alone = (r) => is(x - 1, r) && !is(x, r) && !is(x - run - 1, r);
-        let a = y, b = y;
-        while (alone(a - 1)) a--;
-        while (alone(b + 1)) b++;
-        if (b - a + 1 >= 1.6 * n) thin++;
-      }
-      run = 0;
-    }
-    if (thin) bad.push(`${text}: ${thin} thin strokes`);
-  }
-  return bad;
-}
 async function type() {
   const seen = await Promise.all([1, 1.25, 1.5, 2].map((scale) => browserAt(scale, async (browser) => {
     let n = 0;
