@@ -249,7 +249,9 @@ fn main() {
             let frame = window.outer_size()?;
             let inset = frame.height.saturating_sub(content.height) as f64 / window.scale_factor()?;
             window.set_title_bar_style(tauri::TitleBarStyle::Overlay)?;
-            window.set_size(frame)?;
+            window.set_size(content)?;
+            let least = app.config().app.windows.first().and_then(|w| w.min_width.zip(w.min_height));
+            window.set_min_size(least.map(|(w, h)| tauri::LogicalSize::new(w, h)))?;
             app.manage(window_chrome::install(&window, inset)?);
             println!("GUI_TEST fixtures only; no real game, settings, installs or updater backend");
             if app.state::<Options>().check {

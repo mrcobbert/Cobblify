@@ -2639,9 +2639,11 @@ fn main() {
                 let frame = window.outer_size()?;
                 let inset = frame.height.saturating_sub(content.height) as f64 / window.scale_factor()?;
                 window.set_title_bar_style(tauri::TitleBarStyle::Overlay)?;
-                // AppKit preserves content size when changing style, shrinking the frame.
-                // Restore the original total size so main content retains its previous height.
-                window.set_size(frame)?;
+                // From here the page fills the whole frame, title bar included, so the configured
+                // sizes are the window's own: 846 x 491, never under 512 x 480.
+                window.set_size(content)?;
+                let least = app.config().app.windows.first().and_then(|w| w.min_width.zip(w.min_height));
+                window.set_min_size(least.map(|(w, h)| tauri::LogicalSize::new(w, h)))?;
                 inset
             };
             app.manage(window_chrome::install(&app.get_webview_window("main").ok_or("missing main window")?, top_inset)?);

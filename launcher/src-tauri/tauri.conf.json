@@ -14,9 +14,9 @@
     "windows": [
       {
         "title": "Cobblify",
-        "width": 900,
-        "height": 520,
-        "minWidth": 640,
+        "width": 846,
+        "height": 491,
+        "minWidth": 512,
         "minHeight": 480,
         "resizable": true,
         "theme": "Dark",
