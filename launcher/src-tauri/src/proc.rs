@@ -25,6 +25,12 @@ pub fn computer_memory() -> u64 {
     system.total_memory()
 }
 
+/// The system's name and version, as "macOS 27.0" or "Windows 11 (26200)".
+pub fn system_name() -> String {
+    let name = if cfg!(target_os = "macos") { "macOS".into() } else { System::name().unwrap_or_default() };
+    format!("{name} {}", System::os_version().unwrap_or_default())
+}
+
 /// The default process snapshot shape: executable path only. The scan path
 /// additionally refreshes the owning user (`scan_snapshot`) - and nothing
 /// else, ever: argv carries the game's live access token (see the module

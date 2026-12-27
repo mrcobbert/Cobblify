@@ -140,6 +140,14 @@ pub fn view(read: &Read, picked: Option<&str>) -> AccountsView {
     AccountsView { state, accounts, me }
 }
 
+/// The names and ids of every account, for `report.rs` to take out of a report.
+pub fn own_words(read: &Read) -> Vec<String> {
+    match read {
+        Read::Accounts(all) => all.iter().flat_map(|a| [a.name.clone(), a.id.clone()]).flatten().collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Whether `id` can be picked now.
 pub fn can_pick(read: &Read, id: &str) -> bool {
     matches!(who(read, Some(id)), Who::Account { .. })

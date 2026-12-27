@@ -324,11 +324,12 @@ impl Watch {
         &mut self,
         log: Option<LoaderLog>,
         jvm: GameJvm,
+        crashed: bool,
         loaded: bool,
         now: SystemTime,
     ) -> Option<Outcome> {
         self.place.as_ref()?;
-        self.verdict.observe(&Facts { log, jvm, loaded }, now)
+        self.verdict.observe(&Facts { log, jvm, crashed, loaded }, now)
     }
 }
 
@@ -640,6 +641,6 @@ pub(crate) mod tests {
     #[test]
     fn no_launch_watched_means_no_verdict() {
         let mut w = Watch::default();
-        assert_eq!(w.verdict(None, GameJvm::Exited, false, t0()), None);
+        assert_eq!(w.verdict(None, GameJvm::Exited, false, false, t0()), None);
     }
 }

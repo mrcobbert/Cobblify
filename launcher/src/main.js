@@ -49,7 +49,7 @@ const connAnnounce = el("conn-announce");
  *   ?state=prismReady|prismSetup|prismNoInstances|…  picks the initial setup case (setup-fixtures.js)
  *   ?update=consent|checking|available|critical|downloading|…  updater state
  *   ?ctx=lobby|unsupported|disconnected  lobby dashboard / disconnected
- *   ?outcome=not_loaded|not_started  how a preview launch ends (launch_progress' outcome)
+ *   ?outcome=not_loaded|not_started|crashed  how a preview launch ends (launch_progress' outcome)
  *   ?first=1  a preview launch is a new instance's first (Downloading Minecraft)
  *   ?ctx=preexisting_game|session_ended|session_changed|launch_aborted (+ _resetting)|join
  *   ?ctx=queueSolo|queueDoubles|queueThrees|queueFours
@@ -317,7 +317,7 @@ let suppressRefresh = false;
 let progressStage = null;
 /**
  * How the last launch ended when Cobblify did not come up in it: the progress poll's
- * `outcome` ("not_loaded" | "not_started"). Kept on the home the launch returns to, until the
+ * `outcome` ("not_loaded" | "not_started" | "crashed"). Kept on the home the launch returns to, until the
  * next launch or setup.
  * @type {string | null}
  */
@@ -841,7 +841,9 @@ const sessionReset = createSessionReset({
     // before its own command has even answered.
     refreshUi();
   },
-  commitHome: (prefs) => {
+  commitHome: (prefs, { crashed }) => {
+    // The game ran with Cobblify and then left a crash file: home says so.
+    if (crashed) launchOutcome = "crashed";
     overlayExit.resetSession();
     connection.reset();
     connectionShell.reset();
@@ -989,7 +991,7 @@ function startLaunch({ retry = false } = {}) {
 }
 
 /**
- * The launch ended without Cobblify: the backend's verdict (`not_loaded` / `not_started`).
+ * The launch ended without Cobblify: the backend's verdict (`not_loaded` / `not_started` / `crashed`).
  * The session is released through the forcing abort, which
  * guards a game still running so the next Launch cannot start a second one over it - and
  * home shows the outcome. Never kills the game; never quits the app (overlay off quits only

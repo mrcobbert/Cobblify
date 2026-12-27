@@ -23,6 +23,7 @@ mod prism;
 mod prism_java;
 mod proc;
 mod progress;
+mod report;
 mod resources;
 mod setup;
 mod theme;
@@ -657,7 +658,13 @@ struct ProgressState {
     steady_polls: u32,
     /// Whether Cobblify loaded in this launch's game, or the launch ended without it.
     watch: launch_watch::Watch,
+    /// The last launch, kept after its end for "Copy report": when it began, and how it ended.
+    last: Option<(SystemTime, &'static str)>,
 }
+
+/// How a report names the end of its launch.
+const NOT_LOADED: &str = "Cobblify didn't load";
+const CRASHED: &str = "Minecraft crashed";
 
 /// Split mutexes so stalled lobby polling cannot block lifecycle admission.
 #[derive(Clone)]
@@ -1021,7 +1028,8 @@ async fn acknowledge_lobby_snapshot(
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum ResetReply {
-    Ok { preferences: LaunchPreferencesView },
+    /// `crashed`: the game that ended left a crash file of this launch.
+    Ok { preferences: LaunchPreferencesView, crashed: bool },
     AlreadyReset { preferences: LaunchPreferencesView },
     NotTerminal,
     Busy,
@@ -1069,7 +1077,7 @@ fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -
         lifecycle::ResetBegin::Busy => return ResetReply::Busy,
         lifecycle::ResetBegin::Begun => {}
     }
-    {
+    let ended = {
         let mut lobby = parts.lobby.lock().unwrap_or_else(|e| e.into_inner());
         if mode == ResetMode::Terminal && lobby.terminal_reason().is_none() {
             drop(lobby);
@@ -1080,18 +1088,27 @@ fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -
                 .abort_reset();
             return ResetReply::NotTerminal;
         }
+        let ended = mode == ResetMode::Terminal && lobby.terminal_reason() == Some("game_session_ended");
         match mode {
             ResetMode::Terminal => lobby.clear_for_reset(),
             ResetMode::Abort => lobby.clear_for_abort(),
         }
-    }
-    {
+        ended
+    };
+    let crashed = {
         let mut progress = parts.progress.lock().unwrap_or_else(|e| e.into_inner());
+        // Only a game proven gone can have crashed.
+        let crashed = ended
+            && progress.baseline.zip(ornithe::saved_game_dir(home)).is_some_and(|(since, dir)| report::crashed(&dir, since));
+        if let Some((_, how)) = progress.last.as_mut().filter(|_| crashed) {
+            *how = CRASHED;
+        }
         progress.baseline = None;
         progress.last_mtime = None;
         progress.steady_polls = 0;
         progress.watch = launch_watch::Watch::default();
-    }
+        crashed
+    };
     parts
         .coordinator
         .lock()
@@ -1099,6 +1116,7 @@ fn reset_session_end_inner(parts: &SessionParts, home: &Path, mode: ResetMode) -
         .finish_reset();
     ResetReply::Ok {
         preferences: prefs_view(),
+        crashed,
     }
 }
 
@@ -1330,6 +1348,7 @@ async fn launch_target(
             if let Some(baseline) = attempt.baseline {
                 let mut progress = session.progress.lock().unwrap_or_else(|e| e.into_inner());
                 progress.baseline = Some(baseline);
+                progress.last = Some((baseline, NOT_LOADED));
                 progress.last_mtime = None;
                 progress.steady_polls = 0;
                 progress.watch = launch_watch::Watch::prism(&watch_home);
@@ -1433,14 +1452,20 @@ fn compute_launch_progress_in(
     let loaded = progress.watch.loaded(env, home, baseline, now);
     // Prism before any game: wait while it runs; it closing first ends the launch.
     let client = progress.watch.observe_client(env, log.is_some(), baseline, now);
+    let crashed = jvm == progress::GameJvm::Exited
+        && ornithe::saved_game_dir(home).is_some_and(|dir| report::crashed(&dir, baseline));
     let outcome = progress.watch.verdict(
         log.as_deref()
             .zip(fresh_mtime)
             .map(|(text, modified)| progress::LoaderLog { text, modified }),
         jvm,
+        crashed,
         loaded,
         now,
     );
+    if let Some((_, how)) = progress.last.as_mut().filter(|_| outcome == Some(progress::Outcome::Crashed)) {
+        *how = CRASHED;
+    }
     // The made instance's game has started loading: its first launch is under way, and
     // "Downloading Minecraft" is over for good.
     if log.is_some() && progress.watch.first_launch_pending {
@@ -1490,6 +1515,29 @@ async fn launch_progress(
         Ok(progress) => Ok(progress),
         Err(_) => Ok(fired_progress(false)),
     }
+}
+
+/// "Copy report": the last launch's report, on the clipboard (`report.rs`, privacy). Refused
+/// with "nothing_to_report" before any launch.
+#[tauri::command]
+async fn copy_report(app: tauri::AppHandle, session: tauri::State<'_, SessionParts>) -> Result<(), String> {
+    let home = home()?;
+    let last = session.progress.lock().unwrap_or_else(|e| e.into_inner()).last;
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ((since, outcome), game_dir) = last.zip(ornithe::saved_game_dir(&home)).ok_or("nothing_to_report")?;
+        let head = report::Head {
+            version,
+            system: proc::system_name(),
+            memory_gb: game_settings_now(&home)?.memory.gb,
+            outcome,
+            now: SystemTime::now(),
+        };
+        let own = accounts::own_words(&accounts::read(&prism_data()));
+        report::copy(&report::build(&head, &game_dir, since, &own))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -1922,6 +1970,55 @@ mod tests {
 [12:00:20] [Render thread/INFO]: Cobblify ready (ornithe)
 ";
 
+        fn crash_file(game: &Path, at: SystemTime) {
+            let dir = game.join("crash-reports");
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = std::fs::File::create(dir.join("crash-2026-client.txt")).unwrap();
+            file.set_modified(at).unwrap();
+        }
+
+        #[test]
+        fn a_game_that_died_before_loading_crashed_only_with_a_file_of_this_launch() {
+            for (age, says) in [(None, progress::Outcome::NotLoaded), (Some(-60), progress::Outcome::NotLoaded), (Some(1), progress::Outcome::Crashed)] {
+                let home = tempfile::tempdir().unwrap();
+                let baseline = SystemTime::now() - Duration::from_secs(5);
+                let (mut st, game) = prism_state(home.path(), baseline);
+                st.last = Some((baseline, NOT_LOADED));
+                let mut env = FakeEnv::new(SystemTime::now());
+                env.spawn(77, baseline + Duration::from_secs(1));
+                if let Some(secs) = age {
+                    crash_file(&game, if secs < 0 { baseline - Duration::from_secs(60) } else { baseline + Duration::from_secs(1) });
+                }
+                assert!(compute_launch_progress_in(&mut st, home.path(), &mut env).outcome.is_none(), "still running");
+                env.kill(77);
+                env.advance(5);
+                let p = compute_launch_progress_in(&mut st, home.path(), &mut env);
+                assert_eq!(p.outcome, Some(says), "{age:?}");
+                assert_eq!(st.last.unwrap().1 == CRASHED, says == progress::Outcome::Crashed);
+            }
+        }
+
+        #[test]
+        fn the_reset_says_when_a_loaded_game_ended_in_a_crash() {
+            for (reason, file, says) in [("game_session_ended", true, true), ("game_session_ended", false, false), ("game_session_changed", true, false)] {
+                let home = tempfile::tempdir().unwrap();
+                let baseline = SystemTime::now() - Duration::from_secs(5);
+                let (st, game) = prism_state(home.path(), baseline);
+                let parts = SessionParts::new();
+                active_with_latch(&parts, 1);
+                parts.lobby.lock().unwrap().latch_terminal_for_test(reason);
+                *parts.progress.lock().unwrap() = ProgressState { last: Some((baseline, NOT_LOADED)), ..st };
+                if file {
+                    crash_file(&game, baseline + Duration::from_secs(1));
+                }
+                let reply = reset_session_end_inner(&parts, home.path(), ResetMode::Terminal);
+                assert!(matches!(reply, ResetReply::Ok { crashed, .. } if crashed == says), "{reason} {file} {reply:?}");
+                assert_eq!(serde_json::to_value(&reply).unwrap()["crashed"], says);
+                let last = parts.progress.lock().unwrap().last;
+                assert_eq!(last, Some((baseline, if says { CRASHED } else { NOT_LOADED })), "kept for the report");
+            }
+        }
+
         #[test]
         fn a_prism_game_that_wrote_lobby_json_is_loaded_and_never_reported_otherwise() {
             let home = tempfile::tempdir().unwrap();
@@ -2280,7 +2377,7 @@ mod tests {
         std::fs::write(home.join(".cobblify"), "not a dir").unwrap();
         active_with_latch(&parts, 1);
         match reset_session_end_inner(&parts, &home, ResetMode::Terminal) {
-            ResetReply::Ok { preferences } => {
+            ResetReply::Ok { preferences, .. } => {
                 assert_eq!(preferences.use_external_overlay, true);
                 assert_eq!(preferences.health, preferences::PreferenceHealth::Invalid);
             }
@@ -2603,6 +2700,7 @@ fn main() {
             quit_app,
             launch_prism,
             launch_progress,
+            copy_report,
             open_info,
             game_theme,
             begin_setup,

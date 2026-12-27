@@ -31,6 +31,7 @@ export const CMD = {
   resumeUpdate: "resume_update",
   installUpdate: "install_update",
   deferUpdate: "defer_update",
+  copyReport: "copy_report",
   openInfo: "open_info",
   gameTheme: "game_theme",
   beginSetup: "begin_setup",
@@ -142,6 +143,11 @@ export function resumeUpdate(invoke) { return invoke(CMD.resumeUpdate); }
 export function installUpdate(invoke) { return invoke(CMD.installUpdate); }
 export function deferUpdate(invoke) { return invoke(CMD.deferUpdate); }
 
+/** Puts the last launch's report on the clipboard: versions, mods, error names; never a line of a log. */
+export function copyReport(invoke) {
+  return invoke(CMD.copyReport);
+}
+
 /**
  * Launches never join a server: Prism starts with `--launch <id>`, and `--profile <name>` for
  * the account. The player joins Hypixel themselves. `expectedAccount` is the id the window
@@ -191,9 +197,10 @@ export function launchProgress(invoke) {
 /**
  * `launch_progress`. Stages: prism_fired / prism_downloading (a new instance's first launch) /
  * prism_attached / prism_discovered / prism_mixing / prism_settled. `outcome`, once present, ends
- * the launch: `not_loaded` (Minecraft started, or died, without Cobblify) or `not_started` (Prism
+ * the launch: `not_loaded` (Minecraft started, or died, without Cobblify), `crashed` (it died and left a crash
+ * file) or `not_started` (Prism
  * closed before any game appeared). `waiting`: no game ~15 s after the click and Prism still up.
- * @typedef {{ stage: string, percent: number, loaded?: boolean, waiting?: boolean, outcome?: 'not_loaded' | 'not_started' }} LaunchProgress
+ * @typedef {{ stage: string, percent: number, loaded?: boolean, waiting?: boolean, outcome?: 'not_loaded' | 'not_started' | 'crashed' }} LaunchProgress
  */
 /** @typedef {{ kind: 'snapshot', snapshot: object, token: number } | { kind: 'unavailable', reason?: string } | { kind: 'session_ended', reason: string }} LobbyPoll */
 /** Reply of BOTH `reset_session_end` and `abort_launch_session`. */

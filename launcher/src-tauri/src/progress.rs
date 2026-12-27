@@ -141,6 +141,8 @@ pub fn progress_for_prism(milestone: Milestone, settled: bool) -> Progress {
 pub enum Outcome {
     /// Minecraft started (or died) without Cobblify loading.
     NotLoaded,
+    /// Minecraft died before Cobblify loaded and left a crash file of this launch.
+    Crashed,
     /// Prism closed (or never came up) before any game of this launch appeared.
     NotStarted,
 }
@@ -173,6 +175,9 @@ pub struct LoaderLog<'a> {
 pub struct Facts<'a> {
     pub log: Option<LoaderLog<'a>>,
     pub jvm: GameJvm,
+    /// The game left a crash file of this launch (`report::crashed`); it only counts once the
+    /// game is gone.
+    pub crashed: bool,
     /// A fresh `~/.cobblify/lobby.json` written by this launch's game JVM: Cobblify is in.
     pub loaded: bool,
 }
@@ -229,7 +234,7 @@ impl LoadWatch {
     fn decide(&mut self, facts: &Facts, now: SystemTime) -> Option<Outcome> {
         // (e) Died before Cobblify loaded.
         if facts.jvm == GameJvm::Exited {
-            return Some(Outcome::NotLoaded);
+            return Some(if facts.crashed { Outcome::Crashed } else { Outcome::NotLoaded });
         }
         // (a) Fabric's finished mod list has no Cobblify: it will not load, whatever else did.
         // (Listed but broken ends at (e) or (f).)
@@ -306,12 +311,25 @@ mod tests {
         Facts {
             log: text.map(|text| LoaderLog { text, modified }),
             jvm,
+            crashed: false,
             loaded: false,
         }
     }
 
     fn alive(birth_secs: u64) -> GameJvm {
         GameJvm::Alive { birth: at(birth_secs) }
+    }
+
+    #[test]
+    fn a_game_that_left_a_crash_file_crashed_once_it_is_gone() {
+        let with = |jvm| Facts { crashed: true, ..poll(None, at(5), jvm) };
+        let mut w = LoadWatch::default();
+        assert_eq!(w.observe(&with(alive(1)), at(5)), None, "still there");
+        assert_eq!(w.observe(&with(GameJvm::NotSeen), at(6)), None, "not known to be gone");
+        assert_eq!(w.observe(&with(GameJvm::Exited), at(7)), Some(Outcome::Crashed));
+        assert_eq!(w.observe(&poll(None, at(8), GameJvm::Exited), at(8)), Some(Outcome::Crashed), "latched");
+        assert_eq!(LoadWatch::default().observe(&poll(None, at(5), GameJvm::Exited), at(5)), Some(Outcome::NotLoaded));
+        assert_eq!(serde_json::to_value(Outcome::Crashed).unwrap(), "crashed");
     }
 
     /// (a) for Prism: Fabric listed its mods - the list finished, a later line follows - and

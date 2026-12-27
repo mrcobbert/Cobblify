@@ -354,3 +354,23 @@ test("reset-to-home wiring: invalidate, commit through the controller, fresh sec
   assert.equal(second.launchGen, 6);
   assert.equal(second.activeOutcome?.action, "game_launch_requested");
 });
+
+test("the end of a game that crashed reaches home, and only then", async () => {
+  for (const [reply, crashed] of [
+    [{ status: "ok", preferences: {}, crashed: true }, true],
+    [{ status: "ok", preferences: {}, crashed: false }, false],
+    [{ status: "already_reset", preferences: {} }, false],
+  ]) {
+    let end = null;
+    const reset = createSessionReset({
+      invokeReset: async () => reply,
+      stopPolling() {},
+      invalidate() {},
+      commitHome: (_prefs, e) => (end = e),
+      showTransitional() {},
+      showFinal() {},
+    });
+    await reset.resetToHome("session_ended");
+    assert.deepEqual(end, { crashed });
+  }
+});
