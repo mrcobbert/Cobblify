@@ -117,7 +117,9 @@ async function sizes() {
     let last = null;
     for (const [w, h] of list) {
       await page.resize(w, Math.max(480, h));
-      await wait(60);
+      // until the page has its new size and has drawn with it: a set wait is too short on a busy PC
+      await page.waitForFunction((w) => innerWidth === w, w);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       for (const state of ["home", "settings", "list"]) {
         if (state === "settings") { await page.evaluate(() => document.querySelector("#gear").click()); await page.evaluate(atRest); }
         if (state === "list") { await page.evaluate(() => { document.querySelector("#gear").click(); }); await wait(30); await page.evaluate(() => document.querySelector(".who").click()); await wait(30); }
