@@ -121,7 +121,8 @@ class Harness:
             elif args[1:3] == ['ls-remote', 'origin']: out = COMMIT + '\trefs/heads/feat/local-ci\n'
             else: raise AssertionError(args)
         elif args[0].endswith('/config.sh'):
-            (self.mac / '.runner').write_text(json.dumps({'agentName': f'cobblify-macos-{RUN}'}))
+            # The real runner writes this file with a byte order mark.
+            (self.mac / '.runner').write_text(json.dumps({'agentName': f'cobblify-macos-{RUN}'}), encoding='utf-8-sig')
             (self.mac / '.credentials').write_text('mock-current-run-credentials')
             self.registrations.append({'name': f'cobblify-macos-{RUN}', 'id': 1})
         elif args[0] == 'ssh':

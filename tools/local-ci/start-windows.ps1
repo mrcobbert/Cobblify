@@ -8,7 +8,9 @@ if (Test-Path (Join-Path $runner .runner)) { throw 'Runner is already configured
 $env:COBBLIFY_LOCAL_CI = '1'
 $env:COBBLIFY_CI_CACHE = (Join-Path $ciRoot cache).Replace('\','/')
 $env:Path = 'C:\Program Files\Git\bin;C:\msys64\usr\bin;' + $env:Path
-$env:ACTIONS_RUNNER_INPUT_TOKEN = [Console]::In.ReadLine()
+# PowerShell itself reads stdin into $input. Reading the console as well is a race that a slow link loses.
+$env:ACTIONS_RUNNER_INPUT_TOKEN = $input | Select-Object -First 1
+if (-not $env:ACTIONS_RUNNER_INPUT_TOKEN) { throw 'No registration token arrived' }
 $hook = Join-Path $ciRoot job-started.ps1
 @"
 if (`$env:GITHUB_RUN_ID -ne '$Run' -or `$env:GITHUB_SHA -ne '$Commit' -or `$env:GITHUB_REPOSITORY -ne 'mrcobbert/Cobblify' -or `$env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or `$env:GITHUB_ACTOR -ne 'mrcobbert' -or `$env:GITHUB_JOB -ne 'windows') { Write-Error 'Refusing unexpected local runner job'; exit 1 }
