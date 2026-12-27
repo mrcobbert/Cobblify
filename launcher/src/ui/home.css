@@ -13,6 +13,8 @@
 .ascroll{height:calc(var(--rh)*var(--n)*var(--su));overflow-y:auto;overscroll-behavior:contain}
 .arow{display:flex;align-items:flex-start;gap:calc(6*var(--su));width:100%;height:calc(var(--rh,16)*var(--su));padding:calc((var(--rh,16) - 8)*var(--su)/2) calc(6*var(--su)) 0 calc(7*var(--su));line-height:var(--row-line);color:var(--hi);text-align:left;background:none;border:0}
 /* as tall as the name beside it, like the game's Tab list. The edge keeps a black skin from vanishing into the list */
+/* an offline name can be any length: cut at the row's end, across only, so shadows and tails stay */
+.arow .nm{min-width:0;padding-right:calc(2*var(--su));overflow-x:clip}
 .arow :is(img,.noface){flex:none;display:block;width:calc(8*var(--su));height:calc(8*var(--su));image-rendering:pixelated;box-shadow:0 0 0 var(--ln) var(--edge)}
 .arow:hover,.arow:focus-visible{background:var(--face)}
 .arow.on{background:var(--pit);box-shadow:inset var(--ln2) 0 0 var(--acc)}

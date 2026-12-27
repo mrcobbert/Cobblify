@@ -3,7 +3,7 @@
  *   type   every text at 1x, 1.25x, 1.5x and 2x: only ink, ground and shadow, and no stroke thinner than its neighbours
  *   sizes  from 512 x 480 up, wide and tall: nothing overlaps, everything grows without a jump
  *   idle   a window nobody touches draws nothing and writes nothing for 10 s
- *   use    accounts and settings by mouse and keyboard, 40 accounts, less motion, the system's own colours
+ *   use    accounts and settings by mouse and keyboard, 40 accounts, odd names, a held key, less motion, the system's own colours
  * Requires Playwright and Chrome, see tools/native-preview/README.md. OUT=<folder> keeps the pictures.
  */
 import assert from "node:assert/strict";
@@ -273,6 +273,37 @@ async function use() {
       await shot(page, `use-40-${w}`);
       await page.close();
     }),
+    ...[[846, 491], [512, 480]].map(async ([w, h]) => { // names the font lacks, and one that is too long
+      const page = await open(browser, "state=prismReady&accounts=odd", { w, h });
+      await page.click(".who");
+      await wait(200);
+      const rows = await page.evaluate(() => [...document.querySelectorAll(".arow:not(.add)")].map((r) => {
+        const a = r.getBoundingClientRect(), t = r.querySelector(".t").getBoundingClientRect();
+        return { text: r.textContent.trim(), high: a.height, right: t.right - a.right, up: a.top - t.top, down: t.bottom - a.bottom };
+      }));
+      await shot(page, `use-odd-${w}`);
+      assert.equal(rows.length, 4);
+      for (const r of rows) {
+        assert.ok(Math.abs(r.high - rows[0].high) < 0.6, `${r.text}: every row is as high as the others`);
+        assert.ok(r.right <= 0.5 && r.up <= 0.5 && r.down <= 0.5, `the name stays in its row: ${JSON.stringify(r)}`);
+      }
+      assert.equal(rows[3].text, "<b>bold</b>");
+      await page.close();
+    }),
+    (async () => { // a key held down: its words go down with it, and come back when the hand leaves it first
+      const page = await open(browser, "state=prismReady&accounts=2"), at = () => page.evaluate(() => document.querySelector("#go .hero .t svg").getBoundingClientRect().bottom);
+      const up = await at(), key = await page.locator("#go .hero").boundingBox();
+      await page.mouse.move(key.x + 60, key.y + 12);
+      await page.mouse.down();
+      await wait(150);
+      assert.ok((await at()) > up + 1, "the words sink with the key");
+      await page.mouse.move(700, 60);
+      await page.mouse.up();
+      await wait(150);
+      assert.equal(await at(), up);
+      assert.equal(await page.locator("#go .hero.prog").count(), 0, "let go beside it: nothing starts");
+      await page.close();
+    })(),
     (async () => { // less motion: no opening, and settings does not slide
       const page = await browser.newPage({ viewport: null });
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -293,7 +324,7 @@ async function use() {
       await page.close();
     })(),
   ]));
-  console.log("use: mouse, keyboard, 40 accounts, less motion, forced colours");
+  console.log("use: mouse, keyboard, 40 accounts, odd names, a held key, less motion, forced colours");
 }
 
 const CHECKS = { type, sizes, idle, use }, names = process.argv.slice(2);
