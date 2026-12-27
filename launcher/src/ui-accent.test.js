@@ -29,6 +29,8 @@ test("a game config is followed exactly as the game reads it", () => {
   assert.deepEqual(themeFor({ accent: "pale-pink" }), { accent: "#FDC6E5", font: "modern" });
   assert.deepEqual(themeFor({ accent: "ultraviolet", font: "modern" }), { accent: "#F0770F", font: "modern" });
   assert.deepEqual(themeFor({ font: "minecraft" }), { accent: "#F0770F", font: "minecraft" });
+  assert.deepEqual(themeFor({ accent: "#12ab9f", font: "minecraft" }), { accent: "#12AB9F", font: "minecraft" });
+  assert.equal(themeFor({ accent: "#12ab9f;x" }).accent, "#F0770F", "only a whole colour is one");
 });
 
 // ── the Launch key is always White (TEST-NOTES 3) ─────────────────────────────────────────

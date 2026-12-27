@@ -6,6 +6,7 @@
 // macOS. (Verified against the shipped 0.9.0 exe: PE Subsystem = 3, CONSOLE.)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accounts;
 mod launch;
 mod launch_watch;
 #[cfg(test)]
@@ -888,6 +889,48 @@ async fn set_use_external_overlay(
     session: tauri::State<'_, SessionParts>,
 ) -> Result<PreferenceSaveReply, String> {
     set_preference(lifecycle::PrefKey::Overlay, enabled, session).await
+}
+
+/// Runs one save of a launch choice with the lifecycle claimed, so a choice can never change
+/// under a launch, a setup or a running game.
+async fn save_choice<T: Send + 'static>(
+    session: &SessionParts,
+    save: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let coordinator = Arc::clone(&session.coordinator);
+    coordinator.lock().unwrap_or_else(|e| e.into_inner()).try_save().map_err(lifecycle_err)?;
+    let result = tauri::async_runtime::spawn_blocking(save).await;
+    coordinator.lock().unwrap_or_else(|e| e.into_inner()).release();
+    result.map_err(|e| e.to_string())?
+}
+
+/// The accounts Prism knows and who a launch would play as. Reads only; never a reason why a
+/// read failed (`accounts.rs`, privacy).
+#[tauri::command]
+async fn accounts() -> Result<accounts::AccountsView, String> {
+    let home = home()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = preferences::launch_choices(&home).map_err(|e| format!("{e:?}"))?.account;
+        Ok(accounts::view(&accounts::read(&prism_data()), picked.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Picks who Cobblify launches as; Prism's own default stays. Refused with "account_gone" for
+/// an id that could not be launched now.
+#[tauri::command]
+async fn pick_account(id: String, session: tauri::State<'_, SessionParts>) -> Result<accounts::AccountsView, String> {
+    let home = home()?;
+    save_choice(&session, move || {
+        let read = accounts::read(&prism_data());
+        if !accounts::can_pick(&read, &id) {
+            return Err("account_gone".into());
+        }
+        preferences::set_account(&home, &id)?;
+        Ok(accounts::view(&read, Some(&id)))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2495,6 +2538,8 @@ fn main() {
             launch_preferences,
             update_preferences,
             set_use_external_overlay,
+            accounts,
+            pick_account,
             set_auto_update,
             set_update_channel,
             updater::update_status,

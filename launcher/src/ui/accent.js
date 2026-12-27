@@ -28,7 +28,7 @@ export function themeFor(reply) {
   const font = reply?.font;
   if (!accent && !font) return { ...NEW_PLAYER_THEME };
   return {
-    accent: (accent && ACCENTS[accent]) || ACCENTS.orange,
+    accent: (accent && ACCENTS[accent]) || (/^#[0-9a-f]{6}$/i.test(accent ?? "") ? accent.toUpperCase() : ACCENTS.orange),
     font: font === "minecraft" ? "minecraft" : "modern",
   };
 }

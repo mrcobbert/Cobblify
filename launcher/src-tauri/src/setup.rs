@@ -23,7 +23,7 @@
 //! its marker), else none -> make one. No other instance is ever written.
 //!   1. Cobblify's own files - the bundled Ornithe jar.
 //!   2. Find Prism - the app; the chosen instance is re-validated.
-//!   3. Signed in - Prism's `accounts.json` (an active, owning, non-Offline account).
+//!   3. Signed in - Prism's `accounts.json` (an owning, non-Offline account).
 //!      Otherwise STOP `signin` until one is seen (polled every second); then bring the
 //!      Cobblify window forward and wait a half-second beat (default 23).
 //!   4. The instance is closed - a Java process working inside the instance is STOP
@@ -528,7 +528,7 @@ impl Runner<'_> {
         }
     }
 
-    /// Check 3's fact: Prism has an active, owning account.
+    /// Check 3's fact: Prism has an online account that owns the game.
     fn signed_in_now(&self) -> bool {
         prism::signed_in(&self.paths.prism)
     }

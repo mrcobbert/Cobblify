@@ -5,6 +5,8 @@
 export const CMD = {
   launchPreferences: "launch_preferences",
   setUseExternalOverlay: "set_use_external_overlay",
+  accounts: "accounts",
+  pickAccount: "pick_account",
   launchPrism: "launch_prism",
   lobbyState: "lobby_state",
   acknowledgeLobbySnapshot: "acknowledge_lobby_snapshot",
@@ -77,6 +79,20 @@ export function launchPreferences(invoke) {
 
 export function setUseExternalOverlay(invoke, enabled) {
   return invoke(CMD.setUseExternalOverlay, { enabled });
+}
+
+/**
+ * The accounts Prism knows: `{ state, accounts: [{ id, name, skin? }], me }`. `state`: "ready"
+ * (`me` is who a launch plays as), "none" (nobody to name: Prism decides), "gone" (the picked
+ * account left Prism) or "unreadable". `skin` is a base64 PNG.
+ */
+export function accounts(invoke) {
+  return invoke(CMD.accounts);
+}
+
+/** Picks who Cobblify launches as; replies like `accounts`. Rejects with "account_gone". */
+export function pickAccount(invoke, id) {
+  return invoke(CMD.pickAccount, { id });
 }
 
 export function updatePreferences(invoke) {

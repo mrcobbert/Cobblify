@@ -28,8 +28,8 @@ pub struct LaunchPreferencesView {
     pub diagnostic: Option<String>,
 }
 
-/// Which release channel the updater asks for. `Dev` is the opt-in "Test dev builds"
-/// checkbox; the Worker then answers with the newer of stable and dev. Anything the
+/// Which release channel the updater asks for. `Dev` is the opt-in "Preview updates"
+/// switch; the Worker then answers with the newer of stable and dev. Anything the
 /// preference file holds that is not exactly `"dev"` reads as `Stable`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,6 +139,37 @@ struct PreferenceDoc {
     /// Stored as the channel name so a hand-edited or future value never invalidates the file.
     #[serde(default)]
     update_channel: String,
+    /// The id of the account Cobblify launches as; none until the player picks one.
+    #[serde(default, deserialize_with = "lenient_account", skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
+    /// Memory for the game in whole GB; none until the player moves the slider.
+    #[serde(default, deserialize_with = "lenient_memory", skip_serializing_if = "Option::is_none")]
+    memory_gb: Option<u32>,
+}
+
+/// What the player chose for the launch itself (`accounts.rs`, `game_settings.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchChoices {
+    pub account: Option<String>,
+    pub memory_gb: Option<u32>,
+}
+
+/// An account id: 32 hex digits. Anything else counts as nobody picked.
+fn account_of(v: &serde_json::Value) -> Option<String> {
+    v.as_str().filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())).map(str::to_ascii_lowercase)
+}
+
+/// 1 to 64 GB; `game_settings.rs` holds it to what the computer has.
+fn memory_of(v: &serde_json::Value) -> Option<u32> {
+    v.as_u64().filter(|gb| (1..=64).contains(gb)).map(|gb| gb as u32)
+}
+
+fn lenient_account<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(account_of(&serde_json::Value::deserialize(d)?))
+}
+
+fn lenient_memory<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    Ok(memory_of(&serde_json::Value::deserialize(d)?))
 }
 
 impl PreferenceDoc {
@@ -273,6 +304,27 @@ impl LockedPrefs {
         }
     }
 
+    /// What the player chose for launches. A file that cannot be read has no choices: the launch
+    /// itself refuses such a file (`read_strict`).
+    pub(crate) fn read_choices(&self) -> LaunchChoices {
+        read_doc(&pref_path(&self.home))
+            .map(|doc| LaunchChoices { account: doc.account, memory_gb: doc.memory_gb })
+            .unwrap_or_default()
+    }
+
+    /// Saves one launch choice, preserving every other key. `Err` when it is not on disk.
+    fn write_choice(&self, change: impl Fn(&mut PreferenceDoc)) -> Result<(), String> {
+        let path = pref_path(&self.home);
+        let mut doc = read_fields_lenient(&path);
+        change(&mut doc);
+        match write_doc(&path, &doc) {
+            Ok(()) => Ok(()),
+            Err(SaveOutcome::Reconciled(current)) if current == doc => Ok(()),
+            Err(SaveOutcome::NotSaved(msg)) => Err(msg),
+            Err(_) => Err("The choice was not saved.".into()),
+        }
+    }
+
     /// Save the External Overlay choice, preserving every other key. The
     /// others come from a lenient per-field read so a valid value survives
     /// even when another field (or the document's health) is invalid; only a
@@ -336,6 +388,8 @@ fn read_fields_lenient(path: &Path) -> PreferenceDoc {
         auto_update_enabled: false,
         auto_update_prompted: false,
         update_channel: String::new(),
+        account: None,
+        memory_gb: None,
     };
     let Ok(mut file) = File::open(path) else {
         return defaults();
@@ -358,6 +412,8 @@ fn read_fields_lenient(path: &Path) -> PreferenceDoc {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
+        account: map.get("account").and_then(account_of),
+        memory_gb: map.get("memory_gb").and_then(memory_of),
     }
 }
 
@@ -453,6 +509,20 @@ pub fn set_update_channel(
     Ok(locked.write_update_channel(channel))
 }
 
+pub fn launch_choices(home: &Path) -> Result<LaunchChoices, PreferenceReadError> {
+    Ok(LockedPrefs::acquire(home)?.read_choices())
+}
+
+pub fn set_account(home: &Path, id: &str) -> Result<(), String> {
+    let id = account_of(&id.into()).ok_or("Not an account id.")?;
+    LockedPrefs::acquire(home).map_err(|e| format!("{e:?}"))?.write_choice(|doc| doc.account = Some(id.clone()))
+}
+
+pub fn set_memory_gb(home: &Path, gb: u32) -> Result<(), String> {
+    let gb = memory_of(&gb.into()).ok_or("Not an amount of memory.")?;
+    LockedPrefs::acquire(home).map_err(|e| format!("{e:?}"))?.write_choice(|doc| doc.memory_gb = Some(gb))
+}
+
 /// The channel the updater should ask for. Any problem reading preferences means stable:
 /// a broken file must never make a launcher fetch dev builds.
 pub fn update_channel(home: &Path) -> UpdateChannel {
@@ -501,6 +571,35 @@ mod tests {
         let view = launch_preferences(&home).unwrap();
         assert_eq!(view.use_external_overlay, true);
         assert_eq!(view.health, PreferenceHealth::Missing);
+    }
+
+    #[test]
+    fn launch_choices_are_unset_until_chosen_and_survive_other_saves() {
+        let home = temp_home();
+        assert_eq!(launch_choices(&home).unwrap(), LaunchChoices::default());
+        set_use_external_overlay(&home, false).unwrap();
+        assert!(raw(&home).get("account").is_none() && raw(&home).get("memory_gb").is_none(), "nothing is written for the player");
+        let id = "0123456789abcdef0123456789abcdef";
+        set_account(&home, &id.to_uppercase()).unwrap();
+        set_memory_gb(&home, 6).unwrap();
+        set_auto_update(&home, true).unwrap();
+        set_update_channel(&home, UpdateChannel::Dev).unwrap();
+        set_use_external_overlay(&home, true).unwrap();
+        assert_eq!(launch_choices(&home).unwrap(), LaunchChoices { account: Some(id.into()), memory_gb: Some(6) });
+        assert!(set_account(&home, "nobody").is_err() && set_memory_gb(&home, 0).is_err() && set_memory_gb(&home, 65).is_err());
+        assert_eq!(launch_choices(&home).unwrap().memory_gb, Some(6));
+    }
+
+    #[test]
+    fn an_odd_choice_counts_as_unset_and_never_spoils_the_file() {
+        let home = temp_home();
+        for odd in [r#""account":7,"memory_gb":"six""#, r#""account":"x","memory_gb":-2"#, r#""account":null,"memory_gb":6.5"#, r#""account":["a"],"memory_gb":4000"#] {
+            write_raw(&home, &format!(r#"{{"auto_join_hypixel":true,"use_external_overlay":false,{odd}}}"#));
+            assert_eq!(launch_preferences(&home).unwrap().health, PreferenceHealth::Valid, "{odd}");
+            assert_eq!(launch_choices(&home).unwrap(), LaunchChoices::default(), "{odd}");
+            set_auto_update(&home, true).unwrap();
+            assert_eq!(raw(&home)["use_external_overlay"], false);
+        }
     }
 
     /// 0.18 never acts on the auto-join key, but the 0.17 launcher shares the file and needs

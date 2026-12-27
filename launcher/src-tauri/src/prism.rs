@@ -10,18 +10,22 @@
 //! * Data: `~/Library/Application Support/PrismLauncher`; Windows: Prism's own rule
 //!   (`windows_data_dir`). Instances under its `InstanceDir` (`prismlauncher.cfg`, default
 //!   `instances`), Java downloads under `JavaDir` (`java`).
-//! * Signed in: `accounts.json` (formatVersion 3) has an ACTIVE, non-Offline account whose
-//!   `entitlement.ownsMinecraft` is true - what `--launch` needs to raise no account dialog.
+//! * Signed in: `accounts.json` (formatVersion 3) has a non-Offline account whose
+//!   `entitlement.ownsMinecraft` is true. It need not be Prism's active one: Cobblify names
+//!   the account it launches as (`accounts.rs`).
 //! * Made instance: Cobblify's Ornithe instance (`ornithe.rs`), staged under
 //!   `<instances>/.cobblify-staging/<random>/` and renamed into place once, never over an
 //!   existing folder (Prism watches only the instances folder itself, so the instance must
 //!   appear whole, in one rename; `make_instance_from`).
 //!
 //! PRIVACY: Prism keeps live Microsoft tokens in plain text in `accounts.json`. It is read
-//! ONLY through the narrow deserializer below, which keeps `formatVersion` and, per account,
-//! whether its `type` is Offline, `active`, and `entitlement.ownsMinecraft`. Every other key
-//! (tokens, profile, names, ids) is skipped by serde without being kept. Nothing here may
-//! ever print the file or any part of it.
+//! ONLY through the narrow deserializer below (`parse_accounts`), which keeps `formatVersion`
+//! and, per account: whether its `type` is Offline, `active`, `entitlement.ownsMinecraft`,
+//! `profile.id`, `profile.name` and the skin picture `profile.skin.data`. Every other key (all
+//! tokens, capes, links) is skipped by serde without being kept. The id, name and picture are
+//! for Cobblify's own window (`accounts.rs`) and the name for Prism's `--profile`; they go
+//! nowhere else. Nothing here may ever print the file or any part of it: the types have no
+//! `Debug`, and a failed read says only that it failed.
 //!
 //! Prism's global settings (`prismlauncher.cfg`) are read, never written.
 
@@ -35,7 +39,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::de::{Deserializer, Visitor};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -793,20 +798,42 @@ pub fn signed_in(data: &Path) -> bool {
     }
 }
 
-/// formatVersion 3 (any other version Prism itself discards), and an account that is
-/// active, not Offline, and owns Minecraft. A valid account that is not the active one
-/// makes Prism ask "Which account?" at every launch, so it does not count.
+/// formatVersion 3 (any other version Prism itself discards), and an account that is not
+/// Offline and owns Minecraft.
 pub(crate) fn signed_in_from(bytes: &[u8]) -> bool {
-    match serde_json::from_slice::<AccountsFile>(bytes) {
-        Ok(file) => {
-            file.format_version == Some(3)
-                && file
-                    .accounts
-                    .iter()
-                    .any(|a| a.active && a.kind.0 == AccountKind::Online && a.owns())
-        }
-        Err(_) => false,
+    parse_accounts(bytes).is_some_and(|all| all.iter().any(|a| a.online && a.owns))
+}
+
+/// All that is ever kept of one account in `accounts.json`. No `Debug`, on purpose.
+pub struct PrismAccount {
+    /// `profile.id`: 32 hex digits, lowercased; anything else is no id.
+    pub id: Option<String>,
+    pub name: Option<String>,
+    /// The skin as a base64 PNG, checked by [`skin_png`].
+    pub skin: Option<String>,
+    pub active: bool,
+    pub owns: bool,
+    /// Has a type, and it is not Offline.
+    pub online: bool,
+}
+
+/// Every account in Prism's order, or `None` for a file that is malformed or of another format.
+pub fn parse_accounts(bytes: &[u8]) -> Option<Vec<PrismAccount>> {
+    let file = serde_json::from_slice::<AccountsFile>(bytes).ok()?;
+    (file.format_version == Some(3)).then(|| file.accounts.into_iter().map(Account::keep).collect())
+}
+
+/// The largest skin picture passed on; a 64x64 skin is about 1 to 5 KB.
+const MAX_SKIN: usize = 64 * 1024;
+
+/// `data` if it is the base64 of a PNG no larger than [`MAX_SKIN`].
+fn skin_png(data: String) -> Option<String> {
+    use base64::Engine as _;
+    if data.len() > MAX_SKIN * 4 / 3 + 4 {
+        return None;
     }
+    let png = base64::engine::general_purpose::STANDARD.decode(&data).ok()?;
+    png.starts_with(b"\x89PNG\r\n\x1a\n").then_some(data)
 }
 
 /// The only shape `accounts.json` is ever read into.
@@ -826,11 +853,127 @@ struct Account {
     active: bool,
     #[serde(default)]
     entitlement: Option<Entitlement>,
+    #[serde(default)]
+    profile: Part<Profile>,
 }
 
 impl Account {
-    fn owns(&self) -> bool {
-        self.entitlement.as_ref().is_some_and(|e| e.owns_minecraft)
+    fn keep(self) -> PrismAccount {
+        let profile = self.profile.0.unwrap_or_default();
+        PrismAccount {
+            id: profile.id.0.map(|id| id.to_ascii_lowercase()).filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())),
+            name: profile.name.0,
+            skin: profile.skin.0.and_then(|s| s.data.0).and_then(skin_png),
+            active: self.active,
+            owns: self.entitlement.is_some_and(|e| e.owns_minecraft),
+            online: self.kind.0 == AccountKind::Online,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct Profile {
+    #[serde(default)]
+    id: Text,
+    #[serde(default)]
+    name: Text,
+    #[serde(default)]
+    skin: Part<Skin>,
+}
+
+#[derive(Deserialize, Default)]
+struct Skin {
+    #[serde(default)]
+    data: Text,
+}
+
+/// A text, or nothing when it is anything else: an odd profile never makes the file unreadable.
+#[derive(Default)]
+struct Text(Option<String>);
+
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Text;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a text")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Text, E> {
+                Ok(Text(Some(v.to_string())))
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Text, E> {
+                Ok(Text(None))
+            }
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Text, E> {
+                Ok(Text(None))
+            }
+            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Text, E> {
+                Ok(Text(None))
+            }
+            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Text, E> {
+                Ok(Text(None))
+            }
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Text, E> {
+                Ok(Text(None))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Text, A::Error> {
+                while a.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Text(None))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Text, A::Error> {
+                while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Text(None))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// An object, or nothing when it is anything else.
+struct Part<T>(Option<T>);
+
+impl<T> Default for Part<T> {
+    fn default() -> Self {
+        Part(None)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Part<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for V<T> {
+            type Value = Part<T>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, a: A) -> Result<Part<T>, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(a)).map(|v| Part(Some(v)))
+            }
+            fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Part<T>, E> {
+                Ok(Part(None))
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Part<T>, E> {
+                Ok(Part(None))
+            }
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Part<T>, E> {
+                Ok(Part(None))
+            }
+            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Part<T>, E> {
+                Ok(Part(None))
+            }
+            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Part<T>, E> {
+                Ok(Part(None))
+            }
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Part<T>, E> {
+                Ok(Part(None))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Part<T>, A::Error> {
+                while a.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Part(None))
+            }
+        }
+        d.deserialize_any(V(std::marker::PhantomData))
     }
 }
 
@@ -978,7 +1121,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn signed_in_needs_an_active_owning_online_account_in_format_3() {
+    fn signed_in_needs_an_owning_online_account_in_format_3() {
         assert!(signed_in_from(SIGNED_IN.as_bytes()));
         // Offline only.
         assert!(!signed_in_from(
@@ -992,12 +1135,11 @@ pub(crate) mod tests {
         assert!(!signed_in_from(
             br#"{"formatVersion":3,"accounts":[{"type":"MSA","active":true,"entitlement":{"ownsMinecraft":false}}]}"#
         ));
-        // No active account.
-        assert!(!signed_in_from(
+        // Not Prism's active one: Cobblify names the account it launches as.
+        assert!(signed_in_from(
             br#"{"formatVersion":3,"accounts":[{"type":"MSA","entitlement":{"ownsMinecraft":true}}]}"#
         ));
-        // The active one is Offline; the owning one is not active.
-        assert!(!signed_in_from(
+        assert!(signed_in_from(
             br#"{"formatVersion":3,"accounts":[{"type":"Offline","active":true},{"type":"MSA","entitlement":{"ownsMinecraft":true}}]}"#
         ));
         // Wrong format version (Prism discards the file).
@@ -1013,6 +1155,29 @@ pub(crate) mod tests {
                     br#"{"formatVersion":3,"accounts":[{"type":"MSA","active":"yes"}]}"#] {
             assert!(!signed_in_from(bad), "{}", String::from_utf8_lossy(bad));
         }
+    }
+
+    #[test]
+    fn an_odd_profile_is_no_profile_and_never_spoils_the_file() {
+        for odd in ["null", "7", "-7", "1.5", "true", "\"x\"", "[1,{\"a\":2}]", "{}", r#"{"id":5,"name":{"a":[1]},"skin":"x"}"#, r#"{"id":"short","skin":{"data":7}}"#] {
+            let json = format!(r#"{{"formatVersion":3,"accounts":[{{"type":"MSA","active":true,"entitlement":{{"ownsMinecraft":true}},"profile":{odd}}}]}}"#);
+            let all = parse_accounts(json.as_bytes()).unwrap_or_else(|| panic!("unreadable with {odd}"));
+            assert!(all[0].id.is_none() && all[0].name.is_none() && all[0].skin.is_none() && all[0].owns, "{odd}");
+            assert!(signed_in_from(json.as_bytes()));
+        }
+    }
+
+    #[test]
+    fn only_a_small_png_is_a_skin() {
+        use base64::Engine as _;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend([0; 100]);
+        assert_eq!(skin_png(b64(&png)), Some(b64(&png)));
+        assert_eq!(skin_png(b64(b"GIF89a")), None);
+        assert_eq!(skin_png("not base64 \"><script>".into()), None);
+        png.resize(MAX_SKIN + 10, 0);
+        assert_eq!(skin_png(b64(&png)), None);
     }
 
     #[test]
