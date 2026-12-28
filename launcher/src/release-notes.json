@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.22.0-dev.159",
+    "channel": "dev",
+    "date": "2026-12-28",
+    "sections": [
+      ["New", [
+        "Feedback, in Combat: a sound when your W tap works. After a hit, let go of W, sprint again, and land the next hit. It works in every game. Turn it on in the settings menu.",
+        "Pick the sound (Ding, Snap or Thump) and, if you want one, a visual (Marker, Text or Glow). Clicking a choice in the menu plays or shows it.",
+        "The Combo visual counts your W taps: 1x, 2x, 3x fly off the player you hit, each one bigger and hotter, and the sound climbs with them. The count goes on until 2 seconds pass without a hit."
+      ]]
+    ]
+  },
+  {
     "version": "0.21.0",
     "channel": "stable",
     "date": "2026-12-28",
