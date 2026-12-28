@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.22.0-dev.161",
+    "channel": "dev",
+    "date": "2026-12-28",
+    "sections": [
+      ["Changes", [
+        "Feedback no longer misses your first W taps on a server after you hit the practice dummy or play in your own world."
+      ]]
+    ]
+  },
+  {
     "version": "0.22.0-dev.160",
     "channel": "dev",
     "date": "2026-12-28",

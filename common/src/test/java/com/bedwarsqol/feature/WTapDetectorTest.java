@@ -235,6 +235,21 @@ public class WTapDetectorTest {
         assertFalse(hit(STEVE, 2));
     }
 
+    /** The practice dummy flashes at once; the server joined next answers four ticks later. */
+    @Test
+    public void aNewWorldHasItsOwnRoundTrip() {
+        for (int i = 0; i < 8; i++) {
+            run(12);
+            hit(ALEX, 0);
+        }
+        d.reset();
+        run(5);
+        hit(STEVE, 4);
+        wTap(2);
+        run(8);
+        assertTrue(hit(STEVE, 4));
+    }
+
     @Test
     public void itStopsWaitingForAFlashThatNeverCame() {
         click(STEVE);

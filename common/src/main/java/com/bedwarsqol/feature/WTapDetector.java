@@ -132,9 +132,9 @@ public final class WTapDetector {
         return clicks == 0 || now - clickAt[(clicks - 1) % CLICKS] > CONFIRM_TICKS ? -1 : target;
     }
 
-    /** A new world: nothing carries over but the learned round trip. */
+    /** A new world: nothing carries over. The round trip neither: a practice dummy answers at once, a server does not. */
     public void reset() {
-        now = clicks = hurtTime = combo = 0;
+        now = clicks = hurtTime = combo = waitCount = 0;
         sprinting = released = false;
         tapAt = landedAt = NEVER;
         landedOn = target = -1;
