@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.21.0",
+    "channel": "stable",
+    "date": "2026-12-28",
+    "sections": [
+      ["New", [
+        "The launcher has a new home: the island, a small Launch button and little else. Everything grows with the window, a tall window puts the island above Launch, and every letter is sharp at any size.",
+        "Accounts: press the face beside Launch to pick who plays. The list has every account you are signed in to in Prism, and Add account opens Prism to add one.",
+        "Settings has Memory, how much the game may use, and Full screen. Both apply from the next launch."
+      ]],
+      ["Changes", [
+        "The Launch button fills while Minecraft starts and names each step.",
+        "A launch that fails says what happened: Minecraft didn't start, Cobblify didn't load, or Minecraft crashed. Copy report puts a short report on the clipboard, without names, chat or files from your computer.",
+        "The window opens a little smaller and can be made narrower.",
+        "Mac: the Cobblify name stands beside the window's buttons."
+      ]],
+      ["Fixes", [
+        "A colour of your own, picked as the accent in game, is now the launcher's colour too.",
+        "The stats board's title no longer runs into the Cobblify name in a narrow window."
+      ]],
+      ["Good to know", [
+        "If Prism's own settings window for the Cobblify instance is open when you launch, that launch uses the memory set there."
+      ]]
+    ]
+  },
+  {
     "version": "0.21.0-dev.155",
     "channel": "dev",
     "date": "2026-12-28",
