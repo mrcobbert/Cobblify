@@ -2,6 +2,9 @@ package com.bedwarsqol.feature;
 
 import org.junit.Test;
 
+import java.util.Arrays;
+
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -10,66 +13,109 @@ public class ComboPopTest {
 
     private static final long T0 = 1_798_000_000_000L;
 
-    private final float[] xy = new float[4 * ComboPop.MAX_SPARKS];
-    private final int[] argb = new int[ComboPop.MAX_SPARKS];
+    private final float[] xy = new float[4 * ComboPop.MOST];
+    private final int[] argb = new int[ComboPop.MOST];
 
     @Test
-    public void itSlamsInHangsAndIsGone() {
-        ComboPop p = new ComboPop(1, T0, 1);
-        assertEquals("1x", p.text());
-        assertTrue("starts big", p.scale(T0) > 2f);
-        assertEquals("settles", 1f, p.scale(T0 + 200), 0f);
-        assertEquals(1f, p.scale(T0 + 1000), 0f);
-        assertTrue("shrinks away", p.scale(T0 + 1250) < 0.6f);
-        assertEquals(0f, p.scale(T0 + ComboPop.LIFE_MS), 0f);
+    public void itIsThereAtOnceStandsStillAndIsGone() {
+        assertTrue("lands large", ComboPop.pop(0f) > 1.3f);
+        for (int age = 260; age < 800; age += 20) assertEquals("still", 1f, ComboPop.pop(age), 0.01f);
+        ComboPop p = new ComboPop(1, T0);
+        assertTrue("drawn in the first frame", p.squares(T0, xy, argb) > 0);
+        assertEquals("a clock set back ends it", 0, p.squares(T0 - 1, xy, argb));
         assertTrue(p.alive(T0 + ComboPop.LIFE_MS - 1));
         assertFalse(p.alive(T0 + ComboPop.LIFE_MS));
-        assertFalse("a clock set back ends it", p.alive(T0 - 1));
-        float last = -1f;
-        for (long t = 0; t <= ComboPop.LIFE_MS; t += 20) {
-            float d = p.drift(T0 + t);
-            assertTrue(d >= last && d >= 0f && d <= 1f);
-            last = d;
-        }
+        assertEquals(0, p.squares(T0 + ComboPop.LIFE_MS, xy, argb));
+        assertTrue("shrinks away", width(p, T0 + ComboPop.LIFE_MS - 20) < 0.5f * width(p, T0 + 600));
     }
 
     @Test
-    public void everyStepIsBiggerWithMoreSparks() {
-        for (int level = 1; level < 6; level++) {
-            ComboPop a = new ComboPop(level, T0, 1), b = new ComboPop(level + 1, T0, 1);
-            assertTrue(b.scale(T0 + 300) > a.scale(T0 + 300));
-            assertTrue(b.sparks(T0 + 50, xy, argb) > a.sparks(T0 + 50, xy, argb));
+    public void theNextStepSendsItOffAtOnce() {
+        ComboPop p = new ComboPop(2, T0);
+        p.replaced(T0 + 500);
+        assertTrue(p.alive(T0 + 530));
+        assertFalse(p.alive(T0 + 560));
+        p.replaced(T0 + 540);
+        assertFalse("a later step does not keep it", p.alive(T0 + 560));
+
+        ComboPop leaving = new ComboPop(2, T0);
+        leaving.replaced(T0 + ComboPop.LIFE_MS - 10);
+        assertFalse("nor when it was leaving already", leaving.alive(T0 + ComboPop.LIFE_MS));
+    }
+
+    @Test
+    public void everyStepIsBiggerWithMoreSparksAndItsOwnColour() {
+        for (int step = 1; step < 6; step++) {
+            ComboPop a = new ComboPop(step, T0), b = new ComboPop(step + 1, T0);
+            assertTrue(b.size() > a.size());
+            if (step < 5) assertTrue(sparks(b) > sparks(a));
+            a.squares(T0 + 600, xy, argb);
+            int[] one = argb.clone();
+            b.squares(T0 + 600, xy, argb);
+            assertFalse(Arrays.equals(one, argb));
         }
-        for (int level = 1; level < ComboPop.RAINBOW; level++) {
-            for (int other = level + 1; other < ComboPop.RAINBOW; other++) {
-                assertTrue(new ComboPop(level, T0, 1).rgb(T0) != new ComboPop(other, T0, 1).rgb(T0));
-            }
-        }
-        ComboPop hot = new ComboPop(ComboPop.RAINBOW, T0, 1);
-        assertTrue("runs through colours", hot.rgb(T0) != hot.rgb(T0 + 200));
+        assertEquals("and stops growing", new ComboPop(8, T0).size(), new ComboPop(50, T0).size(), 0f);
     }
 
     @Test
     public void aHugeComboStaysWithinItsRoom() {
-        for (int level : new int[]{1, 5, 6, 40, 999}) {
-            ComboPop p = new ComboPop(level, T0, -1);
-            assertTrue(p.scale(T0 + 300) <= 2.1f);
+        for (int step : new int[]{1, 5, 8, 10, 88, 888, 5000}) {
+            ComboPop p = new ComboPop(step, T0);
             for (long t = 0; t < ComboPop.LIFE_MS; t += 10) {
-                int n = p.sparks(T0 + t, xy, argb);
-                assertTrue(n >= 0 && n <= ComboPop.MAX_SPARKS);
-                for (int i = 0; i < 4 * n; i++) assertTrue(Math.abs(xy[i]) < 100f);
-                assertEquals("no alpha in the colour", 0, p.rgb(T0 + t) >>> 24);
+                int n = p.squares(T0 + t, xy, argb);
+                assertTrue(step + " needs " + n, n > 0 && n <= ComboPop.MOST);
+                for (int i = 0; i < n; i++) {
+                    assertEquals("solid", 0xFF, argb[i] >>> 24);
+                    assertTrue(xy[4 * i] <= xy[4 * i + 2] && xy[4 * i + 1] <= xy[4 * i + 3]);
+                }
             }
-            assertEquals(0, p.sparks(T0 + 700, xy, argb));
+        }
+    }
+
+    /** The side towards the hit player: at rest the number ends where {@link ComboPop#halfWidth} says, sparks included. */
+    @Test
+    public void nothingReachesTowardsThePlayer() {
+        for (int step = 1; step <= 12; step++) {
+            ComboPop p = new ComboPop(step, T0);
+            for (int t = 200; t < 700; t += 10) {
+                int n = p.squares(T0 + t, xy, argb);
+                for (int i = 0; i < n; i++) assertTrue(step + "x at " + t, xy[4 * i + 2] <= p.halfWidth() * 1.03f + 0.5f);
+            }
         }
     }
 
     @Test
-    public void aSparkKeepsItsPathFromFrameToFrame() {
-        ComboPop p = new ComboPop(3, T0, 1);
-        int n = p.sparks(T0 + 100, xy, argb);
-        float[] first = xy.clone();
-        p.sparks(T0 + 101, xy, argb);
-        for (int i = 0; i < 4 * n; i++) assertEquals(first[i], xy[i], 0.3f);
+    public void theSameMomentIsTheSamePicture() {
+        ComboPop p = new ComboPop(3, T0);
+        int n = p.squares(T0 + 120, xy, argb);
+        float[] first = Arrays.copyOf(xy, 4 * n);
+        p.squares(T0 + 500, xy, argb);
+        assertEquals(n, new ComboPop(3, T0).squares(T0 + 120, xy, argb));
+        assertArrayEquals(first, Arrays.copyOf(xy, 4 * n), 0f);
+    }
+
+    @Test
+    public void itOnlyMovesOnAndUp() {
+        ComboPop p = new ComboPop(1, T0);
+        float forward = -1f, up = -1f;
+        for (long t = 0; t < ComboPop.LIFE_MS; t += 10) {
+            assertTrue(p.forward(T0 + t) >= forward && p.up(T0 + t) >= up);
+            forward = p.forward(T0 + t);
+            up = p.up(T0 + t);
+        }
+    }
+
+    private float width(ComboPop p, long now) {
+        int n = p.squares(now, xy, argb);
+        float min = 1e9f, max = -1e9f;
+        for (int i = 0; i < n; i++) {
+            min = Math.min(min, xy[4 * i]);
+            max = Math.max(max, xy[4 * i + 2]);
+        }
+        return max - min;
+    }
+
+    private int sparks(ComboPop p) {
+        return p.squares(T0 + 270, xy, argb) - p.squares(T0 + 290, xy, argb);
     }
 }

@@ -1,126 +1,212 @@
 package com.bedwarsqol.feature;
 
 /**
- * One arcade combo number ("3x") flying off a hit player: how big, how high, what colour and where its sparks are at
- * any age. Each step of a combo is bigger, hotter and throws more sparks; from {@link #RAINBOW} on the colour runs
- * through the rainbow, and from {@link #RING} on a ring bursts out too. No state but its birth and no Minecraft types.
- * Lengths of sparks are in font pixels, x right and y down from the number's middle.
+ * One combo number ("3x") beside a hit player, drawn flat from its own pixel digits: where it is, how big, and which
+ * coloured squares it is made of at any age. It pops in at full strength, holds still to be read, and shrinks away; the
+ * next step sends it off at once, so there is only ever one number to read. Each step is bigger, warmer and throws a
+ * few more sparks. No Minecraft types. Lengths are in pixels of the digits, x right and y down from the number's middle.
  */
 public final class ComboPop {
 
-    public static final int LIFE_MS = 1300;
-    static final int RING = 5;
-    static final int RAINBOW = 6;
-    /** Rectangles {@link #sparks} can fill at most. */
-    public static final int MAX_SPARKS = 32 + 24;
+    public static final int LIFE_MS = 950;
+    /** Squares {@link #squares} can fill at most: three digits and an x with their edges, and the sparks. */
+    public static final int MOST = 700;
 
-    /** It leaves by shrinking, not fading: its outline is drawn over itself and would turn muddy. */
-    private static final int LEAVE_MS = 1100;
-    private static final int SPARK_MS = 600, RING_MS = 350, RING_SPARKS = 24;
-    private static final int[] HEAT = {0xFFFFFF, 0xFFFF55, 0xFFAA00, 0xFF5555, 0xFF55FF};
+    /** How it stands to the hit player, in blocks: the gap from their middle to its near edge, and its height above their feet. */
+    public static final float GAP = 0.86f, HEIGHT = 1.8f;
+    /** Always this side (-1 is left, away from the sword), so the eye never has to look for it. */
+    public static final int SIDE = -1;
+    public static final float TILT = -5f;
 
-    public final int level;
+    private static final int LEAVE_MS = 140, REPLACED_MS = 60;
+    private static final int X_LATER_MS = 30, FLASH_MS = 90;
+    private static final int SHINE_FROM_MS = 190, SHINE_MS = 230, SHINE_STEP = 3;
+    private static final int SPARK_MS = 280;
+    private static final int RISE_MS = 420, FORWARD_MS = 700;
+
+    private static final int EDGE = 0x141829, FLASH = 0xFFFBF0;
+    /** Top, bottom and underside of the letters for each step: white, yellow, orange, red, pink, then yellow into pink. */
+    private static final int[][] COLOURS = {
+            {0xFFFFFF, 0xDCE4F4, 0x8492B4}, {0xFFF7B0, 0xFFCB2E, 0xBF7A10}, {0xFFDC7C, 0xFF8E1C, 0xB4470C},
+            {0xFFAA84, 0xF03C3C, 0x941A32}, {0xFFA6D8, 0xEE3496, 0x8C155A}, {0xFFF29A, 0xFF3585, 0x861248}};
+
+    private static final int ROWS = 10;
+    private static final String[][] DIGITS = {
+            {".#####.", "#######", "##...##", "##...##", "##...##", "##...##", "##...##", "##...##", "#######", ".#####."},
+            {"..##..", ".###..", "####..", "..##..", "..##..", "..##..", "..##..", "..##..", "######", "######"},
+            {".#####.", "#######", "##...##", ".....##", "...####", ".#####.", "####...", "##.....", "#######", "#######"},
+            {".#####.", "#######", "##...##", ".....##", "..####.", "..####.", ".....##", "##...##", "#######", ".#####."},
+            {"....###", "...####", "..##.##", ".##..##", "##...##", "#######", "#######", ".....##", ".....##", ".....##"},
+            {"#######", "#######", "##.....", "######.", "#######", ".....##", ".....##", "##...##", "#######", ".#####."},
+            {".#####.", "#######", "##.....", "##.....", "######.", "#######", "##...##", "##...##", "#######", ".#####."},
+            {"#######", "#######", ".....##", "....##.", "....##.", "...##..", "...##..", "..##...", "..##...", "..##..."},
+            {".#####.", "#######", "##...##", "##...##", ".#####.", ".#####.", "##...##", "##...##", "#######", ".#####."},
+            {".#####.", "#######", "##...##", "##...##", "#######", ".######", ".....##", ".....##", "#######", ".#####."}};
+    private static final String[] X = {"......", "......", "......", "......", "##..##", ".####.", "..##..", "..##..", ".####.", "##..##"};
+
+    public final int step;
     public final long bornMs;
-    /** 1 flies right, -1 left: steps take turns, so the numbers do not cover each other or the player. */
-    public final int side;
+    private final String[][] glyphs;
+    private final int width;
+    private long leavesMs;
+    private int leaveMs = LEAVE_MS;
 
-    public ComboPop(int level, long bornMs, int side) {
-        this.level = Math.max(1, level);
+    public ComboPop(int step, long bornMs) {
+        this.step = Math.max(1, step);
         this.bornMs = bornMs;
-        this.side = side < 0 ? -1 : 1;
+        this.leavesMs = bornMs + LIFE_MS - LEAVE_MS;
+        String digits = String.valueOf(Math.min(999, this.step));
+        glyphs = new String[digits.length() + 1][];
+        int w = 0;
+        for (int i = 0; i < glyphs.length; i++) {
+            glyphs[i] = i < digits.length() ? DIGITS[digits.charAt(i) - '0'] : X;
+            w += glyphs[i][0].length() + (i == 0 ? 0 : 1);
+        }
+        width = w;
     }
 
-    public String text() {
-        return level + "x";
+    /** The next step landed: it leaves at once. */
+    public void replaced(long nowMs) {
+        if (nowMs >= leavesMs) return;
+        leavesMs = nowMs;
+        leaveMs = REPLACED_MS;
     }
 
     public boolean alive(long nowMs) {
-        long age = nowMs - bornMs;
-        return age >= 0 && age < LIFE_MS;
+        return nowMs >= bornMs && nowMs < leavesMs + leaveMs;
     }
 
-    /** The size it settles at against a first step's: bigger with every step. */
+    /** Its size against a first step's. */
     public float size() {
-        return 1f + 0.13f * Math.min(level - 1, 8);
+        return 1f + 0.08f * Math.min(step - 1, 7);
     }
 
-    /** Its size now: it slams in from twice {@link #size}, dips, settles, and shrinks away at the end. */
-    public float scale(long nowMs) {
-        float age = nowMs - bornMs;
-        if (age < 90f) return size() * (2.1f - 1.25f * (age / 90f));
-        if (age < 170f) return size() * (0.85f + 0.15f * ((age - 90f) / 80f));
-        if (age < LEAVE_MS) return size();
-        float left = Math.max(0f, (LIFE_MS - age) / (LIFE_MS - LEAVE_MS));
-        return size() * left * (2f - left);
+    /** Pixels from its middle to its side, edge included, at {@link #size}. */
+    public float halfWidth() {
+        return (width / 2f + 1f) * size();
     }
 
-    /** Blocks travelled to its side and up: fast off the player, then hanging. */
-    public float drift(long nowMs) {
-        float t = Math.min(1f, Math.max(0f, (nowMs - bornMs) / (float) LIFE_MS));
-        float left = 1f - t;
-        return 1f - left * left * left;
+    /** Blocks it has gone the way the hit threw the player: about as fast as they fly, so you do not run past it. */
+    public float forward(long nowMs) {
+        return 2f * easeOut((nowMs - bornMs) / (float) FORWARD_MS);
     }
 
-    /** Its colour now, no alpha: white, yellow, orange, red, pink, then a running rainbow. */
-    public int rgb(long nowMs) {
-        if (level < RAINBOW) return HEAT[level - 1];
-        return hue(((nowMs - bornMs) % 500L) / 500f);
+    /** Blocks it has risen. */
+    public float up(long nowMs) {
+        return 0.28f * easeOut((nowMs - bornMs) / (float) RISE_MS);
     }
 
     /**
-     * The sparks now: squares into {@code xy} (left, top, right, bottom each) and {@code argb}, both with room for
-     * {@link #MAX_SPARKS}. Returns how many.
+     * Everything to draw now, back to front: squares into {@code xy} (left, top, right, bottom each) and {@code argb},
+     * both with room for {@link #MOST}. Returns how many.
      */
-    public int sparks(long nowMs, float[] xy, int[] argb) {
+    public int squares(long nowMs, float[] xy, int[] argb) {
+        if (!alive(nowMs)) return 0;
         float age = nowMs - bornMs;
-        int n = 0;
-        if (age >= 0f && age < SPARK_MS) {
-            int count = Math.min(32, 6 + 4 * level);
-            float s = age / 1000f, fade = 1f - age / SPARK_MS;
-            for (int i = 0; i < count; i++) {
-                double angle = (i + random(i, 1)) / count * 2.0 * Math.PI;
-                float speed = 45f + 75f * random(i, 2);
-                float x = (float) Math.cos(angle) * speed * s;
-                float y = (float) Math.sin(angle) * speed * s - 25f * s + 110f * s * s; // thrown up a little, then falls
-                n = square(xy, argb, n, x, y, 0.6f + 1.4f * fade, fade, i % 3 == 0 ? 0xFFFFFF : rgb(nowMs));
-            }
-        }
-        if (level >= RING && age >= 0f && age < RING_MS) {
-            float t = age / RING_MS, reach = 8f + 26f * (1f - (1f - t) * (1f - t));
-            for (int i = 0; i < RING_SPARKS; i++) {
-                double angle = i / (double) RING_SPARKS * 2.0 * Math.PI;
-                n = square(xy, argb, n, (float) Math.cos(angle) * reach, (float) Math.sin(angle) * reach, 1.6f, 1f - t,
-                        rgb(nowMs));
+        int n = sparks(age, xy, argb);
+        float left = nowMs < leavesMs ? 1f : 1f - (nowMs - leavesMs) / (float) leaveMs;
+        float leaving = left * (2f - left);
+        for (int layer = 0; layer < 3; layer++) { // the edges of all glyphs lie under the faces of all glyphs
+            float x = -width / 2f;
+            for (int i = 0; i < glyphs.length; i++) {
+                float own = age - (i == glyphs.length - 1 ? X_LATER_MS : 0);
+                if (own >= 0f) n = glyph(layer, glyphs[i], x, pop(own), leaving * size(), own, xy, argb, n);
+                x += glyphs[i][0].length() + 1;
             }
         }
         return n;
     }
 
-    private static int square(float[] xy, int[] argb, int n, float x, float y, float size, float alpha, int rgb) {
-        xy[4 * n] = x - size / 2f;
-        xy[4 * n + 1] = y - size / 2f;
-        xy[4 * n + 2] = x + size / 2f;
-        xy[4 * n + 3] = y + size / 2f;
-        argb[n] = Math.round(255f * alpha) << 24 | rgb;
+    /** Lands large, dips a little under its size and is still after a fifth of a second. */
+    static float pop(float age) {
+        return 1f + 0.36f * (float) (Math.exp(-age / 55f) * Math.cos(age / 35f));
+    }
+
+    /** One glyph around its own middle: its dark edge, then its underside, then its face. */
+    private int glyph(int layer, String[] g, float x, float pop, float size, float age, float[] xy, int[] argb, int n) {
+        int[] colours = COLOURS[Math.min(step, COLOURS.length) - 1];
+        int cols = g[0].length();
+        float scale = pop * size, at = (x + cols / 2f) * size * (0.65f + 0.35f * pop); // glyphs move apart a little as they pop
+        float flash = Math.max(0f, 1f - age / FLASH_MS);
+        float shine = step < SHINE_STEP ? -99f : -3f + (age - SHINE_FROM_MS) / SHINE_MS * (width + ROWS);
+        for (int r = -1; r <= ROWS + 1; r++) {
+            for (int c = -1; c <= cols; c++) {
+                int rgb;
+                if (layer == 0) {
+                    if (!edge(g, r, c)) continue;
+                    rgb = EDGE;
+                } else if (layer == 1) {
+                    if (!underside(g, r, c)) continue;
+                    rgb = mix(colours[2], FLASH, flash);
+                } else {
+                    if (!on(g, r, c)) continue;
+                    rgb = mix(colours[0], colours[1], r / (ROWS - 1f));
+                    if (!on(g, r - 1, c)) rgb = mix(rgb, 0xFFFFFF, 0.45f);
+                    float across = x + width / 2f + c + r * 0.6f - shine;
+                    if (across >= 0f && across < 2.5f) rgb = mix(rgb, 0xFFFFFF, 0.6f);
+                    rgb = mix(rgb, FLASH, flash);
+                }
+                float px = at + (c - cols / 2f) * scale, py = (r - ROWS / 2f) * scale;
+                n = put(xy, argb, n, px, py, px + scale, py + scale, 0xFF000000 | rgb);
+            }
+        }
+        return n;
+    }
+
+    /** Single pixels that jump off the number's outline, none towards the player. */
+    private int sparks(float age, float[] xy, int[] argb) {
+        if (age >= SPARK_MS) return 0;
+        int n = 0, rays = 7 + 2 * Math.min(step, 5);
+        int[] colours = COLOURS[Math.min(step, COLOURS.length) - 1];
+        float t = age / SPARK_MS, small = 1f - t * t;
+        float rx = halfWidth() + 1f, ry = (ROWS / 2f + 1f) * size() + 1f, reach = (3f + 0.9f * Math.min(step, 8)) * easeOut(t);
+        for (int i = 0; i < rays; i++) {
+            // 260 degrees, open towards the player
+            double angle = Math.toRadians((SIDE < 0 ? 50 : 230) + 260.0 * (i + 0.5) / rays);
+            float dx = (float) Math.cos(angle), dy = (float) Math.sin(angle), far = i % 2 == 0 ? 1f : 0.55f;
+            float half = (i % 2 == 0 ? 0.8f : 0.55f) * small * size(), x = dx * (rx + reach * far), y = dy * (ry + reach * far);
+            n = put(xy, argb, n, x - half, y - half, x + half, y + half, 0xFF000000 | (i % 2 == 0 ? colours[0] : colours[1]));
+        }
+        return n;
+    }
+
+    private static boolean on(String[] g, int r, int c) {
+        return r >= 0 && r < ROWS && c >= 0 && c < g[r].length() && g[r].charAt(c) == '#';
+    }
+
+    /** Under the lowest pixel of a column only: inside a 3 or a 9 it would close the gaps that make them readable. */
+    private static boolean underside(String[] g, int r, int c) {
+        if (!on(g, r - 1, c)) return false;
+        for (int below = r; below < ROWS; below++) if (on(g, below, c)) return false;
+        return true;
+    }
+
+    /** The letters and their underside with one pixel round them, corners left off. */
+    private static boolean edge(String[] g, int r, int c) {
+        return body(g, r, c) || body(g, r - 1, c) || body(g, r + 1, c) || body(g, r, c - 1) || body(g, r, c + 1);
+    }
+
+    private static boolean body(String[] g, int r, int c) {
+        return on(g, r, c) || on(g, r - 1, c);
+    }
+
+    private static int put(float[] xy, int[] argb, int n, float x0, float y0, float x1, float y1, int colour) {
+        xy[4 * n] = x0;
+        xy[4 * n + 1] = y0;
+        xy[4 * n + 2] = x1;
+        xy[4 * n + 3] = y1;
+        argb[n] = colour;
         return n + 1;
     }
 
-    /** 0 to 1, the same for a spark all its life. */
-    private float random(int spark, int salt) {
-        long h = (bornMs * 31L + spark) * 0x9E3779B97F4A7C15L + salt * 0xC2B2AE3D27D4EB4FL;
-        h ^= h >>> 32;
-        h *= 0xD6E8FEB86659FD93L;
-        h ^= h >>> 32;
-        return (h & 0xFFFFFF) / (float) 0x1000000;
+    private static float easeOut(float t) {
+        float left = 1f - Math.max(0f, Math.min(1f, t));
+        return 1f - left * left * left;
     }
 
-    /** A bright, slightly soft colour of the rainbow, 0 to 1 around it. */
-    private static int hue(float h) {
-        float r = Math.abs(h * 6f - 3f) - 1f, g = 2f - Math.abs(h * 6f - 2f), b = 2f - Math.abs(h * 6f - 4f);
-        return channel(r) << 16 | channel(g) << 8 | channel(b);
-    }
-
-    private static int channel(float v) {
-        return 85 + Math.round(170f * Math.max(0f, Math.min(1f, v)));
+    private static int mix(int a, int b, float t) {
+        int r = Math.round((a >> 16 & 255) + ((b >> 16 & 255) - (a >> 16 & 255)) * t);
+        int g = Math.round((a >> 8 & 255) + ((b >> 8 & 255) - (a >> 8 & 255)) * t);
+        return r << 16 | g << 8 | Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
     }
 }

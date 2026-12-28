@@ -2,39 +2,42 @@ package com.bedwarsqol.feature;
 
 import com.bedwarsqol.gui.render.GuiRender;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.entity.RenderManager;
 import org.lwjgl.opengl.GL11;
 
 /**
- * Draws the {@link ComboPop} numbers in the world. Each stays where the hit was, flying a little off to its side, so a
- * combo leaves a trail of numbers behind the player it knocks away. It never follows anyone, so it shows nothing about
+ * Draws the {@link ComboPop} numbers in the world, flat to the camera and as large on screen at any distance. Each
+ * starts beside the hit player and goes the way the hit threw them. It never follows anyone, so it shows nothing about
  * where a player is now. Costs nothing while no number is alive.
  */
 final class ComboPops {
 
-    private static final int MOST = 6;
-    /** Blocks per font pixel of a first step's number up to {@link #NEAR} blocks away; farther ones keep that look. */
-    private static final float SCALE = 0.05f;
-    private static final float NEAR = 4f;
-    /** The gap from the hit player's middle to the number's near edge, and how far it flies, in blocks. */
-    private static final float CLEAR = 0.45f, SIDE_DRIFT = 0.45f, UP_DRIFT = 0.75f;
-    private static final float TILT = 8f;
-    private static final int OUTLINE = 0xFF101010, SOLID = 0xFF000000;
+    /** The newest and the one it sent off; more only while hits come faster than they can. */
+    private static final int MOST = 3;
+    /** Of the distance to the camera: the height of one of its pixels. */
+    private static final float SCALE = 0.014f;
+    /** Per number: the hit player's feet, then the level direction of the hit. */
+    private static final int STRIDE = 5;
 
     private final ComboPop[] pops = new ComboPop[MOST];
-    private final double[] at = new double[3 * MOST];
+    private final double[] at = new double[STRIDE * MOST];
     private int next;
 
-    private final float[] sparkXy = new float[4 * ComboPop.MAX_SPARKS];
-    private final int[] sparkArgb = new int[ComboPop.MAX_SPARKS];
+    private final float[] xy = new float[4 * ComboPop.MOST];
+    private final int[] argb = new int[ComboPop.MOST];
 
-    void add(ComboPop pop, double x, double y, double z) {
+    /** A step landed on a player standing at {@code x, y, z}, hit from {@code fromX, fromZ}. */
+    void add(ComboPop pop, double x, double y, double z, double fromX, double fromZ) {
+        for (ComboPop old : pops) if (old != null) old.replaced(pop.bornMs);
+        double dx = x - fromX, dz = z - fromZ, length = Math.max(1e-3, Math.sqrt(dx * dx + dz * dz));
+        int o = STRIDE * next;
         pops[next] = pop;
-        at[3 * next] = x;
-        at[3 * next + 1] = y;
-        at[3 * next + 2] = z;
+        at[o] = x;
+        at[o + 1] = y;
+        at[o + 2] = z;
+        at[o + 3] = dx / length;
+        at[o + 4] = dz / length;
         next = (next + 1) % MOST;
     }
 
@@ -51,8 +54,7 @@ final class ComboPops {
             else pops[i] = null;
         }
         RenderManager rm = any ? mc.getRenderManager() : null;
-        FontRenderer fr = rm == null ? null : mc.fontRendererObj;
-        if (fr == null) return;
+        if (rm == null) return;
 
         boolean lighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
         boolean depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -65,7 +67,7 @@ final class ComboPops {
             GlStateManager.disableDepth();
             for (int i = 0; i < MOST; i++) { // the oldest first, so the newest number is on top
                 int k = (next + i) % MOST;
-                if (pops[k] != null) draw(rm, fr, pops[k], at[3 * k], at[3 * k + 1], at[3 * k + 2], now);
+                if (pops[k] != null) draw(rm, k, now);
             }
         } finally {
             if (depthTest) GlStateManager.enableDepth();
@@ -81,37 +83,24 @@ final class ComboPops {
         }
     }
 
-    private void draw(RenderManager rm, FontRenderer fr, ComboPop pop, double wx, double wy, double wz, long now) {
-        double x = wx - rm.viewerPosX, y = wy - rm.viewerPosY, z = wz - rm.viewerPosZ;
-        float away = Math.max(1f, (float) Math.sqrt(x * x + y * y + z * z) / NEAR);
-        float drift = pop.drift(now), scale = SCALE * away;
+    private void draw(RenderManager rm, int k, long now) {
+        ComboPop pop = pops[k];
+        float forward = pop.forward(now);
+        double x = at[STRIDE * k] + at[STRIDE * k + 3] * forward - rm.viewerPosX;
+        double y = at[STRIDE * k + 1] + ComboPop.HEIGHT + pop.up(now) - rm.viewerPosY;
+        double z = at[STRIDE * k + 2] + at[STRIDE * k + 4] * forward - rm.viewerPosZ;
+        float scale = SCALE * (float) Math.sqrt(x * x + y * y + z * z);
         GlStateManager.pushMatrix();
         try {
             GlStateManager.translate((float) x, (float) y, (float) z);
             GL11.glNormal3f(0f, 1f, 0f);
             GlStateManager.rotate(-rm.playerViewY, 0f, 1f, 0f);
             GlStateManager.rotate(rm.playerViewX, 1f, 0f, 0f);
-            GlStateManager.scale(-scale, -scale, scale); // from here x is right and y down, in font pixels
-            String text = "§l" + pop.text();
-            float half = fr.getStringWidth(text) / 2f;
-            GlStateManager.translate(pop.side * ((CLEAR + SIDE_DRIFT * drift) / SCALE + half * pop.size()),
-                    -UP_DRIFT * drift / SCALE, 0f);
-
-            int sparks = pop.sparks(now, sparkXy, sparkArgb);
-            GuiRender.rects(sparkXy, sparkArgb, sparks);
-
-            float size = pop.scale(now);
-            GlStateManager.rotate(pop.side * TILT, 0f, 0f, 1f);
-            GlStateManager.scale(size, size, 1f);
-            GlStateManager.enableBlend();
-            GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            float left = -half, top = -fr.FONT_HEIGHT / 2f;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    if (dx != 0 || dy != 0) fr.drawString(text, left + dx, top + dy, OUTLINE, false);
-                }
-            }
-            fr.drawString(text, left, top, SOLID | pop.rgb(now), false);
+            GlStateManager.scale(-1f, -1f, 1f); // from here x is right and y down
+            GlStateManager.translate(ComboPop.SIDE * (ComboPop.GAP + pop.halfWidth() * scale), 0f, 0f);
+            GlStateManager.scale(scale, scale, 1f);
+            GlStateManager.rotate(ComboPop.TILT, 0f, 0f, 1f);
+            GuiRender.rects(xy, argb, pop.squares(now, xy, argb));
         } finally {
             GlStateManager.popMatrix();
         }

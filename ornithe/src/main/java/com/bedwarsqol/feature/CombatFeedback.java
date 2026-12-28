@@ -40,7 +40,7 @@ public final class CombatFeedback {
 
     /** Picking Combo in the settings again within this time shows the next step. */
     private static final long TRY_AGAIN_MS = 1500;
-    private static final float TRY_DISTANCE = 4f;
+    private static final float TRY_DISTANCE = 3f;
 
     private static final ComboPops POPS = new ComboPops();
     private static int shown = FeedbackRules.VISUAL_OFF;
@@ -76,8 +76,8 @@ public final class CombatFeedback {
         if (c.fbWTapVisual == FeedbackRules.VISUAL_COMBO) {
             int combo = wTap.combo();
             play(c.fbWTapSound, FeedbackRules.comboPitch(c.fbWTapSound, combo));
-            POPS.add(new ComboPop(combo, System.currentTimeMillis(), combo % 2 == 0 ? -1 : 1),
-                    target.posX, target.posY + target.height * 0.8, target.posZ);
+            Entity from = Minecraft.getMinecraft().thePlayer;
+            POPS.add(new ComboPop(combo, System.currentTimeMillis()), target.posX, target.posY, target.posZ, from.posX, from.posZ);
             return;
         }
         play(c.fbWTapSound, FeedbackRules.soundPitch(c.fbWTapSound));
@@ -103,11 +103,12 @@ public final class CombatFeedback {
         tried = now - triedAt <= TRY_AGAIN_MS ? tried + 1 : 1;
         triedAt = now;
         play(c.fbWTapSound, FeedbackRules.comboPitch(c.fbWTapSound, tried));
+        // as if a player stood in front, in the middle of the view
         Vec3 look = mc.thePlayer.getLook(1f);
-        // to the left: the settings sheet covers the right
-        POPS.add(new ComboPop(tried, now, -1), mc.thePlayer.posX + look.xCoord * TRY_DISTANCE,
-                mc.thePlayer.posY + mc.thePlayer.getEyeHeight() + look.yCoord * TRY_DISTANCE,
-                mc.thePlayer.posZ + look.zCoord * TRY_DISTANCE);
+        double eyes = mc.thePlayer.posY + mc.thePlayer.getEyeHeight();
+        POPS.add(new ComboPop(tried, now), mc.thePlayer.posX + look.xCoord * TRY_DISTANCE,
+                eyes - ComboPop.HEIGHT + look.yCoord * TRY_DISTANCE, mc.thePlayer.posZ + look.zCoord * TRY_DISTANCE,
+                mc.thePlayer.posX, mc.thePlayer.posZ);
     }
 
     private static void play(int sound, float pitch) {

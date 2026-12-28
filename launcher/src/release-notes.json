@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.22.0-dev.160",
+    "channel": "dev",
+    "date": "2026-12-28",
+    "sections": [
+      ["Changes", [
+        "The Combo visual in Feedback has new numbers: chunky pixel digits with soft shading, a clean pop and no more flashing colours. They stay beside the player you hit, always on the left, and never in front of them."
+      ]]
+    ]
+  },
+  {
     "version": "0.22.0-dev.159",
     "channel": "dev",
     "date": "2026-12-28",
