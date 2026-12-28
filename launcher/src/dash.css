@@ -22,6 +22,8 @@ body {
 }
 /* the pointer is the plain arrow, everywhere and always: over keys, text, the island, during a launch (the user, 2026-12-28) */
 *, *::before, *::after { cursor: default !important; }
+/* and nothing can be pulled off the page: a picture under the pointer would change it */
+img, svg, a { -webkit-user-drag: none; }
 .selectable,
 .selectable * {
   user-select: text;

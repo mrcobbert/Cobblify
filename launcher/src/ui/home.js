@@ -66,7 +66,7 @@ export default function createHome(k) {
 }
 
 /* no skin, or nobody: a grey tile */
-const faceImg = (a) => (a?.face ? `<img alt="" src="${a.face}">` : `<i class="noface"></i>`);
+const faceImg = (a) => (a?.face ? `<img alt="" draggable="false" src="${a.face}">` : `<i class="noface"></i>`);
 /* the accounts, in Prism's order: a face and a name each, so none has to be pointed at to be read */
 const accountList = (v, n, rh) => `<div class="alist" role="group" aria-label="Accounts"><div class="ascroll" style="--n:${n};--rh:${rh}">${v.accounts.map((a) => `<button class="arow${a === v.me ? " on" : ""}" data-act="pick" data-id="${esc(a.id)}"${a === v.me ? ' aria-current="true"' : ""}>${faceImg(a)}${T(a.name, "sh nm")}</button>`).join("")}</div><button class="arow add" data-act="add">${glyph("arrow", "currentColor")}${T("Add account", "nm")}</button></div>`;
 const CARET = ["#######", ".#####.", "..###..", "...#..."];

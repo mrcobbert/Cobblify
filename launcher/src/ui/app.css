@@ -190,7 +190,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 /* the in-game scrollbar: 4 su, band track, #4A4A4A thumb with a black border, only when the page overflows */
 .sh-body::-webkit-scrollbar,.reading::-webkit-scrollbar{width:calc(4*var(--su))}
 .sh-body::-webkit-scrollbar-track,.reading::-webkit-scrollbar-track{background:var(--band)}
-.sh-body::-webkit-scrollbar-thumb,.reading::-webkit-scrollbar-thumb{background:var(--thumb);border:var(--ln) solid #000;min-height:calc(10*var(--su))}
+.sh-body::-webkit-scrollbar-thumb,.reading::-webkit-scrollbar-thumb{border-radius:0;background:var(--thumb);border:var(--ln) solid #000;min-height:calc(10*var(--su))}
 
 /* ---------- revision 1 ---------- */
 /* indeterminate waits: the pressed pit, no accent, label in hi */
@@ -201,7 +201,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 .tog:disabled{opacity:.4;filter:saturate(.15);pointer-events:none}
 
 /* Small windows: the What's New pop-up keeps its header and Continue and scrolls its notes. */
-.modal{max-height:calc(100% - 16*var(--su))}
+.modal{max-height:calc(100% - var(--pop-top,0px) - 16*var(--su))}
 .modal .wn{flex:1 1 auto;min-height:0;overflow-y:auto}
 .modal .sh-hdr,.modal .mfoot-band{flex:none}
 

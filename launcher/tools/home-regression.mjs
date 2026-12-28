@@ -181,6 +181,12 @@ async function mouse() {
       if (press) { await page.click(press); await wait(350); }
       const seen = await pointers(page);
       if (seen !== "default") fail(`mouse: ${name}: pointers ${seen}`);
+      if (name === "What's New") {
+        const got = await page.evaluate(() => ({ top: document.querySelector(".modal").getBoundingClientRect().top, line: getComputedStyle(document.activeElement).outlineStyle }));
+        if (got.top < 32 || got.line !== "none") fail(`mouse: What's New: ${JSON.stringify(got)}`);
+        await page.keyboard.press("Tab");
+        if ((await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle)) !== "solid") fail("mouse: What's New: the keyboard's place is not shown");
+      }
       await page.close();
     }));
     await Promise.all([[846, 491], [738, 922]].map(async ([w, h]) => {
@@ -196,6 +202,15 @@ async function mouse() {
       for (const [name, x, y] of [["the ground", 12, h - 12], ["the ground beside the island", w > h ? 300 : 12, w > h ? 120 : 400], ["the top line", w / 2, 10]]) if (await drag(x, y)) fail(`mouse: ${w}x${h}: a drag on ${name} turns the island`);
       if (!(await drag(clip.x + clip.width / 2, clip.y + clip.height / 2))) fail(`mouse: ${w}x${h}: the island does not turn`);
       if ((await look()) !== still) fail(`mouse: ${w}x${h}: the island does not turn back`);
+      const grip = await page.evaluate(() => [8, 40, 74].map((y) => { const e = document.elementFromPoint(innerWidth / 2 - 60, y); return e.hasAttribute("data-tauri-drag-region") || !!e.closest("[data-tauri-drag-region=deep]"); }));
+      if (grip.includes(false)) fail(`mouse: ${w}x${h}: the strip along the top does not move the window: ${grip}`);
+      await page.evaluate(() => document.addEventListener("dragstart", () => { document.title = "pulled"; }, true));
+      await page.click(".who"); await wait(150);
+      await drag(...(await page.locator(".arow img").first().boundingBox().then((r) => [r.x + 4, r.y + 4])));
+      if ((await page.title()) === "pulled") fail(`mouse: ${w}x${h}: a face can be pulled off its key`);
+      if (!(await page.locator(".alist").count())) await page.click(".who");
+      await page.mouse.click(clip.x + clip.width / 2, clip.y + clip.height / 2);
+      if (await page.locator(".alist").count()) fail(`mouse: ${w}x${h}: a click on the island leaves the accounts open`);
       await page.close();
     }));
   });

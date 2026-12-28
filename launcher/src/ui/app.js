@@ -35,8 +35,9 @@ export function createApp(app, actions) {
   let view = "home", active = true, sheetOpen = false, historyFromSheet = false, modal = null, histSel = NOTES[0]?.version ?? null;
   let sheetFocus = null, sheetFocusTimer = null;
 
-  app.innerHTML = `<div id="home"><div class="pic"></div>
-      <div class="hbar" data-tauri-drag-region><span class="wm" data-tauri-drag-region></span><span class="tag dev" id="pv" hidden>${T("Preview", "sh")}</span></div>
+  app.innerHTML = `<div id="home">
+      <div class="hbar" data-tauri-drag-region="deep"><span class="wm"></span><span class="tag dev" id="pv" hidden>${T("Preview", "sh")}</span></div>
+      <div class="pic"></div>
       <button class="key upd" id="upd" data-act="update" data-action="install" hidden></button>
       <div class="why" id="why" role="status" aria-live="polite"></div>
       <div class="go" id="go"></div>
@@ -445,11 +446,12 @@ export function createApp(app, actions) {
     refresh(); centerAll(); if (sheetOpen) fitSheet(); nudge();
   }
   function centerAll() {
-    const d = dpr();
+    /* under the line with the name: the title bar on the Mac, and in a tall window, where a pop-up is nearly as wide, the corner as well */
+    const d = dpr(), top = insetPx() || (isTall(app.clientWidth, app.clientHeight) ? 16 * suPx() : 0); app.style.setProperty("--pop-top", top + "px");
     app.querySelectorAll("[data-center]").forEach((el) => {
       const p = el.offsetParent || app;
       el.style.left = Math.round(((p.clientWidth - el.offsetWidth) / 2) * d) / d + "px";
-      el.style.top = Math.max(0, Math.round(((p.clientHeight - el.offsetHeight) / 2) * d) / d) + "px";
+      el.style.top = Math.max(0, Math.round((top + (p.clientHeight - top - el.offsetHeight) / 2) * d) / d) + "px";
     });
   }
   /** Every text and icon in it on the screen's own pixels (type.js). */
@@ -464,11 +466,12 @@ export function createApp(app, actions) {
     intro = false; homeEl.classList.remove("intro"); refresh();
   }
   for (const ev of ["pointerdown", "wheel"]) app.addEventListener(ev, () => scene.finish(), { capture: true, passive: true });
-  doc.addEventListener("keydown", () => scene.finish(), true);
+  doc.addEventListener("keydown", () => { root.dataset.keys = ""; scene.finish(); }, true); // from the first key on the keyboard's place is shown (parts.css); the mouse ends it
+  doc.addEventListener("pointerdown", () => { delete root.dataset.keys; }, true);
   win.addEventListener("blur", () => scene.finish());
 
   /* ---------- mouse on the picture ---------- */
-  const onPicture = (t) => t === scene.canvas || t === homeEl || t === uiEl || t.classList?.contains("hbar") || t.classList?.contains("pic");
+  const onPicture = (t) => scene.canvas.contains(t) || t === homeEl || t === uiEl || t.classList?.contains("hbar") || t.classList?.contains("pic");
   homeEl.addEventListener("click", (e) => { if (onPicture(e.target)) home.outside(); });
 
   async function copyReport() {
