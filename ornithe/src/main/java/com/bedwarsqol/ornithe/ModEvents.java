@@ -6,6 +6,7 @@ import com.bedwarsqol.feature.SessionChatLine;
 import com.bedwarsqol.rewind.watch.PlaybackGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.entity.Entity;
 
 /**
  * The mod's event bus: one dispatcher per event the features listen to. OSL feeds
@@ -41,6 +42,8 @@ public final class ModEvents {
     public static final EventDispatcher<Float> WORLD_LAST = new EventDispatcher<>();
     /** In-game mouse loop, one post per mouse event. */
     public static final EventDispatcher<MouseButtonEvent> MOUSE = new EventDispatcher<>();
+    /** The player attacks an entity, client thread, before the packet is sent. Observe-only. */
+    public static final EventDispatcher<Entity> ATTACK = new EventDispatcher<>();
     /** After a living entity's name tag pass. */
     public static final EventDispatcher<NametagRenderEvent> NAMETAG_POST = new EventDispatcher<>();
     /** Before vanilla's block outline; canceling skips it. */

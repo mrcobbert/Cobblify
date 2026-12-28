@@ -15,6 +15,7 @@ import com.bedwarsqol.feature.ChatNameTags;
 import com.bedwarsqol.feature.ChatNotifications;
 import com.bedwarsqol.feature.ChatRelay;
 import com.bedwarsqol.feature.ClutchPractice;
+import com.bedwarsqol.feature.CombatFeedback;
 import com.bedwarsqol.feature.DiagLog;
 import com.bedwarsqol.feature.GameRosterChat;
 import com.bedwarsqol.feature.HeightLimitWatch;
@@ -195,6 +196,12 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.BLOCK_HIGHLIGHT.register(blockOverlay::onDrawBlockHighlight);
         TntFuseDisplay tntFuse = new TntFuseDisplay();
         ModEvents.HUD_TEXT.register(partialTicks -> tntFuse.onRenderText());
+        CombatFeedback feedback = new CombatFeedback();
+        ModEvents.WORLD_LOAD.register(world -> feedback.onWorldLoad());
+        ModEvents.ATTACK.register(feedback::onAttack);
+        ModEvents.CLIENT_TICK.register(feedback::onClientTick);
+        ModEvents.HUD_TEXT.register(partialTicks -> feedback.onRenderHud());
+        ModEvents.WORLD_LAST.register(partialTicks -> feedback.onRenderWorldLast());
         // Duels' phase for this tick, ahead of the tick readers of Games.inMatch() below (the session tracker, the
         // Urchin alert). It reads the place through HypixelLocationWatch.place(world), which checks the world itself,
         // so it need not follow the location watch's own tick further down.

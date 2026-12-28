@@ -377,6 +377,40 @@
   clutchBlocks on -> true | live {clutchBlockDamage=true} | saved {clutchBlockDamage=true}
   clutchBlocks setOn(false) -> ok | live {} | saved {}
   clutchBlocks on -> false | live {} | saved {}
+[module feedback]
+  feedback on -> false | live {} | saved absent
+  feedback setOn(true) -> ok | live {feedback=true} | saved {feedback=true}
+  feedback on -> true | live {feedback=true} | saved {feedback=true}
+  feedback setOn(false) -> ok | live {} | saved {}
+  feedback on -> false | live {} | saved {}
+[toggle fbWTap]
+  fbWTap on -> true | live {} | saved absent
+  fbWTap setOn(false) -> ok | live {fbWTap=false} | saved {fbWTap=false}
+  fbWTap on -> false | live {fbWTap=false} | saved {fbWTap=false}
+  fbWTap setOn(true) -> ok | live {} | saved {}
+  fbWTap on -> true | live {} | saved {}
+[seg fbWTapSound]
+  fbWTapSound choice -> "Ding" | live {} | saved absent
+  fbWTapSound setChoice("Off") -> ok | live {fbWTapSound=0} | saved {fbWTapSound=0}
+  fbWTapSound choice -> "Off" | live {fbWTapSound=0} | saved {fbWTapSound=0}
+  fbWTapSound setChoice("Ding") -> ok | live {} | saved {}
+  fbWTapSound choice -> "Ding" | live {} | saved {}
+  fbWTapSound setChoice("Snap") -> ok | live {fbWTapSound=2} | saved {fbWTapSound=2}
+  fbWTapSound choice -> "Snap" | live {fbWTapSound=2} | saved {fbWTapSound=2}
+  fbWTapSound setChoice("Thump") -> ok | live {fbWTapSound=3} | saved {fbWTapSound=3}
+  fbWTapSound choice -> "Thump" | live {fbWTapSound=3} | saved {fbWTapSound=3}
+[seg fbWTapVisual]
+  fbWTapVisual choice -> "Off" | live {} | saved absent
+  fbWTapVisual setChoice("Off") -> ok | live {} | saved {}
+  fbWTapVisual choice -> "Off" | live {} | saved {}
+  fbWTapVisual setChoice("Marker") -> ok | live {fbWTapVisual=1} | saved {fbWTapVisual=1}
+  fbWTapVisual choice -> "Marker" | live {fbWTapVisual=1} | saved {fbWTapVisual=1}
+  fbWTapVisual setChoice("Text") -> ok | live {fbWTapVisual=2} | saved {fbWTapVisual=2}
+  fbWTapVisual choice -> "Text" | live {fbWTapVisual=2} | saved {fbWTapVisual=2}
+  fbWTapVisual setChoice("Glow") -> ok | live {fbWTapVisual=3} | saved {fbWTapVisual=3}
+  fbWTapVisual choice -> "Glow" | live {fbWTapVisual=3} | saved {fbWTapVisual=3}
+  fbWTapVisual setChoice("Combo") -> ok | live {fbWTapVisual=4} | saved {fbWTapVisual=4}
+  fbWTapVisual choice -> "Combo" | live {fbWTapVisual=4} | saved {fbWTapVisual=4}
 [module blockOverlay]
   blockOverlay on -> false | live {} | saved absent
   blockOverlay setOn(true) -> ok | live {blockOverlayEnabled=true} | saved {blockOverlayEnabled=true}
@@ -988,6 +1022,14 @@
   clutch on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [toggle clutchBlocks]
   clutchBlocks on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[module feedback]
+  feedback on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[toggle fbWTap]
+  fbWTap on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg fbWTapSound]
+  fbWTapSound choice -> "Ding" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[seg fbWTapVisual]
+  fbWTapVisual choice -> "Off" | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [module blockOverlay]
   blockOverlay on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [toggle boInGame]

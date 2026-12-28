@@ -2,6 +2,7 @@ package com.bedwarsqol.gui;
 
 import com.bedwarsqol.BedwarsQol;
 import com.bedwarsqol.config.ClientSettings;
+import com.bedwarsqol.feature.CombatFeedback;
 import com.bedwarsqol.feature.MotionBlur;
 import com.bedwarsqol.feature.SessionHoldKey;
 import com.bedwarsqol.feature.SessionStatsWatch;
@@ -170,6 +171,9 @@ final class SettingsBindings implements SheetValues {
         if (r.choice() == null) return;
         r.choice().set(c, i, option);
         c.save();
+        // Picking a Feedback choice plays or shows it once, the chosen one too: the way to compare them.
+        if ("fbWTapSound".equals(id)) CombatFeedback.trySound(i);
+        else if ("fbWTapVisual".equals(id)) CombatFeedback.tryVisual(i);
     }
 
     @Override

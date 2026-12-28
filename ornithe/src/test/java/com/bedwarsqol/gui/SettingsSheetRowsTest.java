@@ -25,7 +25,8 @@ public class SettingsSheetRowsTest {
     private static final String[][] MODULES = {
             {"hud", "potion", "armor", "inventory", "genTimers", "keystrokes", "fps", "cps", "ping", "mapInfo",
                     "teamUpgrades", "session", "spotify"},
-            {"combat", "handPos", "tnt", "noEsc", "zoom", "noHurtCam", "dynamicFov", "toggleSprint", "clutch"},
+            {"combat", "handPos", "tnt", "noEsc", "zoom", "noHurtCam", "dynamicFov", "toggleSprint", "clutch",
+                    "feedback"},
             {"visuals", "blockOverlay", "fullbright", "itemPhysics", "oldAnimations", "particles", "motionBlur",
                     "ownNametag", "tabHF", "scoreboardBg", "tabListBg"},
             {"chat", "chatStack", "chatNotify", "chatUnlimited", "chatKeep", "chatCopy", "chatLong", "chatBg", "incKey",

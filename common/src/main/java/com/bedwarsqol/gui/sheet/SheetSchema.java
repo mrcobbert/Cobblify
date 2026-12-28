@@ -2,6 +2,7 @@ package com.bedwarsqol.gui.sheet;
 
 
 import com.bedwarsqol.config.ClientSettings;
+import com.bedwarsqol.feature.FeedbackRules;
 import com.bedwarsqol.feature.MotionBlurRules;
 import com.bedwarsqol.feature.ParticleRules;
 import com.bedwarsqol.gui.render.GuiTheme;
@@ -436,7 +437,20 @@ public final class SheetSchema {
                         "dummy knockback combo clutch void fireball pearl",
                         stored(c -> c.clutchPractice, (c, v) -> c.clutchPractice = v),
                         toggle("clutchBlocks", "Block Damage", "Fireballs break blocks; glass and end stone hold",
-                                stored(c -> c.clutchBlockDamage, (c, v) -> c.clutchBlockDamage = v)))));
+                                stored(c -> c.clutchBlockDamage, (c, v) -> c.clutchBlockDamage = v))),
+                module("feedback", "Feedback", "A sound or flash when a technique lands",
+                        "w tap wtap sprint reset combo hit marker sound technique",
+                        stored(c -> c.feedback, (c, v) -> c.feedback = v),
+                        toggle("fbWTap", "W Tap", "Let go of W after a hit, then hit again sprinting", "sprint reset",
+                                stored(c -> c.fbWTap, (c, v) -> c.fbWTap = v)),
+                        dependsOn(seg("fbWTapSound", "W Tap Sound", "Click one to hear it", "ding snap thump",
+                                stored(c -> FeedbackRules.sounds()[FeedbackRules.cleanSound(c.fbWTapSound)],
+                                        (c, i, o) -> c.fbWTapSound = i),
+                                FeedbackRules.sounds()), "fbWTap", "Turn on W Tap"),
+                        dependsOn(seg("fbWTapVisual", "W Tap Visual", "Click one to see it", "marker text glow combo arcade counter particles",
+                                stored(c -> FeedbackRules.visuals()[FeedbackRules.cleanVisual(c.fbWTapVisual)],
+                                        (c, i, o) -> c.fbWTapVisual = i),
+                                FeedbackRules.visuals()), "fbWTap", "Turn on W Tap"))));
         cats.add(category("visuals", "Visuals",
                 module("blockOverlay", "Block Overlay", "Highlight targeted block", "outline selection highlight",
                         stored(c -> c.blockOverlayEnabled, (c, v) -> c.blockOverlayEnabled = v),

@@ -59,6 +59,7 @@
     "WorldClientMixin",
     "MinecraftRewindPlaybackMixin",
     "MinecraftTimerAccessor",
+    "PlayerControllerMPAttackMixin",
     "PlayerControllerMPRewindMixin",
     "EffectRendererRewindMixin",
     "SoundHandlerRewindMixin",

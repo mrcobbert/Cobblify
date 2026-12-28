@@ -293,6 +293,25 @@ public class SheetLayoutTest {
         assertEquals(2, lines);
     }
 
+    /** Feedback's five visuals are the most words in one row: each fits its key in both fonts at every GUI Size. */
+    @Test
+    public void everyFeedbackChoiceFitsItsKey() {
+        values.setOn("feedback", true);
+        state.category = "combat";
+        state.open.add("feedback");
+        for (boolean mc : new boolean[]{false, true}) {
+            TextMetrics tm = mc ? new SheetFixtures.MinecraftMetrics(2f) : new SheetFixtures.Metrics();
+            int seen = 0;
+            for (Node n : (mc ? minecraftLayout() : layout()).body) {
+                if (n.type != T.OPTION || !n.id.startsWith("fbWTap")) continue;
+                seen++;
+                assertTrue(n.text + " needs " + tm.width(n.text, n.font) + " of " + n.w,
+                        tm.width(n.text, n.font) + 4f <= n.w);
+            }
+            assertEquals(4 + 5, seen);
+        }
+    }
+
     /** Games Kept's box holds "Unlimited" at every stop, so it does not change size under a drag; others stay 36. */
     @Test
     public void aSliderWithAWordForItsLastStopKeepsOneWidth() {
@@ -406,7 +425,8 @@ public class SheetLayoutTest {
     public void searchShowsPathsMatchedRowsAndShowAll() {
         state.query = "sound";
         Frame f = layout();
-        assertEquals("5 matches for \"sound\"", f.body.get(0).text);
+        assertEquals("6 matches for \"sound\"", f.body.get(0).text);
+        assertNotNull(find(f, T.OPTION, "fbWTapSound"));
         assertNotNull(find(f, T.TOGGLE, "notifyMention"));
         assertNotNull(find(f, T.TOGGLE, "notifyInc"));
         assertNotNull(find(f, T.TOGGLE, "notifyBed"));

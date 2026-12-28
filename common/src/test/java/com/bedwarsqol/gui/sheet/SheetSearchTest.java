@@ -13,13 +13,16 @@ public class SheetSearchTest {
     @Test
     public void reachesRowsDescriptionsAndKeywords() {
         List<SheetSearch.Hit> hits = SheetSearch.search("sound", values);
-        assertEquals(2, hits.size());
-        assertEquals("chatNotify", hits.get(0).module.id);
-        assertTrue(hits.get(0).moduleHit);
-        assertEquals(4, hits.get(0).rows.size());
-        assertEquals("tagUtils", hits.get(1).module.id);
-        assertEquals(1, hits.get(1).rows.size());
-        assertEquals(5, SheetSearch.count(hits));
+        assertEquals(3, hits.size());
+        assertEquals("feedback", hits.get(0).module.id);
+        assertEquals("fbWTapSound", hits.get(0).rows.iterator().next().id);
+        assertEquals(1, hits.get(0).rows.size());
+        assertEquals("chatNotify", hits.get(1).module.id);
+        assertTrue(hits.get(1).moduleHit);
+        assertEquals(4, hits.get(1).rows.size());
+        assertEquals("tagUtils", hits.get(2).module.id);
+        assertEquals(1, hits.get(2).rows.size());
+        assertEquals(6, SheetSearch.count(hits));
     }
 
     @Test
@@ -52,6 +55,7 @@ public class SheetSearchTest {
 
     @Test
     public void onlyModulesAndRowsTheValuesHave() {
+        values.missing.add("feedback");
         values.missing.add("chatNotify");
         values.missing.add("notifyMention");
         values.missing.add("notifyInc");

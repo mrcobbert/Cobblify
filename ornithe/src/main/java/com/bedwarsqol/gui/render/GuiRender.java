@@ -62,6 +62,24 @@ public final class GuiRender {
         endShapes();
     }
 
+    /** A rectangle whose colour runs from {@code left} at {@code x1} to {@code right} at {@code x2} (ARGB). */
+    public static void fadeAcross(float x1, float y1, float x2, float y2, int left, int right) {
+        beginShapes();
+        GlStateManager.disableAlpha(); // the test drops the faint end
+        GlStateManager.shadeModel(GL11.GL_SMOOTH);
+        Tessellator tess = Tessellator.getInstance();
+        WorldRenderer wr = tess.getWorldRenderer();
+        wr.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        wr.pos(x1, y2, 0).color(r(left), g(left), b(left), a(left)).endVertex();
+        wr.pos(x2, y2, 0).color(r(right), g(right), b(right), a(right)).endVertex();
+        wr.pos(x2, y1, 0).color(r(right), g(right), b(right), a(right)).endVertex();
+        wr.pos(x1, y1, 0).color(r(left), g(left), b(left), a(left)).endVertex();
+        tess.draw();
+        GlStateManager.shadeModel(GL11.GL_FLAT);
+        GlStateManager.enableAlpha();
+        endShapes();
+    }
+
     /** {@code n} filled rectangles in one draw: four corners each in {@code xy} (left, top, right, bottom). */
     public static void rects(float[] xy, int[] colors, int n) {
         if (n <= 0) return;
