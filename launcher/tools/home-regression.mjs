@@ -1,8 +1,9 @@
 /** The home window in a real browser, from `dist` (run `npm run build` first), with the browser preview's made-up data.
- *   node tools/home-regression.mjs [type|sizes|idle|use ...]    no name: all of them, side by side
+ *   node tools/home-regression.mjs [type|sizes|idle|mouse|use ...]    no name: all of them, side by side
  *   type   every text at 1x, 1.25x, 1.5x and 2x: only ink, ground and shadow, and no stroke thinner than its neighbours
  *   sizes  from 512 x 480 up, wide and tall: nothing overlaps, everything grows without a jump
  *   idle   a window nobody touches draws nothing and writes nothing for 10 s
+ *   mouse  the pointer is the plain arrow over everything, always; only the island itself turns under a drag
  *   use    accounts and settings by mouse and keyboard, 40 accounts, odd names, a held key, less motion, the system's own colours
  * Requires Playwright and Chrome, see tools/native-preview/README.md. OUT=<folder> keeps the pictures.
  * Windows, in the engine the launcher uses there and without a desktop: PLAYWRIGHT_CHROMIUM=<msedge.exe>.
@@ -44,7 +45,7 @@ async function browserAt(scale, use) {
   });
   try { return await use(browser); } finally { await browser.close(); }
 }
-async function open(browser, query, { w = 846, h = 491, mac = true, setup } = {}) {
+async function open(browser, query, { w = 846, h = 491, mac = true, board = false, setup } = {}) {
   const page = await browser.newPage({ viewport: null });
   page.on("pageerror", (e) => fail(`${query}: ${e.message.slice(0, 200)}`));
   const cdp = await page.context().newCDPSession(page);
@@ -55,7 +56,7 @@ async function open(browser, query, { w = 846, h = 491, mac = true, setup } = {}
   if (mac) await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.documentElement.style.setProperty("--window-top-inset", "32px")));
   if (setup) await page.addInitScript(setup);
   await page.goto(SITE + "?" + query);
-  await page.waitForFunction(() => document.querySelector("#go .hero") && !/Checking/.test(document.querySelector("#go").textContent));
+  if (!board) await page.waitForFunction(() => document.querySelector("#go .hero") && !/Checking/.test(document.querySelector("#go").textContent));
   await wait(2600); // the opening
   return page;
 }
@@ -167,6 +168,39 @@ async function idle() {
 }
 
 /* ---- use ---- */
+async function mouse() {
+  const pointers = (page) => page.evaluate(() => [...new Set([...document.querySelectorAll("*")].flatMap((e) => [null, "::before", "::after"].map((part) => getComputedStyle(e, part).cursor)))].join());
+  const states = [
+    ["home", "state=prismReady&accounts=3"], ["settings", "state=prismReady&accounts=3", "#gear"], ["accounts", "state=prismReady&accounts=3", ".who"],
+    ["a launch", "state=prismReady&accounts=3", ".hero.play"], ["a set up", "state=prismSetup"], ["an update", "state=prismReady&accounts=3&update=ready"], ["What's New", "state=prismReady&open=updated&version=0.21.0&previous=0.20.0"],
+    ["the board", "state=prismReady&ctx=gameFours"], ["the board, no stats", "state=prismReady&ctx=unsupported"],
+  ];
+  await browserAt(2, async (browser) => {
+    await Promise.all(states.map(async ([name, query, press]) => {
+      const page = await open(browser, query, { board: /ctx=/.test(query) });
+      if (press) { await page.click(press); await wait(350); }
+      const seen = await pointers(page);
+      if (seen !== "default") fail(`mouse: ${name}: pointers ${seen}`);
+      await page.close();
+    }));
+    await Promise.all([[846, 491], [738, 922]].map(async ([w, h]) => {
+      const page = await open(browser, "state=prismReady&accounts=3", { w, h }), clip = await page.locator(".isl3d").boundingBox();
+      const look = async () => (await page.screenshot({ clip })).toString("base64"), still = await look();
+      const drag = async (x, y) => {
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 30, y); await page.mouse.move(x + 60, y + 4); await wait(80);
+        const turned = (await look()) !== still, seen = await pointers(page);
+        await page.mouse.up(); await wait(450);
+        if (seen !== "default") fail(`mouse: ${w}x${h}: pointers ${seen} during a drag`);
+        return turned;
+      };
+      for (const [name, x, y] of [["the ground", 12, h - 12], ["the ground beside the island", w > h ? 300 : 12, w > h ? 120 : 400], ["the top line", w / 2, 10]]) if (await drag(x, y)) fail(`mouse: ${w}x${h}: a drag on ${name} turns the island`);
+      if (!(await drag(clip.x + clip.width / 2, clip.y + clip.height / 2))) fail(`mouse: ${w}x${h}: the island does not turn`);
+      if ((await look()) !== still) fail(`mouse: ${w}x${h}: the island does not turn back`);
+      await page.close();
+    }));
+  });
+}
+
 async function use() {
   const words = (page) => page.evaluate(() => document.querySelector("[data-gb].t").firstChild.data);
   const name = (page) => page.evaluate(() => document.querySelector(".who").getAttribute("aria-label"));
@@ -299,7 +333,7 @@ async function use() {
   console.log("use: mouse, keyboard, 40 accounts, odd names, a held key, less motion, forced colours");
 }
 
-const CHECKS = { type, sizes, idle, use }, names = process.argv.slice(2);
+const CHECKS = { type, sizes, idle, mouse, use }, names = process.argv.slice(2);
 const run = names.length ? names : Object.keys(CHECKS);
 const results = await Promise.allSettled(run.map((n) => CHECKS[n]()));
 results.forEach((r, i) => { if (r.status === "rejected") fail(`${run[i]}: ${String(r.reason?.message ?? r.reason).slice(0, 500)}`); });

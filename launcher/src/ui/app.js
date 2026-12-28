@@ -7,8 +7,8 @@
  * repairSetup(), setupPrism(), change(), refresh(), repairPref(), update(action), setOverlay(on), setAutoUpdate(on),
  * setDev(on), pickAccount(id), addAccount(), setMemory(gb), setFullScreen(on), copyReport().
  */
-import { typeset, watchType } from "./type.js";
-import { KEY, KEY_WHITE, LINE, homeUnits, isTall, keyVars, medium, shade, wordmark } from "./kit.js";
+import { typeset, watchType, wide } from "./type.js";
+import { KEY, KEY_WHITE, LINE, words, homeUnits, isTall, keyVars, medium, shade, wordmark } from "./kit.js";
 import { ART, CL, T, esc, pix, pixSh, trimArt } from "./art.js";
 import { channelOf, fmtDate, whatsNewItems, whatsNewNotes } from "./notes.js";
 import NOTES from "../release-notes.json";
@@ -84,15 +84,14 @@ export function createApp(app, actions) {
   /* ---------- drawing home ---------- */
   let moving = false, shown = { built: null, bed: null }, intro = false;
   const put = (el, x, y) => { el.style.left = `round(calc(${x}*var(--su)),var(--px))`; el.style.top = `round(calc(${y}*var(--su)),var(--px))`; }; // whole device px, where a browser draws a box anyway
-  /** Gives a piece its own unit, u su: everything in it is measured, and lettered (type.js), in that. put() then takes its place in that unit too. */
-  const unit = (el, u) => { const px = v.su * u; for (const p of ["--su", "--fpx"]) el.style.setProperty(p, px + "px"); el.dataset.su = px; };
-  const putKey = (el, x, y) => { unit(el, KEY); put(el, x / KEY, y / KEY); };
+  /** Gives a piece its own unit, u su: everything in it is measured in that, and lettered (type.js) in words su. put() then takes its place in that unit too. */
+  const unit = (el, u, words = u) => { el.style.setProperty("--su", v.su * u + "px"); el.style.setProperty("--fpx", v.su * words + "px"); el.dataset.su = v.su * words; };
+  const putKey = (el, x, y) => { unit(el, KEY, words(v.su * dpr())); put(el, x / KEY, y / KEY); };
   let L = null;
   function refresh({ slide = 0 } = {}) {
     if (!H || view !== "home" || !active) return;
     look(); L = home.layout(v);
     putKey(goEl, L.launch.x, L.launch.y); goEl.style.width = `calc(${L.launch.w / KEY}*var(--su))`;
-    const bold = medium(v.su * KEY * dpr()); goEl.dataset.bold = bold; goEl.style.setProperty("--bold", bold);
     putKey(gear, L.gear.x, L.gear.y);
     putKey(whyEl, L.why.x, L.why.y);
     /* the top line: on the Mac's title bar, in the middle of its height, else in the corner */
@@ -205,10 +204,16 @@ export function createApp(app, actions) {
     if (h.kind === "play") return `<button class="key acc hero play" style="${ink}" data-act="play" aria-label="Launch Cobblify in ${esc(CL.prism.name)}"><span class="pi">${pixSh(trimArt(CL.prism.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${T("Launch")}</span></button>`;
     return `<button class="key acc hero" style="${ink}" data-act="${h.act}"${h.action ? ` data-action="${h.action}"` : ""}>${T(h.label)}</button>`;
   }
+  /* Launch's words are Medium. The longest (an update's number) are smaller, so that they stay on the key */
+  function sizeWords() {
+    const text = goEl.querySelector(".t")?.firstChild?.data ?? "", s = v.su * dpr(), bold = medium(words(s) * s);
+    unit(goEl, KEY, words(s, (L.launch.w - 4 - (text.length * bold) / s) / wide(text))); goEl.dataset.bold = bold; goEl.style.setProperty("--bold", bold);
+  }
   function drawKeys() {
-    if (!H) return;
+    if (!H || !L) return;
     const html = keyHTML(), focus = goEl.contains(doc.activeElement);
-    if (html !== keySig) { goEl.innerHTML = keySig = html; nudge(goEl); if (focus) $("button", goEl)?.focus({ preventScroll: true }); }
+    if (html !== keySig) { goEl.innerHTML = keySig = html; sizeWords(); nudge(goEl); if (focus) $("button", goEl)?.focus({ preventScroll: true }); }
+    sizeWords();
     const running = v.step && !v.failed;
     if (!running && H.hero.kind === "prog") setFill(H.hero.pct); else if (running) setFill(H.hero.hold && v.step === 1 && H.hero.pct > fill ? H.hero.pct : fill);
     const f = v.failed ? FAILS[v.failed] : null, r = f || (running ? null : H.reason);

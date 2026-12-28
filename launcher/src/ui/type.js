@@ -2,7 +2,8 @@
  * Pixel lettering at any size. A browser scales a pixel font as it scales any other: at 2.36 px to the font's pixel some strokes land
  * on the screen's pixels and some between two of them, so they come out sharp here and grey there. Here every letter is drawn on the
  * screen's own pixels instead, the way hinted type is:
- *   - a stroke is always n screen pixels thick, n = the nearest whole number, in every letter and in both directions
+ *   - a stroke is always n screen pixels thick, in every letter and in both directions, and the white between two strokes is n or n + 1:
+ *     never less, or an a and an e close up (at 2.5 px they had strokes of 3 and gaps of 2)
  *   - what is left over goes into the white inside a letter, evenly on both sides, and into the gaps between letters
  *   - capitals, small letters and the line they stand on keep one height through the whole text
  * So a text is as sharp as at a whole size, grows with the window, and is never more than one screen pixel from its true width.
@@ -13,6 +14,8 @@
  */
 import { LETTERS } from "../game/letters.js";
 
+/** How thick a stroke is at s screen pixels to the font's pixel: the nearest whole number, but the lower one up to .7, for the white has to be as wide at least. */
+const thick = (s) => Math.max(1, Math.floor(s + 0.3));
 const round = Math.round, sum = (a) => a.reduce((p, q) => p + q, 0);
 
 /** r screen pixels over m places, the same on both sides of the middle. whole: every one of them has to go somewhere, the odd one low. */
@@ -58,19 +61,22 @@ const shapes = new Map(), texts = new Map();
 /** A letter at s screen pixels to the font's pixel: its columns' and rows' edges, y 0 = the line it stands on. */
 function shape(ch, s) {
   const key = ch + "|" + s, had = shapes.get(key); if (had) return had;
-  const [adv, x, bits, lo = 0] = LETTERS[ch], n = Math.max(1, round(s)), cols = bits.length ? 32 - Math.clz32(bits.reduce((p, q) => p | q, 0)) : 0;
+  const [adv, x, bits, lo = 0] = LETTERS[ch], n = thick(s), cols = bits.length ? 32 - Math.clz32(bits.reduce((p, q) => p | q, 0)) : 0;
   const ink = (c, r) => c >= 0 && r >= 0 && r < bits.length && !!((bits[r] >> c) & 1), low = /\p{Ll}/u.test(ch), kc = kinds(cols, bits.length, ink), kr = kinds(bits.length, cols, (r, c) => ink(c, r));
   const w = cols ? fit(kc, round(cols * s - (cols > 2 ? 0.15 : 0)), n) : []; // a hair under: two wide letters must not meet
   /* rows: capitals and figures are 7 high (rows 1 to 7). Small letters have 5 of them in common, what stands higher has the other 2 */
   const h = bits.map(() => n), part = (a, b, total) => { const k = []; for (let r = a; r <= b; r++) k.push(kr[r - lo] ?? 0); fit(k, total, n, true).forEach((v, i) => { if (a + i - lo < h.length) h[a + i - lo] = v; }); };
-  const all = round(7 * s), five = round(5 * s); if (low) { part(1, 2, all - five); part(3, 7, five); } else part(1, 7, all);
+  /* three strokes and two gaps, as in a, e and s: the gaps alike */
+  const five = 3 * n + 2 * Math.max(n, round((5 * s - 3 * n) / 2)), all = Math.max(round(7 * s), five + 2 * n); if (low) { part(1, 2, all - five); part(3, 7, five); } else part(1, 7, all);
   const base = 8 - lo, up = sum(h.slice(0, base)) + n * Math.max(0, base - h.length), out = { adv, x, wide: cols, ink, cols: edges(w), rows: edges(h, -up) };
   if (shapes.size > 4000) shapes.clear(); shapes.set(key, out); return out;
 }
+/** How wide a text is in the font's own pixels. */
+export const wide = (text) => sum([...text].map((ch) => LETTERS[ch]?.[0] ?? 6));
 /** A whole text: one path, y 0 = the line. null when the font lacks a letter. */
 export function line(text, s, bold = 0) {
   const key = s + "|" + bold + "|" + text, had = texts.get(key); if (had !== undefined) return had;
-  let at = 0, d = "", end = -99, n = 0; const least = Math.max(2, round(s) - 1);
+  let at = 0, d = "", end = -99, n = 0; const least = Math.max(2, thick(s) - 1);
   for (const ch of text) {
     if (!LETTERS[ch]) { d = null; break; }
     const g = shape(ch, s), w = g.cols[g.cols.length - 1]; let x = at ? round((at + g.x) * s + (g.wide * s - w) / 2) : round(g.x * s); // in the middle of its true place; the first one flush, for a column of names
@@ -135,7 +141,7 @@ export function typeset(scope, su) {
     put.push(() => {
       let v = svg; if (!v) { v = doc.createElementNS(NS, "svg"); v.setAttribute("aria-hidden", "true"); v.innerHTML = '<path class="s"/><path/>'; e.append(v); e.classList.add("px"); }
       const H = round(16 * d), side = H / d + "px"; attr(v, "viewBox", `0 ${-H} ${H} ${H}`); if (v.style.height !== side) for (const k of ["width", "height"]) v.style.setProperty(k, side, "important"); const left = x - bl + "px", top = y - H / d + "px"; /* the box stands on the line: under it, it would give a list something to scroll to */ if (v.style.left !== left) v.style.left = left; if (v.style.top !== top) v.style.top = top;
-      const n = Math.max(1, round(s)); attr(v.firstChild, "d", path); attr(v.lastChild, "d", path); attr(v.firstChild, "transform", `translate(${n} ${n})`);
+      const n = thick(s); attr(v.firstChild, "d", path); attr(v.lastChild, "d", path); attr(v.firstChild, "transform", `translate(${n} ${n})`);
     });
   }
   for (const e of of("svg[data-g],svg[data-wm]")) {

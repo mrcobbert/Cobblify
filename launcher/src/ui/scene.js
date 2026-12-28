@@ -50,15 +50,14 @@ export function createScene(host) {
   }
   const dirty = () => { if (!queued) { queued = true; queueMicrotask(draw); } };
 
-  /* ---- turning it by hand; let go and it turns back to the nearest side, as today */
-  const home = host.closest("#home"); let grab = null, spin = 0;
+  /* ---- turning it by hand: a drag that starts on the island itself, as ever. Let go and it turns back to the nearest side */
+  let grab = null, spin = 0;
   const QUARTER = Math.PI / 2, still = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const settle = (to, ms = 260) => { window.cancelAnimationFrame(spin); const from = turn, t0 = performance.now(); if (still() || from === to) { turn = to; dirty(); return; } const go = () => { const u = clamp((performance.now() - t0) / ms); turn = from + (to - from) * ease(u); dirty(); if (u < 1) spin = window.requestAnimationFrame(go); }; go(); };
-  home.addEventListener("pointerdown", (e) => { if (e.button || dead || e.target.closest("button,.piece,[data-act]")) return; grab = { x: e.clientX, turn, far: false, id: e.pointerId }; window.cancelAnimationFrame(spin); });
-  window.addEventListener("pointermove", (e) => { if (!grab) return; const d = e.clientX - grab.x; if (!grab.far && Math.abs(d) < 5) return; if (!grab.far) { grab.far = true; home.classList.add("turning"); } turn = grab.turn + (d / 160) * QUARTER; dirty(); });
-  const letGo = () => { if (!grab) return; const g = grab; grab = null; if (!g.far) { if (turn % QUARTER) settle(Math.round(turn / QUARTER) * QUARTER); return; } home.classList.remove("turning"); turned = performance.now(); settle(Math.round(turn / QUARTER) * QUARTER); };
-  let turned = -1e9; window.addEventListener("pointerup", letGo); window.addEventListener("pointercancel", letGo);
-  home.addEventListener("click", (e) => { if (performance.now() - turned < 60) { e.stopPropagation(); e.preventDefault(); } }, true);
+  canvas.addEventListener("pointerdown", (e) => { if (e.button || dead) return; grab = { x: e.clientX, turn }; canvas.setPointerCapture?.(e.pointerId); window.cancelAnimationFrame(spin); });
+  canvas.addEventListener("pointermove", (e) => { if (!grab) return; turn = grab.turn + ((e.clientX - grab.x) / 160) * QUARTER; dirty(); });
+  const letGo = () => { if (!grab) return; grab = null; settle(Math.round(turn / QUARTER) * QUARTER); };
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(type, letGo);
 
   const api = {
     canvas,

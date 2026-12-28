@@ -16,17 +16,18 @@ html, body { height: 100%; margin: 0; background: var(--ground); }
 
 /* ---------- root ---------- */
 .app{position:relative;display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;background:var(--ground);color:var(--hi);
-  font-family:var(--font-ui);font-size:calc(9*var(--fpx));line-height:calc(9*var(--fpx));cursor:default;user-select:none;-webkit-user-select:none;
+  font-family:var(--font-ui);font-size:calc(9*var(--fpx));line-height:calc(9*var(--fpx));user-select:none;-webkit-user-select:none;
   -webkit-font-smoothing:antialiased;will-change:transform; /* own layer: grayscale AA so pixel text has no ClearType fringes */
   --row-line:calc(9*var(--fpx));--tsh:transparent;--lw:calc(124*var(--su))}
 :root[data-font=minecraft] .app{letter-spacing:calc(-.5*var(--fpx));word-spacing:calc(.5*var(--fpx))} /* stand-in font advances 6.5 px; vanilla advances are 6 */
 :root[data-font=modern] .app{font-size:calc(8.5*var(--su));line-height:calc(10*var(--su));--row-line:calc(10*var(--su))}
-/* a piece in its own unit (app.js, unit): the text's measures too, which it would otherwise take from the window as finished lengths. --bold: as many screen pixels more to each letter */
-.app [data-su]{font-size:calc(9*var(--fpx));line-height:calc(9*var(--fpx));--row-line:calc(9*var(--fpx))}
+/* a piece in its own unit (app.js, unit): the text's measures too, which it would otherwise take from the window as finished lengths. The letters may be larger than
+   the piece's unit: the line stays 9 su high, and they stand in its middle. --bold: as many screen pixels more to each letter */
+.app [data-su]{font-size:calc(9*var(--fpx));line-height:calc(9*var(--su));--row-line:calc(9*var(--su))}
 :root[data-font=minecraft] .app [data-su]{letter-spacing:calc(-.5*var(--fpx) + var(--bold,0)*var(--px));word-spacing:calc(.5*var(--fpx))}
 :root[data-font=modern] .app [data-su]{font-size:calc(8.5*var(--su));line-height:calc(10*var(--su));--row-line:calc(10*var(--su))}
 :where(.app) *,:where(.app) *::before,:where(.app) *::after{box-sizing:border-box}
-:where(.app) :where(button){font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
+:where(.app) :where(button){font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:inherit}
 .app .t{position:relative}
 :root[data-font=minecraft] .app .sh{text-shadow:var(--fpx) var(--fpx) 0 var(--hi-sh);--ts:var(--hi-sh)}
 
@@ -81,7 +82,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 :root[data-font=modern] .hero{font-size:calc(9*var(--su))}
 .hero.dn,.hero:active:not(:disabled):not(.static){height:calc(22*var(--su));padding-top:calc(6*var(--su))}
 /* Play as the progress surface: the key stays down and its face becomes a track that fills */
-.hero.prog{height:calc(22*var(--su));margin-top:calc(2*var(--su));padding:0;background:var(--pit);color:var(--hi);cursor:default;filter:none;
+.hero.prog{height:calc(22*var(--su));margin-top:calc(2*var(--su));padding:0;background:var(--pit);color:var(--hi);filter:none;
   box-shadow:inset 0 var(--ln) 0 #000;overflow:hidden}
 .hero.prog:hover{filter:none;background:var(--pit)}
 .hero.prog .fill{position:absolute;left:0;top:var(--su);bottom:0;width:var(--pw,0);background:var(--acc);box-shadow:inset 0 var(--ln) 0 var(--acc-hl)} /* no transition: each phase re-renders the key */

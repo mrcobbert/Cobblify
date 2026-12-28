@@ -19,12 +19,12 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
-  cursor: default;
 }
+/* the pointer is the plain arrow, everywhere and always: over keys, text, the island, during a launch (the user, 2026-12-28) */
+*, *::before, *::after { cursor: default !important; }
 .selectable,
 .selectable * {
   user-select: text;
-  cursor: text;
 }
 [hidden] {
   display: none !important;
@@ -327,7 +327,7 @@ body {
 .stage .msg .s .dot { display: inline-block; }
 /* Try Again is home's white Launch key (ui/app.css .key.acc.hero); the shell is click-through, its action is not */
 .stage .msg .act { margin-top: calc(12 * var(--bp)); pointer-events: auto; }
-.stage .msg .key { font-family: var(--font-ui); font-size: calc(9 * var(--fpx)); line-height: calc(9 * var(--fpx)); cursor: pointer; }
+.stage .msg .key { font-family: var(--font-ui); font-size: calc(9 * var(--fpx)); line-height: calc(9 * var(--fpx)); }
 :root[data-font="minecraft"] .stage .msg .key { letter-spacing: calc(-0.5 * var(--fpx)); word-spacing: calc(0.5 * var(--fpx)); }
 .stage .msg .key.hero { height: calc(24 * var(--su)); width: auto; min-width: calc(84 * var(--su)); padding: calc(5 * var(--su)) calc(14 * var(--su)) 0; }
 :root[data-font="modern"] .stage .msg .key { font-size: calc(8.5 * var(--su)); line-height: calc(10 * var(--su)); }

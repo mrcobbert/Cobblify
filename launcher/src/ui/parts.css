@@ -3,9 +3,8 @@
 #home{position:absolute;inset:0;overflow:hidden;background:var(--ground)}
 #home[hidden],#main[hidden]{display:none}
 .pic{position:absolute;inset:0;line-height:0}
-.isl3d{position:absolute;pointer-events:none}
-#home{cursor:grab}
-#home.turning{cursor:grabbing}
+/* only the island takes the mouse, to be turned: the ground round it does nothing */
+.isl3d{position:absolute}
 /* no 3D graphics on this computer: the same picture, still */
 .pic.flat .isl3d{display:none}
 .pic.flat i{position:absolute;inset:0;background-repeat:no-repeat;background-position:var(--still-at);background-size:var(--still-size)}
@@ -69,7 +68,7 @@
 .sheet .disclaim{margin:0;padding:calc(8*var(--su)) calc(9*var(--su)) calc(10*var(--su)) calc(13*var(--su))}
 .srow.memory{display:block;height:calc((var(--row) + 12)*var(--su))!important}
 .mem-h{display:flex;justify-content:space-between;padding-top:calc(3*var(--su))}
-.slider{position:relative;height:calc(18*var(--su));margin-top:calc(1*var(--su));cursor:pointer;touch-action:none;--w:calc(222*var(--su) - 14*var(--su))}
+.slider{position:relative;height:calc(18*var(--su));margin-top:calc(1*var(--su));touch-action:none;--w:calc(222*var(--su) - 14*var(--su))}
 .slider{--at:calc(100%)}
 .strack{position:absolute;left:0;right:0;top:calc(8*var(--su));height:calc(7*var(--su));border:var(--ln) solid #000;background:var(--pit);box-shadow:inset 0 0 0 var(--ln) var(--rim)}
 .sfill{position:absolute;left:0;top:0;bottom:0;width:calc(6*var(--su) + (100% - 12*var(--su))*var(--i)/var(--n));background:var(--acc);box-shadow:inset 0 var(--ln) 0 var(--acc-hl)}

@@ -116,6 +116,16 @@ export const homeSu = (win = window) => Math.max(2, 2 * homeScale(win.innerWidth
  * stand and measure as if the keys were still full size (the user, 2026-12-28).
  */
 export const KEY = 0.625;
+/**
+ * The words on them, in su: a little larger than the keys' own unit, and a font pixel is a whole number of screen pixels, so that the letters are the font's own
+ * and look the same at every size of the window. s: screen pixels to 1 su. room: how many font pixels fit, when that is a question. Under 2.5 there are too few
+ * whole sizes to choose from: there type.js fits the letters.
+ */
+export function words(s, room = Infinity) {
+  const want = 0.75 * s, most = room * s, whole = Math.round(want);
+  if (want < 2.5) return Math.min(want, most) / s;
+  return (whole <= most ? whole : Math.max(2, Math.floor(most))) / s;
+}
 /** On the Mac the name, the Preview tag and the update key stand on the line of the window's buttons. Those never grow, so neither does this line. x: clear of the buttons. CSS px. */
 export const LINE = { su: 1.5, x: 82 };
 /** Medium: how many screen pixels bolder the words on Launch are, a third of a font pixel. Small letters in the font's own weight look thin on a white key. s: screen pixels to the font's pixel. */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
 
-import { accentVars, contrast, medium, shade, snap, units, wordmark } from "./ui/kit.js";
+import { accentVars, contrast, medium, shade, snap, units, words, wordmark } from "./ui/kit.js";
 import { line } from "./ui/type.js";
 
 test("snap lands on whole device pixels and never below one", () => {
@@ -48,6 +48,29 @@ test("the wordmark is crisp SVG at whole device pixels", () => {
   assert.match(svg, /fill="#FFFFFF"/);
   assert.match(svg, /translate\(1 1\)/);
   assert.doesNotMatch(wordmark(3, { shadow: false }, 1), /translate/);
+});
+
+test("a letter's strokes are never thicker than the white between them, at any size, and the gaps of an a, e and s are alike", () => {
+  const run = (text, s) => { // down the middle of the letter: strokes and gaps, in screen pixels
+    const boxes = [...line(text, s).matchAll(/M(-?\d+) (-?\d+)h(\d+)v(\d+)/g)].map((m) => m.slice(1).map(Number)), mid = Math.max(...boxes.map(([x, , w]) => x + w)) / 2;
+    const bars = boxes.filter(([x, , w]) => x <= mid && x + w > mid).sort((a, b) => a[1] - b[1]);
+    return { bars: bars.map((b) => b[3]), gaps: bars.slice(1).map((b, i) => b[1] - bars[i][1] - bars[i][3]) };
+  };
+  for (let i = 100; i <= 1600; i++) {
+    const s = i / 100;
+    for (const ch of "aes") {
+      const { bars, gaps } = run(ch, s), told = `${ch} at ${s}: strokes ${bars}, gaps ${gaps}`;
+      assert.equal(bars.length, 3, told); assert.equal(new Set(bars).size, 1, told);
+      assert.equal(gaps[0], gaps[1], told); assert.ok(gaps[0] >= bars[0] && gaps[0] <= bars[0] + 1, told);
+    }
+  }
+});
+
+test("the words on the small keys are a whole number of screen pixels to the font's pixel, and stay on the key", () => {
+  assert.deepEqual([4, 4.24, 4.9, 5.05, 7.15].map((s) => Math.round(words(s) * s * 1000) / 1000), [3, 3, 4, 4, 5], "a 2x screen: the usual window, 900, 738 and 756 px tiles, all of a MacBook");
+  for (let s = 3.4; s < 20; s += 0.01) assert.equal(Math.round(words(s) * s * 1e6) % 1e6, 0, `at ${s}`);
+  assert.equal(Math.round(words(4, 0.7) * 4 * 1000) / 1000, 2, "too long: the next smaller whole size");
+  assert.ok(words(2, 0.6) * 2 <= 1.2 + 1e-9, "a 1x screen: what fits");
 });
 
 test("Medium: every stroke a third of a font pixel wider, at least one screen pixel, and the letters as much further apart", () => {

@@ -2,7 +2,10 @@
 .key.who{--acc:var(--key);--acc-hl:var(--key-hl);--acc-ln:var(--key-ln);--acc-dp:var(--key-dp);--acc-sh:var(--key-sh);--acc-sh2:var(--key-sh2);
   display:flex;gap:calc(2*var(--su));width:calc(32*var(--su));height:calc(24*var(--su));padding:calc(3*var(--su)) 0 0 calc(3*var(--su));justify-content:flex-start}
 .key.who.dn,.key.who:active:not(:disabled):not(.static){height:calc(22*var(--su));margin-top:calc(2*var(--su));padding-top:calc(3*var(--su))}
-.who img,.who .noface{display:block;flex:none;margin:calc(2*var(--su)) calc(2*var(--su)) 0;width:calc(12*var(--su));height:calc(12*var(--su));image-rendering:pixelated}
+/* a face is 8 by 8: a whole number of screen pixels to each of its own, or some come out wider than others. What that adds or takes is shared by both sides */
+.key.who{--fc:round(calc(12*var(--su)),calc(8*var(--px)))}
+.alist{--fc:round(calc(8*var(--su)),calc(8*var(--px)))}
+.who img,.who .noface{display:block;flex:none;margin:calc(8*var(--su) - var(--fc)/2) calc(8*var(--su) - var(--fc)/2) 0;width:var(--fc);height:var(--fc);image-rendering:pixelated}
 .noface{background:#646464}
 /* seven wide, four high, in whole su */
 .who .car{flex:none;width:calc(7*var(--su));height:calc(4*var(--su));margin-top:calc(6*var(--su));}
@@ -15,7 +18,7 @@
 /* as tall as the name beside it, like the game's Tab list. The edge keeps a black skin from vanishing into the list */
 /* an offline name can be any length: cut at the row's end, across only, so shadows and tails stay */
 .arow .nm{min-width:0;padding-right:calc(2*var(--su));overflow-x:clip}
-.arow :is(img,.noface){flex:none;display:block;width:calc(8*var(--su));height:calc(8*var(--su));image-rendering:pixelated;box-shadow:0 0 0 var(--ln) var(--edge)}
+.arow :is(img,.noface){flex:none;display:block;margin:calc(4*var(--su) - var(--fc)/2) calc(4*var(--su) - var(--fc)/2) 0;width:var(--fc);height:var(--fc);image-rendering:pixelated;box-shadow:0 0 0 var(--ln) var(--edge)}
 .arow:hover,.arow:focus-visible{background:var(--face)}
 .arow.on{background:var(--pit);box-shadow:inset var(--ln2) 0 0 var(--acc)}
 .arow:focus-visible{outline-offset:calc(-1*var(--su))!important}
