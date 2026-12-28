@@ -8,7 +8,7 @@
  * setDev(on), pickAccount(id), addAccount(), setMemory(gb), setFullScreen(on), copyReport().
  */
 import { typeset, watchType } from "./type.js";
-import { KEY_WHITE, homeUnits, isTall, keyVars, shade, wordmark } from "./kit.js";
+import { KEY, KEY_WHITE, LINE, homeUnits, isTall, keyVars, medium, shade, wordmark } from "./kit.js";
 import { ART, CL, T, esc, pix, pixSh, trimArt } from "./art.js";
 import { channelOf, fmtDate, whatsNewItems, whatsNewNotes } from "./notes.js";
 import NOTES from "../release-notes.json";
@@ -70,37 +70,41 @@ export function createApp(app, actions) {
   function look() {
     const su = suPx(), W = app.clientWidth / su, Ht = app.clientHeight / su, I = H?.island;
     Object.assign(v, {
-      su, W, H: Ht, tall: isTall(app.clientWidth, app.clientHeight), mac: insetPx() > 0, sheet: sheetOpen, wool: accentHex(),
+      su, W, H: Ht, tall: isTall(app.clientWidth, app.clientHeight), bar: insetPx(), sheet: sheetOpen, wool: accentHex(),
       accounts: people.accounts, me: people.me, locked: people.locked, faces: people.accounts.length > 0 || H?.hero.act === "choose",
       loading: !H || H.loading, built: I ? I.built : 6, ghost: !!I?.ghost, bed: I ? I.bed : true,
       setup: !!H?.setup, blocked: !!H?.blocked, solo: !!I?.solo,
     });
-    /* settings starts beside the gear, never over it: 16 su of ground between them, down to 12 on a small window */
-    const g = home.layout({ ...v, solo: false }).gear; v.air = Math.max(12, Math.min(16, 12 + (W - 360) / 10)); v.sheetW = Math.round(Math.min(244, W - g.x - 24 - v.air) * su * dpr()) / dpr() / su; // whole device px, so its words land where they were set while it slides
+    /* settings starts beside the gear, never over it: at least 16 su of ground between them, down to 12 on a small window */
+    const l = home.layout({ ...v, solo: false }); v.air = Math.max(12, Math.min(16, 12 + (W - 360) / 10)); v.sheetW = Math.round(Math.min(244, W - (l.end ?? 0) - v.air) * su * dpr()) / dpr() / su; // whole device px, so its words land where they were set while it slides
     if (v.tall) v.sheetW = W; // all of it, and nothing beside it
     return v;
   }
-  const layoutOf = () => ({ ...home.layout(v), word: { x: 11, y: v.mac ? 22 : 6 }, update: { right: v.W - 11, y: v.mac ? 20 : 4 } });
 
   /* ---------- drawing home ---------- */
   let moving = false, shown = { built: null, bed: null }, intro = false;
   const put = (el, x, y) => { el.style.left = `round(calc(${x}*var(--su)),var(--px))`; el.style.top = `round(calc(${y}*var(--su)),var(--px))`; }; // whole device px, where a browser draws a box anyway
+  /** Gives a piece its own unit, u su: everything in it is measured, and lettered (type.js), in that. put() then takes its place in that unit too. */
+  const unit = (el, u) => { const px = v.su * u; for (const p of ["--su", "--fpx"]) el.style.setProperty(p, px + "px"); el.dataset.su = px; };
+  const putKey = (el, x, y) => { unit(el, KEY); put(el, x / KEY, y / KEY); };
   let L = null;
   function refresh({ slide = 0 } = {}) {
     if (!H || view !== "home" || !active) return;
-    look(); L = layoutOf();
-    const su = v.su;
-    put(goEl, L.launch.x, L.launch.y); goEl.style.width = `calc(${L.launch.w}*var(--su))`;
-    put(gear, L.gear.x, L.gear.y);
-    put(whyEl, L.why.x, L.why.y - 4);
-    put(wmEl, L.word.x, L.word.y); put(pvEl, L.word.x + 67, L.word.y - 1);
-    const right = L.update.right; updEl.style.right = `calc(100% - ${right}*var(--su))`; updEl.style.top = `calc(${L.update.y}*var(--su))`;
+    look(); L = home.layout(v);
+    putKey(goEl, L.launch.x, L.launch.y); goEl.style.width = `calc(${L.launch.w / KEY}*var(--su))`;
+    const bold = medium(v.su * KEY * dpr()); goEl.dataset.bold = bold; goEl.style.setProperty("--bold", bold);
+    putKey(gear, L.gear.x, L.gear.y);
+    putKey(whyEl, L.why.x, L.why.y);
+    /* the top line: on the Mac's title bar, in the middle of its height, else in the corner */
+    const u = v.bar ? LINE.su / v.su : 1, x = v.bar ? LINE.x / LINE.su : 11, y = v.bar ? v.bar / 2 / LINE.su - 5 : 6;
+    for (const el of [wmEl, pvEl, updEl]) unit(el, u);
+    put(wmEl, x, y); put(pvEl, x + 67, y - 1); updEl.style.top = `round(calc(${y - (v.bar ? 3 : 2)}*var(--su)),var(--px))`;
     /* beside the sheet a key is either whole or not there */
     placeSheet();
     const edge = v.sheet && !v.tall ? v.W - v.sheetW : Infinity, cut = (el, x, w) => el.classList.toggle("cut", x + w > edge);
-    cut(goEl, L.launch.x, L.launch.w); cut(whyEl, L.launch.x, L.launch.w); cut(gear, L.gear.x, 24); cut(updEl, right - 60, 60); cut(wmEl, L.word.x, 64); cut(pvEl, L.word.x + 67, 46);
+    cut(goEl, L.launch.x, L.launch.w); cut(whyEl, L.launch.x, L.launch.w); cut(gear, L.gear.x, 24 * KEY); cut(updEl, v.W - 71 * u, 60 * u); cut(wmEl, x * u, 64 * u); cut(pvEl, (x + 67) * u, 46 * u);
     drawKeys();
-    pvEl.hidden = !devTag || (v.tall && v.W < 320 && !updEl.hidden); // a thin window has no room for the tag beside the update key
+    pvEl.hidden = !devTag || (v.tall && !v.bar && v.W < 320 && !updEl.hidden); // a thin window has no room for the tag beside the update key
     scene.size(app.clientWidth, app.clientHeight);
     if (moving) return; // a step is being played: its own end draws
     if (v.loading) { scene.set({ world: null }); return; }
@@ -152,7 +156,7 @@ export function createApp(app, actions) {
         if (f?.act) [...e.el.querySelectorAll("[data-act]")].find((b) => b.dataset.act === f.act && b.dataset.id === f.id)?.focus({ preventScroll: true });
         nudge(e.el);
       }
-      put(e.el, u.x, u.y);
+      putKey(e.el, u.x, u.y);
     }
     for (const [id, e] of uis) if (!keep.has(id)) { e.el.remove(); uis.delete(id); }
   }
@@ -179,7 +183,7 @@ export function createApp(app, actions) {
   function setFill(p) {
     fill = p;
     const el = goEl.querySelector(".prog"); if (!el) return;
-    const su = suPx(), w = el.clientWidth, px = Math.min(w, Math.round((p / 100) * w / su) * su);
+    const su = suPx() * KEY, w = el.clientWidth, px = Math.min(w, Math.round((p / 100) * w / su) * su);
     el.style.setProperty("--pw", px + "px");
   }
 
@@ -198,7 +202,7 @@ export function createApp(app, actions) {
     }
     if (h.kind === "prog") return prog(h.label, h.pct);
     if (h.kind === "wait") return `<div class="hero plate" role="status">${T(h.label, "sh")}</div>`;
-    if (h.kind === "play") return `<button class="key acc hero play" style="${ink}" data-act="play" aria-label="Launch Cobblify in ${esc(CL.prism.name)}"><span class="pi">${pixSh(trimArt(CL.prism.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${T(L?.launch.short ? "Launch" : "Launch Cobblify")}</span><span class="psp" aria-hidden="true"></span></button>`;
+    if (h.kind === "play") return `<button class="key acc hero play" style="${ink}" data-act="play" aria-label="Launch Cobblify in ${esc(CL.prism.name)}"><span class="pi">${pixSh(trimArt(CL.prism.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${T("Launch")}</span></button>`;
     return `<button class="key acc hero" style="${ink}" data-act="${h.act}"${h.action ? ` data-action="${h.action}"` : ""}>${T(h.label)}</button>`;
   }
   function drawKeys() {

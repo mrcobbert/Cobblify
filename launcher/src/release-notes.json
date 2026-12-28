@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.21.0-dev.155",
+    "channel": "dev",
+    "date": "2026-12-28",
+    "sections": [
+      ["Changes", [
+        "The Launch button is smaller, and so are the face beside it and the gear. It now says just Launch, in the middle and a little bolder.",
+        "Mac: the Cobblify name is smaller and stands beside the window's buttons. The update button is on the same line."
+      ]]
+    ]
+  },
+  {
     "version": "0.21.0-dev.154",
     "channel": "dev",
     "date": "2026-12-27",

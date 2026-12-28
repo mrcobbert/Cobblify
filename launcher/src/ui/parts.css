@@ -17,7 +17,8 @@
 .hbar{position:absolute;inset:0 0 auto;height:calc(36*var(--su));pointer-events:none}
 .hbar>*{position:absolute}
 .wm svg{display:block}
-#upd{position:absolute}
+/* on the Mac it stands on the title bar: over the strip that moves the window (.tbar), or a press would never reach it */
+#upd{position:absolute;z-index:11;right:calc(11*var(--su))}
 #upd[hidden],#pv[hidden]{display:none}
 
 /* ---------- Launch ---------- */
@@ -38,8 +39,8 @@
 .why:empty{display:none}
 .why .ntag{margin-bottom:calc(2*var(--su))}
 
-/* the keyboard's place: a white line outside the black border */
-.app :is(button,.sknob):focus-visible{outline:var(--su) solid #fff;outline-offset:0;filter:none}
+/* the keyboard's place: a white line outside the black border, as easy to see on the small keys */
+.app :is(button,.sknob):focus-visible{outline:max(2px,var(--su)) solid #fff;outline-offset:0;filter:none}
 .app .hero:focus-visible{outline-offset:var(--su)}
 
 /* ---------- name tag ---------- */

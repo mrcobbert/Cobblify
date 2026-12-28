@@ -38,8 +38,8 @@ function kinds(lines, places, ink) {
   });
 }
 const edges = (w, from = 0) => w.reduce((e, v) => (e.push(e[e.length - 1] + v), e), [from]);
-/** One path out of a grid whose lines have these edges, moved by x and y: whole strokes, not pixels, so there is little to draw. */
-function trace(cols, rows, ink, x = 0, y = 0) {
+/** One path out of a grid whose lines have these edges, moved by x and y: whole strokes, not pixels, so there is little to draw. bold: every stroke that much wider. */
+function trace(cols, rows, ink, x = 0, y = 0, bold = 0) {
   const W = cols.length - 1, H = rows.length - 1, done = new Set(); let d = "";
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     if (!ink(c, r) || done.has(r * 99 + c)) continue;
@@ -48,7 +48,7 @@ function trace(cols, rows, ink, x = 0, y = 0) {
     const all = (r0, r1, c0, c1) => { for (let q = r0; q <= r1; q++) for (let k = c0; k <= c1; k++) if (!ink(k, q)) return false; return true; };
     if (b > c) while (u + 1 < H && all(u + 1, u + 1, a, b)) u++; else while (b + 1 < W && all(t, u, b + 1, b + 1)) b++;
     for (let q = t; q <= u; q++) for (let k = a; k <= b; k++) done.add(q * 99 + k);
-    d += `M${x + cols[a]} ${y + rows[t]}h${cols[b + 1] - cols[a]}v${rows[u + 1] - rows[t]}h${cols[a] - cols[b + 1]}z`;
+    const w = cols[b + 1] - cols[a] + bold; d += `M${x + cols[a]} ${y + rows[t]}h${w}v${rows[u + 1] - rows[t]}h${-w}z`;
   }
   return d;
 }
@@ -68,14 +68,14 @@ function shape(ch, s) {
   if (shapes.size > 4000) shapes.clear(); shapes.set(key, out); return out;
 }
 /** A whole text: one path, y 0 = the line. null when the font lacks a letter. */
-export function line(text, s) {
-  const key = s + "|" + text, had = texts.get(key); if (had !== undefined) return had;
-  let at = 0, d = "", end = -99; const least = Math.max(2, round(s) - 1);
+export function line(text, s, bold = 0) {
+  const key = s + "|" + bold + "|" + text, had = texts.get(key); if (had !== undefined) return had;
+  let at = 0, d = "", end = -99, n = 0; const least = Math.max(2, round(s) - 1);
   for (const ch of text) {
     if (!LETTERS[ch]) { d = null; break; }
     const g = shape(ch, s), w = g.cols[g.cols.length - 1]; let x = at ? round((at + g.x) * s + (g.wide * s - w) / 2) : round(g.x * s); // in the middle of its true place; the first one flush, for a column of names
     if (w && s >= 2) x = Math.max(x, end + least); if (w) end = x + w; // and never against the letter before it
-    d += trace(g.cols, g.rows, g.ink, x); at += g.adv;
+    d += trace(g.cols, g.rows, g.ink, x + n++ * bold, 0, bold); at += g.adv;
   }
   if (texts.size > 2000) texts.clear(); texts.set(key, d); return d;
 }
@@ -127,7 +127,7 @@ export function typeset(scope, su) {
     if (svg && rides(e)) continue; // it is only passing here: its place is right for where it is going
     range.selectNodeContents(t); const q = [...range.getClientRects()].filter((c) => c.width); // WebKit gives one for every word
     if (!q.length) { if (!svg) plain(); continue; }
-    const s = round(su * d * (e.classList.contains("x2") ? 2 : 1) * 1000) / 1000, path = q.some((c) => Math.abs(c.top - q[0].top) > 1) ? null : line(t.data, s); if (path === null) { plain(); continue; } // more than one line, or a letter we do not have
+    const s = round((+e.closest("[data-su]")?.dataset.su || su) * d * (e.classList.contains("x2") ? 2 : 1) * 1000) / 1000, path = q.some((c) => Math.abs(c.top - q[0].top) > 1) ? null : line(t.data, s, +e.closest("[data-bold]")?.dataset.bold || 0); if (path === null) { plain(); continue; } // more than one line, or a letter we do not have
     const b = e.getBoundingClientRect(), cs = b.height ? b : q[0], x = round(q[0].left * d + s / 2) / d - cs.left, bl = e.clientLeft || 0;
     /* the middle of the line: of the box when the box is the line, else of its first line (a box may be stretched) */
     let mid = b.top + b.height / 2; if (Math.abs(b.height - (9 * s) / d) > 1.01 / d) { const c = win.getComputedStyle(e), lh = c.display === "inline" ? NaN : parseFloat(c.lineHeight); mid = lh ? b.top + lh / 2 : q[0].top + q[0].height / 2; }

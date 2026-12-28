@@ -93,8 +93,10 @@ function boxes() {
     return r?.width && getComputedStyle(e).visibility === "visible" ? [r.left, r.top, r.right, r.bottom] : null;
   };
   const out = Object.fromEntries(Object.entries({ launch: "#go .hero", face: ".who", gear: "#gear", mark: ".wm svg", tag: "#pv", update: "#upd", why: "#why .ntag", list: ".alist" }).map(([k, s]) => [k, box(s)]));
+  // a press in the middle of a key reaches that key: on the Mac the strip that moves the window lies over the top
+  const deaf = ["launch", "face", "gear", "update"].filter((k) => out[k]).filter((k) => { const [l, t, r, b] = out[k], e = document.querySelector({ launch: "#go", face: ".who", gear: "#gear", update: "#upd" }[k]); const top = document.elementFromPoint((l + r) / 2, (t + b) / 2); return !e.contains(top) && !top?.closest("#sheet"); }); // settings may still be on its way out
   const sheet = document.querySelector("#sheet"), isle = document.querySelector(".isl3d canvas")?.getBoundingClientRect();
-  return { ...out, sheet: sheet.classList.contains("open") ? box("#sheet") : null, isle: isle && isle.height, su: parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--su")), tall: document.querySelector("#app").classList.contains("tall") };
+  return { ...out, deaf: deaf.join(), sheet: sheet.classList.contains("open") ? box("#sheet") : null, isle: isle && isle.height, su: parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--su")), tall: document.querySelector("#app").classList.contains("tall") };
 }
 /** In the page: resolves when settings has stopped sliding, the same place for 6 frames; wherever that is. */
 const atRest = () => new Promise((done, stuck) => {
@@ -130,6 +132,8 @@ async function sizes() {
           const [[a, p], [c, q]] = [all[i], all[j]], x = Math.min(p[2], q[2]) - Math.max(p[0], q[0]), y = Math.min(p[3], q[3]) - Math.max(p[1], q[1]);
           if (x > (a === "launch" && c === "face" ? b.su + 0.5 : 0.5) && y > 0.5) fail(`${where}: ${a} and ${c} overlap by ${x.toFixed(1)} x ${y.toFixed(1)}`); // Launch and the face key share a border
         }
+        if (b.deaf) fail(`${where}: a press does not reach ${b.deaf}`);
+        if (b.mark[0] < 78 || b.mark[3] > 32 || (b.tag && b.tag[3] > 32) || (b.update && b.update[3] > 32)) fail(`${where}: the top line is beside the Mac's window buttons, on their bar`);
         if (state === "home") {
           // everything keeps its size against the window: no step where the last size had none
           if (last && last.b.tall === b.tall && name !== "odd" && last.b.su > 2 && Math.abs(b.isle / b.su - last.b.isle / last.b.su) > 0.02 * (b.isle / b.su)) fail(`${where}: the island jumped`);
@@ -261,6 +265,15 @@ async function use() {
       await wait(150);
       assert.equal(await at(), up);
       assert.equal(await page.locator("#go .hero.prog").count(), 0, "let go beside it: nothing starts");
+      await page.close();
+    })(),
+    (async () => { // Launch says Launch, icon and word in the middle of it as one; without the Mac's bar the name keeps its corner, in full size
+      const page = await open(browser, "state=prismReady&accounts=2", { mac: false });
+      const at = await page.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), key = q("#go .hero"), t = document.querySelector("#go .pls .t"); return { text: t.firstChild.data, left: q("#go .pi").left - key.left, right: key.right - t.getBoundingClientRect().right, high: key.height, mark: [q(".wm svg").left, q(".wm svg").width] }; });
+      assert.equal(at.text, "Launch");
+      assert.ok(Math.abs(at.left - at.right) < 2, `in the middle: ${JSON.stringify(at)}`);
+      assert.equal(at.high, 30, "five eighths of 48");
+      assert.deepEqual(at.mark, [22, 128]);
       await page.close();
     })(),
     (async () => { // less motion: no opening, and settings does not slide

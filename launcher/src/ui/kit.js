@@ -111,6 +111,15 @@ export function isTall(w, h) { const f = tall ? 1.02 : 1; return (tall = w < 640
 export const homeScale = (w, h) => { const b = isTall(w, h) ? BEST_TALL : BEST; return Math.min(w / b.w, h / b.h); };
 /** The home window's own unit: 2 CSS px at that size, and in step with the window above it, any fraction, as the island does. Never under 2: the text must stay readable. */
 export const homeSu = (win = window) => Math.max(2, 2 * homeScale(win.innerWidth, win.innerHeight));
+/**
+ * Home's keys (Launch, the face, the gear), the accounts and the words over Launch have a smaller unit than the rest: 5/8 of it. The island and Settings
+ * stand and measure as if the keys were still full size (the user, 2026-12-28).
+ */
+export const KEY = 0.625;
+/** On the Mac the name, the Preview tag and the update key stand on the line of the window's buttons. Those never grow, so neither does this line. x: clear of the buttons. CSS px. */
+export const LINE = { su: 1.5, x: 82 };
+/** Medium: how many screen pixels bolder the words on Launch are, a third of a font pixel. Small letters in the font's own weight look thin on a white key. s: screen pixels to the font's pixel. */
+export const medium = (s) => Math.max(1, Math.round(s / 3));
 /** Puts it on #app. */
 export function homeUnits(win = window) {
   const home = win.document.getElementById("app"); if (home) for (const v of ["--su", "--fpx"]) home.style.setProperty(v, homeSu(win) + "px");

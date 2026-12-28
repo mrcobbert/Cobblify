@@ -1,5 +1,5 @@
 /* every thin line (border, bevel, rim) is as thick as a letter's stroke: a whole number of device pixels, the nearest to 1 su (2 su for a key's ledge) */
-:root,#app{--px:calc(1px/var(--dpr,1));--ln:round(var(--su),var(--px));--ln2:round(calc(2*var(--su)),var(--px));--ln3:calc(var(--ln2) + var(--ln))}
+:root,#app,[data-su]{--px:calc(1px/var(--dpr,1));--ln:round(var(--su),var(--px));--ln2:round(calc(2*var(--su)),var(--px));--ln3:calc(var(--ln2) + var(--ln))}
 /* The launcher in the in-game Ore sheet language: keys, the settings sheet, What's New and the release notes. Home's own
    rules are in parts.css and home.css. Every length is a whole number of --su (1 sheet unit; on home any fraction of a
    px, kit.js homeSu) or --fpx (1 Minecraft-font pixel). Later blocks supersede earlier rules; keep the order. */
@@ -21,6 +21,10 @@ html, body { height: 100%; margin: 0; background: var(--ground); }
   --row-line:calc(9*var(--fpx));--tsh:transparent;--lw:calc(124*var(--su))}
 :root[data-font=minecraft] .app{letter-spacing:calc(-.5*var(--fpx));word-spacing:calc(.5*var(--fpx))} /* stand-in font advances 6.5 px; vanilla advances are 6 */
 :root[data-font=modern] .app{font-size:calc(8.5*var(--su));line-height:calc(10*var(--su));--row-line:calc(10*var(--su))}
+/* a piece in its own unit (app.js, unit): the text's measures too, which it would otherwise take from the window as finished lengths. --bold: as many screen pixels more to each letter */
+.app [data-su]{font-size:calc(9*var(--fpx));line-height:calc(9*var(--fpx));--row-line:calc(9*var(--fpx))}
+:root[data-font=minecraft] .app [data-su]{letter-spacing:calc(-.5*var(--fpx) + var(--bold,0)*var(--px));word-spacing:calc(.5*var(--fpx))}
+:root[data-font=modern] .app [data-su]{font-size:calc(8.5*var(--su));line-height:calc(10*var(--su));--row-line:calc(10*var(--su))}
 :where(.app) *,:where(.app) *::before,:where(.app) *::after{box-sizing:border-box}
 :where(.app) :where(button){font:inherit;letter-spacing:inherit;word-spacing:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
 .app .t{position:relative}
@@ -207,7 +211,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 .lnk{color:var(--hi);font:inherit;text-decoration:underline;text-underline-offset:calc(2*var(--su));text-decoration-thickness:var(--su)}
 .lnk:hover{color:var(--acc)}
 
-/* Play carries Prism's icon in the accent's ink, then "Launch Cobblify" (the user, 2026-10-04) */
+/* Play carries Prism's icon in the accent's ink, then "Launch" (the user, 2026-12-28) */
 .hero.play{gap:calc(6*var(--su))}
 .hero.play .pi{flex:none;display:flex;margin-top:var(--su)}
 .hero.play .pi svg{display:block}
@@ -232,7 +236,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 
 /* Play: the client's art (cut to its pixels) and its name, centred as one group on the face; the art centres on the
    face's centre line, which is where the capitals and their shadow centre (McCanvas) */
-.hero.play{gap:calc(6*var(--su));justify-content:flex-start}
+.hero.play{gap:calc(6*var(--su));justify-content:center}
 .hero.play .pi{margin-top:0}
 .hero.play .pls{position:relative;display:block;flex:none}
 
@@ -251,14 +255,6 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 
 .disclaim{padding:calc(8*var(--su)) calc(9*var(--su)) 0 calc(13*var(--su));font-size:calc(6.5*var(--su));line-height:calc(9*var(--su));color:var(--lo)}
 
-/* ---------- launch key: icon at the far left, the words centred across the whole key ---------- */
-/* (the user, 2026-10-04) the icon sits in a 10 su box at the key's left padding; an empty box the same width closes
-   the right side, so the label is centred on the key itself, not beside the icon */
-.hero.play{justify-content:flex-start}
-.hero.play .pi{flex:none;width:calc(10*var(--su));justify-content:flex-start}
-.hero.play .pls{flex:1 1 auto;min-width:0;text-align:center}
-
-.hero.play .psp{flex:none;width:calc(10*var(--su))}
 
 /* ---------- the Launch key is always White (TEST-NOTES 3, the user 2026-10-11) ---------- */
 /* Every hero key in every face (Launch, Set up Prism, Try again, Repair, Update, the setup and update bars) and the

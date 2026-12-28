@@ -59,6 +59,7 @@ test("What's New opens once after an update, for the running version, and Contin
 
 test("Launch starts Prism, one key with no client menu, and the theme follows Prism's game config", async () => {
   assert.equal($('#go [data-act="play"]').getAttribute("aria-label"), "Launch Cobblify in Prism Launcher");
+  assert.equal($('#go [data-act="play"]').textContent, "Launch", "the word on the key");
   assert.equal($(".caret"), null, "no arrow beside Launch");
   assert.equal($('[aria-haspopup="menu"]'), null, "nothing opens a menu of clients");
   await waitFor(() => root.style.getPropertyValue("--acc").toLowerCase() === "#047664", { label: "Prism's accent" });

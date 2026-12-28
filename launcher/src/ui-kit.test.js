@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
 
-import { accentVars, contrast, shade, snap, units, wordmark } from "./ui/kit.js";
+import { accentVars, contrast, medium, shade, snap, units, wordmark } from "./ui/kit.js";
+import { line } from "./ui/type.js";
 
 test("snap lands on whole device pixels and never below one", () => {
   assert.equal(snap(2, 1), 2);
@@ -47,4 +48,11 @@ test("the wordmark is crisp SVG at whole device pixels", () => {
   assert.match(svg, /fill="#FFFFFF"/);
   assert.match(svg, /translate\(1 1\)/);
   assert.doesNotMatch(wordmark(3, { shadow: false }, 1), /translate/);
+});
+
+test("Medium: every stroke a third of a font pixel wider, at least one screen pixel, and the letters as much further apart", () => {
+  assert.deepEqual([1.25, 2.5, 3.75, 7].map(medium), [1, 1, 1, 2]);
+  const strokes = (d) => [...d.matchAll(/M(-?[\d.]+) (-?[\d.]+)h([\d.]+)v([\d.]+)/g)].map((m) => m.slice(1).map(Number));
+  const plain = strokes(line("ll", 3)), bold = strokes(line("ll", 3, 1)), letter = plain.length / 2;
+  assert.deepEqual(bold, plain.map(([x, y, w, h], i) => [x + (i < letter ? 0 : 1), y, w + 1, h]));
 });

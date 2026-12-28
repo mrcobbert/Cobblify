@@ -49,17 +49,21 @@ try {
       await page.waitForFunction((font) => document.documentElement.dataset.font === font, font);
       await page.locator("#home .wm svg").waitFor();
       await page.evaluate(() => document.fonts.ready);
-      await inset(page, 32);
+      // on the Mac's title bar home's name is on the bar and smaller; without one it stands where the board's does
+      await inset(page, 0);
       const home = await sample(page, true);
+      await inset(page, 32);
+      const onBar = await sample(page, true);
+      check(onBar.mark.bottom <= 32 && onBar.badge.bottom <= 32, "the name stands on the Mac's title bar");
       assert.equal(await page.locator('#pv').textContent(), "Preview");
       await page.locator('#gear').click();
       const channel = page.getByRole('switch', { name: 'Preview updates', exact: true });
       await channel.click();
       await page.waitForFunction(() => document.querySelector('#dash-dev').hidden && document.querySelector('#pv').hidden);
-      check((await sample(page, true)).mark.y === home.mark.y, 'Channel badge removal cannot move home title');
+      check((await sample(page, true)).mark.y === onBar.mark.y, 'Channel badge removal cannot move home title');
       await channel.click();
       await page.waitForFunction(() => !document.querySelector('#dash-dev').hidden && !document.querySelector('#pv').hidden);
-      check((await sample(page, true)).mark.y === home.mark.y, 'Channel badge insertion cannot move home title');
+      check((await sample(page, true)).mark.y === onBar.mark.y, 'Channel badge insertion cannot move home title');
       for (const ctx of ["disconnected", "lobby", "queueFours", "gameSolo", "gameDoubles", "unsupported"]) {
         await page.goto(`${url}&ctx=${ctx}`);
         await page.locator(".dhdr .wordmark").waitFor();
@@ -68,8 +72,8 @@ try {
         for (const n of [32, 0, 28, 0, 32]) {
           await inset(page, n);
           const s = await sample(page), label = `${font}/${dpr}x/${viewport.width}/${ctx}/${n}`;
-          check(Math.abs(s.mark.y - (home.mark.y + n - 32)) < 0.1, `${label}: title differs from home`);
-          check(Math.abs(s.badge.y - (home.badge.y + n - 32)) < 0.1, `${label}: badge differs from home`);
+          check(Math.abs(s.mark.y - (home.mark.y + n)) < 0.1, `${label}: title differs from home`);
+          check(Math.abs(s.badge.y - (home.badge.y + n)) < 0.1, `${label}: badge differs from home`);
           check(s.mark.x === home.mark.x, `${label}: title moves horizontally`);
           if (s.mode && !s.msg) check(s.board.bottom <= s.stage.bottom + 0.5, `${label}: board clipped below stage (${s.board.bottom} > ${s.stage.bottom})`);
           if (s.mode === "roster") {

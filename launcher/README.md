@@ -43,7 +43,7 @@ Cobblify runs as a Fabric Loader mod on Ornithe (Minecraft 1.8.9), in a Prism La
 instance that the launcher makes and keeps current (see "Prism (Ornithe)" below). The
 launcher never starts Minecraft itself; it asks Prism to.
 
-**Launch Cobblify** runs the Prism executable that holds the instance with
+**Launch** runs the Prism executable that holds the instance with
 
     --launch <instance id>
 

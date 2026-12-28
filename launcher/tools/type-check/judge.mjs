@@ -7,7 +7,8 @@ export function textsInView() {
     if (!q.width || x <= 0 || y <= 0 || x >= innerWidth || y >= innerHeight || getComputedStyle(e).visibility !== "visible") return [];
     if (!document.elementsFromPoint(x, y).some((o) => o === e || o === e.parentElement)) return []; // under something
     const v = svg?.getBoundingClientRect();
-    return [{ text: e.firstChild.data, drawn: v ? { x: v.left * d, line: v.bottom * d } : null, s: su, width: q.width * d }];
+    // a piece may have its own unit, and be bolder
+    return [{ text: e.firstChild.data, drawn: v ? { x: v.left * d, line: v.bottom * d } : null, s: +e.closest("[data-su]")?.dataset.su * d || su, bold: +e.closest("[data-bold]")?.dataset.bold || 0, width: q.width * d }];
   });
 }
 /** In the page: the picture itself, text by text. Answers what is wrong with it. */
@@ -18,9 +19,9 @@ export async function judge([png, texts]) {
   const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }), g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(img, 0, 0);
   const bad = [];
-  for (const { text, drawn, s, width } of texts) {
+  for (const { text, drawn, s, bold, width } of texts) {
     if (!drawn) { bad.push(`${text}: not lettered`); continue; }
-    const n = Math.max(1, Math.round(s)), x0 = Math.round(drawn.x), y1 = Math.round(drawn.line), y0 = y1 - Math.round(7 * s), w = Math.round(width - s / 2) + 2, h = y1 - y0;
+    const n = Math.max(1, Math.round(s)) + bold, x0 = Math.round(drawn.x), y1 = Math.round(drawn.line), y0 = y1 - Math.round(7 * s), w = Math.round(width - s / 2) + 2, h = y1 - y0;
     if (x0 < 0 || y0 < 0 || x0 + w > c.width || y1 > c.height) continue;
     const { data } = g.getImageData(x0, y0, w, h), at = (x, y) => (data[(y * w + x) * 4] << 16) | (data[(y * w + x) * 4 + 1] << 8) | data[(y * w + x) * 4 + 2], count = new Map();
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) count.set(at(x, y), (count.get(at(x, y)) ?? 0) + 1);

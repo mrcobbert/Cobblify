@@ -42,7 +42,7 @@
     const baseline = geometry();
     assert(baseline.inset > 0, 'Expected initial title-bar inset');
     if (baseline.view === 'dash') assert(Math.abs(baseline.mainY - baseline.inset) < 1, 'The board must reserve the native bar');
-    assert(baseline.titleY >= baseline.inset, `The wordmark must stand under the window's buttons: ${baseline.titleY}`);
+    assert(baseline.view === 'dash' ? baseline.titleY >= baseline.inset : baseline.titleY < baseline.inset, `The board's wordmark stands under the window's buttons, home's beside them: ${baseline.titleY}`);
     await report({ baseline, page: [innerWidth, innerHeight], outer: [outerWidth, outerHeight] });
     for (let cycle = 1; cycle <= 3; cycle++) {
       await invoke('preview_toggle_fullscreen');
