@@ -37,10 +37,10 @@ test("an older status reply that lands after a newer one is ignored", async () =
   await waitFor(() => releaseSlow != null, { label: "the slow boot refresh" });
   window.dispatchEvent(new window.Event("blur"));
   window.dispatchEvent(new window.Event("focus"));
-  await waitFor(() => $('#main [data-act="play"]') != null, { label: "the ready home (rev 2)", timeout: 3000 });
+  await waitFor(() => $('#go [data-act="play"]') != null, { label: "the ready home (rev 2)", timeout: 3000 });
 
   releaseSlow();
   await tick(100);
-  assert.ok($('#main [data-act="play"]'), "still the ready home: the rev 1 reply did not overwrite rev 2");
-  assert.doesNotMatch($("#main .heros .hero").textContent, /Set up Prism/);
+  assert.ok($('#go [data-act="play"]'), "still the ready home: the rev 1 reply did not overwrite rev 2");
+  assert.doesNotMatch($("#go .hero").textContent, /Set up Prism/);
 });

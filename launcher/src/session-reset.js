@@ -15,10 +15,10 @@
  * armed by reset A can never fire into reset B.
  *
  * @param {{
- *   invokeReset: (reason: string) => Promise<{ status: string, preferences?: object }>,
+ *   invokeReset: (reason: string) => Promise<{ status: string, preferences?: object, crashed?: boolean }>,
  *   stopPolling: () => void,
  *   invalidate: () => void,
- *   commitHome: (preferences: object | null) => void,
+ *   commitHome: (preferences: object | null, end: { crashed: boolean }) => void,
  *   refreshHome?: () => Promise<void>,
  *   onRefreshError?: (e: unknown) => void,
  *   showTransitional: (reason: string) => void,
@@ -81,7 +81,7 @@ export function createSessionReset(deps) {
       cancelPreShow();
       // The wire contract guarantees a preferences view on both success
       // variants; null is a defensive fallback only.
-      deps.commitHome(reply.preferences ?? null);
+      deps.commitHome(reply.preferences ?? null, { crashed: reply.crashed === true });
       // Home is already committed; a refresh failure surfaces through the
       // existing setup-error rendering, never a silent stale home.
       if (deps.refreshHome) {

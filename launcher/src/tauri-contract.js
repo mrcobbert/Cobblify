@@ -5,6 +5,11 @@
 export const CMD = {
   launchPreferences: "launch_preferences",
   setUseExternalOverlay: "set_use_external_overlay",
+  accounts: "accounts",
+  pickAccount: "pick_account",
+  gameSettings: "game_settings",
+  setMemory: "set_memory",
+  setFullScreen: "set_full_screen",
   launchPrism: "launch_prism",
   lobbyState: "lobby_state",
   acknowledgeLobbySnapshot: "acknowledge_lobby_snapshot",
@@ -26,6 +31,7 @@ export const CMD = {
   resumeUpdate: "resume_update",
   installUpdate: "install_update",
   deferUpdate: "defer_update",
+  copyReport: "copy_report",
   openInfo: "open_info",
   gameTheme: "game_theme",
   beginSetup: "begin_setup",
@@ -79,6 +85,37 @@ export function setUseExternalOverlay(invoke, enabled) {
   return invoke(CMD.setUseExternalOverlay, { enabled });
 }
 
+/**
+ * The accounts Prism knows: `{ state, accounts: [{ id, name, skin? }], me }`. `state`: "ready"
+ * (`me` is who a launch plays as), "none" (nobody to name: Prism decides), "gone" (the picked
+ * account left Prism) or "unreadable". `skin` is a base64 PNG.
+ */
+export function accounts(invoke) {
+  return invoke(CMD.accounts);
+}
+
+/** Picks who Cobblify launches as; replies like `accounts`. Rejects with "account_gone". */
+export function pickAccount(invoke, id) {
+  return invoke(CMD.pickAccount, { id });
+}
+
+/**
+ * What the next launch gets: `{ memory: { gb, min, max, mark, total }, fullScreen }`, all in
+ * whole GB; `fullScreen` is null while Cobblify has no instance. The setters reply the same.
+ */
+export function gameSettings(invoke) {
+  return invoke(CMD.gameSettings);
+}
+
+export function setMemory(invoke, gb) {
+  return invoke(CMD.setMemory, { gb });
+}
+
+/** Rejects with "game_running" while the game runs: it writes that file itself. */
+export function setFullScreen(invoke, on) {
+  return invoke(CMD.setFullScreen, { on });
+}
+
 export function updatePreferences(invoke) {
   return invoke(CMD.updatePreferences);
 }
@@ -106,12 +143,18 @@ export function resumeUpdate(invoke) { return invoke(CMD.resumeUpdate); }
 export function installUpdate(invoke) { return invoke(CMD.installUpdate); }
 export function deferUpdate(invoke) { return invoke(CMD.deferUpdate); }
 
+/** Puts the last launch's report on the clipboard: versions, mods, error names; never a line of a log. */
+export function copyReport(invoke) {
+  return invoke(CMD.copyReport);
+}
+
 /**
- * Launches never join a server: Prism starts with `--launch <id>` only. The player joins
- * Hypixel themselves.
+ * Launches never join a server: Prism starts with `--launch <id>`, and `--profile <name>` for
+ * the account. The player joins Hypixel themselves. `expectedAccount` is the id the window
+ * shows, or null; when it is not who would play, the launch is refused ("account_changed").
  */
-export function launchPrism(invoke, expectedUseExternalOverlay) {
-  return invoke(CMD.launchPrism, { expectedUseExternalOverlay });
+export function launchPrism(invoke, expectedUseExternalOverlay, expectedAccount = null) {
+  return invoke(CMD.launchPrism, { expectedUseExternalOverlay, expectedAccount });
 }
 
 export function resetSessionEnd(invoke) {
@@ -154,9 +197,10 @@ export function launchProgress(invoke) {
 /**
  * `launch_progress`. Stages: prism_fired / prism_downloading (a new instance's first launch) /
  * prism_attached / prism_discovered / prism_mixing / prism_settled. `outcome`, once present, ends
- * the launch: `not_loaded` (Minecraft started, or died, without Cobblify) or `not_started` (Prism
+ * the launch: `not_loaded` (Minecraft started, or died, without Cobblify), `crashed` (it died and left a crash
+ * file) or `not_started` (Prism
  * closed before any game appeared). `waiting`: no game ~15 s after the click and Prism still up.
- * @typedef {{ stage: string, percent: number, loaded?: boolean, waiting?: boolean, outcome?: 'not_loaded' | 'not_started' }} LaunchProgress
+ * @typedef {{ stage: string, percent: number, loaded?: boolean, waiting?: boolean, outcome?: 'not_loaded' | 'not_started' | 'crashed' }} LaunchProgress
  */
 /** @typedef {{ kind: 'snapshot', snapshot: object, token: number } | { kind: 'unavailable', reason?: string } | { kind: 'session_ended', reason: string }} LobbyPoll */
 /** Reply of BOTH `reset_session_end` and `abort_launch_session`. */

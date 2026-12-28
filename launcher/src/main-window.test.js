@@ -105,10 +105,10 @@ const connAction = el("conn-action");
 const dash = el("dash");
 
 // The 0.18 home re-renders its controls, so each lookup is fresh.
-const playKey = () => home.querySelector('#main [data-act="play"]');
-const heroKey = () => home.querySelector("#main .heros .hero");
+const playKey = () => home.querySelector('#go [data-act="play"]');
+const heroKey = () => home.querySelector("#go .hero");
 const cancelKey = () => home.querySelector('#main .keys2 [data-act="cancel"]');
-const said = () => home.querySelector("#main .sr")?.textContent ?? "";
+const said = () => home.querySelector("#said")?.textContent ?? "";
 const launchable = () => {
   const k = playKey();
   return !!k && k.getAttribute("aria-disabled") !== "true" && !home.hidden;
@@ -333,7 +333,7 @@ test("Prism closes before any game: Try again at once; the next Launch starts (n
   await waitFor(() => /Waiting for Prism/.test(heroKey()?.getAttribute("aria-label") ?? ""), { label: "Waiting for Prism", timeout: 3000 });
   replies.launch_progress = () => ({ stage: "prism_fired", outcome: "not_started" });
   await waitFor(() => heroKey()?.textContent.trim() === "Try again", { label: "Try again", timeout: 3000 });
-  assert.equal(said(), "Prism didn't start. Nothing is running. Try again when you're ready.");
+  assert.equal(said(), "Minecraft didn't start. Nothing is running.");
   assert.equal(stage.dataset.view, "home");
   const launches = countCalls("launch_prism");
   replies.launch_progress = () => ({ stage: "prism_fired" });

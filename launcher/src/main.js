@@ -8,6 +8,7 @@ import { PREVIEW_LOBBY } from "./board-fixtures.js";
 import { PREVIEW_UPDATE, resolvePreviewUpdate } from "./update-fixtures.js";
 import { createConnectionModel } from "./connection-state.js";
 import { createConnectionShell } from "./connection-shell.js";
+import { createLaunchChoices } from "./launch-choices.js";
 import { createLaunchController } from "./launch-controller.js";
 import { createOverlayExit } from "./overlay-exit.js";
 import { createSessionReset } from "./session-reset.js";
@@ -20,6 +21,7 @@ import {
   SETUP_EVENT,
   abortLaunchSession,
   beginSetup,
+  copyReport,
   gameTheme,
   openInfo,
   quitApp,
@@ -33,7 +35,8 @@ import { createApp } from "./ui/app.js";
 import { CL } from "./ui/art.js";
 import { NEW_PLAYER_THEME, themeFor } from "./ui/accent.js";
 import { setAccent, setFont, watchUnits, wordmark } from "./ui/kit.js";
-import { homeModel, isInstalled, sheetModel, stuckAfter } from "./ui/model.js";
+import { homeModel, isInstalled, sheetModel } from "./ui/model.js";
+import { previewAccounts } from "./account-fixtures.js";
 
 const el = (id) => document.getElementById(id);
 const stage = el("stage");
@@ -48,13 +51,14 @@ const connAnnounce = el("conn-announce");
  *   ?state=prismReady|prismSetup|prismNoInstances|…  picks the initial setup case (setup-fixtures.js)
  *   ?update=consent|checking|available|critical|downloading|…  updater state
  *   ?ctx=lobby|unsupported|disconnected  lobby dashboard / disconnected
- *   ?outcome=not_loaded|not_started  how a preview launch ends (launch_progress' outcome)
+ *   ?outcome=not_loaded|not_started|crashed  how a preview launch ends (launch_progress' outcome)
  *   ?first=1  a preview launch is a new instance's first (Downloading Minecraft)
  *   ?ctx=preexisting_game|session_ended|session_changed|launch_aborted (+ _resetting)|join
  *   ?ctx=queueSolo|queueDoubles|queueThrees|queueFours
  *   ?ctx=gameSolo|gameDoubles|gameThrees|gameFours|game4v4
  *   ?open=updated|fresh&version=…&previous=…  what open_info answers
  *   ?accent=<token>&font=minecraft|modern  what game_theme answers
+ *   ?accounts=0..40|gone|unreadable|odd  the accounts of the preview (account-fixtures.js)
  *   ?setup=signin|game|fail  a preview setup stops at sign-in / Close Minecraft, or fails once at check 5
  */
 const invoke = window.__TAURI__?.core?.invoke ?? previewInvoke;
@@ -67,6 +71,10 @@ const previewInstalled = new Set();
 const previewDone = new Set();
 let previewSetupGen = 0;
 let previewFailed = null;
+/** Preview: the picked account and the game settings, for as long as the page is open. */
+let previewMe = null;
+const previewGame = { memory: { gb: 4, min: 2, max: 8, mark: 4, total: 16 }, fullScreen: false };
+const previewPeople = () => previewAccounts(new URLSearchParams(location.search).get("accounts"), previewMe);
 
 /** Preview: a fixture with the 0.18 facts (installed, set_up) and what happened since. */
 function previewStatus(which) {
@@ -221,6 +229,16 @@ function previewInvoke(command, args) {
     return Promise.resolve();
   }
 
+  if (command === "accounts") return Promise.resolve(previewPeople());
+  if (command === "pick_account") {
+    previewMe = args.id;
+    return Promise.resolve(previewPeople());
+  }
+  if (command === "set_memory") previewGame.memory.gb = args.gb;
+  if (command === "set_full_screen") previewGame.fullScreen = args.on;
+  if (["game_settings", "set_memory", "set_full_screen"].includes(command)) return Promise.resolve(structuredClone(previewGame));
+  if (command === "copy_report") return Promise.resolve();
+
   if (command === "launch_prism") {
     previewLaunchAt = Date.now();
     return Promise.resolve({
@@ -316,7 +334,7 @@ let suppressRefresh = false;
 let progressStage = null;
 /**
  * How the last launch ended when Cobblify did not come up in it: the progress poll's
- * `outcome` ("not_loaded" | "not_started"). Kept on the home the launch returns to, until the
+ * `outcome` ("not_loaded" | "not_started" | "crashed"). Kept on the home the launch returns to, until the
  * next launch or setup.
  * @type {string | null}
  */
@@ -333,8 +351,6 @@ let lastHome = null;
 // ── setting Prism up (spec-flows.md §1.1-1.7) ───────────────────────────────
 /** The setup run the window shows (a `setup://progress` snapshot), or null. Failed stays until Try again. */
 let setupSnap = null;
-/** The check whose island part hangs grey (model.stuckAfter). */
-let setupStuckAt = null;
 /** Setup is done: the bar holds full while the last part and the bed land. */
 let setupHolding = false;
 /** The last run that finished: its snapshots (a late begin reply included) are never shown again. */
@@ -351,10 +367,19 @@ let installTimer = null;
 
 const ui = createApp(el("app"), {
   play: () => startLaunch(),
-  download: (id) => openDownload(id),
-  openClient: (id) => {
-    invoke("open_launcher", { kind: CL[id].kind }).catch((e) => console.warn("open_launcher failed", e));
+  pickAccount: (id) => {
+    launchChoices.stopWatching();
+    launchChoices.pick(id).then((stored) => stored && launchController.clearRefusal());
   },
+  // Signing in happens in Prism; the list is read again until the new account is there.
+  addAccount: () => {
+    launchChoices.watchForNew();
+    openPrism();
+  },
+  setMemory: (gb) => launchChoices.setMemory(gb),
+  setFullScreen: (on) => launchChoices.setFullScreen(on),
+  copyReport: () => copyReport(invoke),
+  openPrism: () => openPrism(),
   retrySetup: () => retrySetup(),
   repairSetup: () => setUpPrism(),
   // Set up Prism (home's first run, or Settings): its setup, or its download page and the wait for the install.
@@ -388,14 +413,13 @@ const ui = createApp(el("app"), {
 /** First run: Prism's download page opens and Set up Prism waits for the install (spec 1.1). */
 function awaitInstall() {
   installWait = true;
-  openDownload("prism");
+  invoke("get_launcher", { kind: CL.prism.kind }).catch((e) => console.warn("get_launcher failed", e));
   refreshUi();
   watchInstall();
 }
 
-/** Opens Prism's download page in the browser (get_launcher). */
-function openDownload(id) {
-  invoke("get_launcher", { kind: CL[id].kind }).catch((e) => console.warn("get_launcher failed", e));
+function openPrism() {
+  invoke("open_launcher", { kind: CL.prism.kind }).catch((e) => console.warn("open_launcher failed", e));
 }
 
 const setupShown = () => setupSnap != null;
@@ -417,7 +441,7 @@ async function setUpPrism() {
   try {
     const snap = await beginSetup(invoke, kind);
     setupRequest = false;
-    onSetupSnapshot(snap, { fromReply: true, fresh: true });
+    onSetupSnapshot(snap, { fromReply: true });
   } catch (e) {
     setupRequest = false;
     console.warn("begin_setup failed", kind, e);
@@ -439,7 +463,6 @@ async function retrySetup() {
     if (String(e) === "nothing_to_resume") {
       // The backend no longer holds the failure (it began elsewhere, or restarted): start over.
       setupSnap = null;
-      setupStuckAt = null;
       setUpPrism();
       return;
     }
@@ -451,16 +474,13 @@ async function retrySetup() {
  * Every setup snapshot, from `setup://progress`, the begin/resume replies and `setup_state` at boot. Snapshots of an
  * older run are dropped, as is a reply its own run's events already overtook.
  */
-function onSetupSnapshot(s, { fromReply = false, fresh = false } = {}) {
+function onSetupSnapshot(s, { fromReply = false } = {}) {
   if (!s || typeof s !== "object") return;
   if (setupHolding || s.gen <= doneGen) return;
   if (setupSnap && s.gen < setupSnap.gen) return;
   if (fromReply && setupSnap && s.gen === setupSnap.gen) return;
   // A finished run nobody watched (a reload after it ended) is not shown; one whose begin is still answering is.
   if (!setupSnap && !setupRequest && s.phase === "done") return;
-  // A new run starting below the hanging part is a fresh begin, not the resume that keeps it.
-  if (fresh || (setupSnap && s.gen !== setupSnap.gen && setupStuckAt != null && s.check < setupStuckAt)) setupStuckAt = null;
-  setupStuckAt = stuckAfter(setupStuckAt, s);
   setupSnap = s;
   freshSetup = false;
   if (s.phase === "done") {
@@ -479,15 +499,17 @@ function finishSetup(s) {
   doneGen = s.gen;
   refreshUi();
   const land = new Promise((r) => setTimeout(r, ui.buildEnd()));
-  Promise.all([refreshStatusQuietly(), land]).then(() => {
+  Promise.all([refreshStatusQuietly(), refreshChoices(), land]).then(() => {
     setupHolding = false;
     setupSnap = null;
-    setupStuckAt = null;
     freshSetup = true;
     launchOutcome = null;
     refreshUi();
   });
 }
+
+/** The accounts and the game's settings: other programs change them (Prism, the game itself). */
+const refreshChoices = () => Promise.all([launchChoices.refreshAccounts(), launchChoices.refreshGame()]);
 
 /** refresh_setup, falling back to the cached `status` when a refresh is refused (busy). Never throws. */
 async function refreshStatusQuietly() {
@@ -557,6 +579,7 @@ function launchView() {
     stage: progressStage,
     outcome: launchOutcome,
     prefError: st.prefError,
+    refusal: st.refusal,
     prefHealth: st.prefHealth,
     prefUncertain: st.prefUncertain,
     active: st.activeOutcome != null,
@@ -570,11 +593,13 @@ function refreshUi() {
   const launch = launchView();
   const update = updateController.getState();
   const version = openInfoReply?.version || update.currentVersion || "";
+  const { people, game } = launchChoices.getState();
   const home = homeModel({
     status: lastStatus,
+    people,
     launch,
     update,
-    setup: setupSnap ? { snap: setupSnap, stuckAt: setupStuckAt } : null,
+    setup: setupSnap ? { snap: setupSnap } : null,
     wait: installWait,
     freshSetup,
   });
@@ -589,7 +614,7 @@ function refreshUi() {
     devPending,
     setupActive: setupShown() || setupRequest,
   });
-  ui.update({ home, sheet, version, dev: update.updateChannel === "dev" });
+  ui.update({ home, sheet, version, dev: update.updateChannel === "dev", update, people, game });
   el("dash-dev").hidden = update.updateChannel !== "dev";
   applyTheme();
   maybeOpen(home);
@@ -643,7 +668,7 @@ function applyTheme() {
  */
 function maybeOpen(home) {
   if (openPlayed || !openInfoReply || document.hidden || lastStatus.state === "loading" || home.launching) return;
-  if (!openInfoReply.updated && home.solo && home.hero?.act === "setup-prism") {
+  if (!openInfoReply.updated && home.setup) {
     openPlayed = true;
     return;
   }
@@ -771,8 +796,10 @@ const connectionShell = createConnectionShell({
   },
 });
 
+const launchChoices = createLaunchChoices(invoke, { onChange: () => refreshUi() });
 const launchController = createLaunchController(invoke, {
   onChange: () => refreshUi(),
+  account: () => launchChoices.settled().then(launchChoices.me),
 });
 const updateController = createUpdateController(invoke, { onChange: () => refreshUi() });
 
@@ -838,7 +865,9 @@ const sessionReset = createSessionReset({
     // before its own command has even answered.
     refreshUi();
   },
-  commitHome: (prefs) => {
+  commitHome: (prefs, { crashed }) => {
+    // The game ran with Cobblify and then left a crash file: home says so.
+    if (crashed) launchOutcome = "crashed";
     overlayExit.resetSession();
     connection.reset();
     connectionShell.reset();
@@ -857,6 +886,7 @@ const sessionReset = createSessionReset({
     updateController.setGameActive(false);
   },
   refreshHome: async () => {
+    refreshChoices();
     const next = await invoke("refresh_setup");
     if (next) setStatus(next);
   },
@@ -978,11 +1008,15 @@ function startLaunch({ retry = false } = {}) {
   launchOutcome = null;
   freshSetup = false;
   const run = retry ? launchController.tryAgainLaunch(kind, launchHooks) : launchController.launch(kind, launchHooks);
-  return run.finally(releaseRefreshUnlessLive);
+  return run.finally(() => {
+    releaseRefreshUnlessLive();
+    // The list shown is not the one the launch found.
+    if (/^account/.test(launchController.getState().refusal ?? "")) launchChoices.refreshAccounts();
+  });
 }
 
 /**
- * The launch ended without Cobblify: the backend's verdict (`not_loaded` / `not_started`).
+ * The launch ended without Cobblify: the backend's verdict (`not_loaded` / `not_started` / `crashed`).
  * The session is released through the forcing abort, which
  * guards a game still running so the next Launch cannot start a second one over it - and
  * home shows the outcome. Never kills the game; never quits the app (overlay off quits only
@@ -1167,6 +1201,7 @@ const bootParams = new URLSearchParams(location.search);
 
 function afterStatus(status) {
   setStatus(status);
+  launchChoices.refreshGame();
   if (!previewing) launchController.refreshPreferences();
   if (!previewing) return;
   const ctx = bootParams.get("ctx");
@@ -1214,9 +1249,11 @@ openInfo(invoke)
   .catch(() => {});
 
 if (!(previewing && bootParams.get("state") === "loading")) {
+  // Home is drawn once, with your face on it: it waits for the accounts too (a read that never fails).
+  const accountsRead = launchChoices.refreshAccounts();
   invoke("refresh_setup")
-    .then(afterStatus)
-    .catch((e) => afterStatus(setupErrorStatus(e)));
+    .catch(setupErrorStatus)
+    .then((status) => accountsRead.then(() => afterStatus(status)));
 }
 
 if (previewing) {
@@ -1273,5 +1310,7 @@ if (!previewing) {
     if (!lostFocus) return;
     lostFocus = false;
     scheduleRefresh();
+    // Prism may have been in front, with its accounts and settings.
+    refreshChoices();
   });
 }

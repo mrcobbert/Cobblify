@@ -32,7 +32,7 @@ const app = await bootWindow({ replies });
 const { window, el, waitFor, tick, countCalls } = app;
 const home = el("app");
 const $ = (s) => home.querySelector(s);
-const hero = () => $("#main .heros .hero");
+const hero = () => $("#go .hero");
 
 test("a blocked first home shows Try again and keeps the update's open for later", async () => {
   await waitFor(() => hero()?.textContent.includes("Try again"), { label: "the blocked home" });
@@ -47,7 +47,7 @@ test("the first ready home after a focus refresh plays the open: What's New appe
   window.dispatchEvent(new window.Event("blur"));
   window.dispatchEvent(new window.Event("focus"));
   await waitFor(() => countCalls("refresh_setup") > before, { label: "the focus refresh", timeout: 3000 });
-  await waitFor(() => $('#main [data-act="play"]') != null, { label: "the ready home" });
+  await waitFor(() => $('#go [data-act="play"]') != null, { label: "the ready home" });
   await waitFor(() => $(".modal") != null, { label: "What's New", timeout: 3000 });
   assert.match($(".modal").getAttribute("aria-label"), /What's new in 0\.18\.0/);
   $('.modal .mfoot-band [data-act="close-modal"]').click();

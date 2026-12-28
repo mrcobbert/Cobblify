@@ -38,16 +38,19 @@ const { el, waitFor, calls, emit } = app;
 const home = el("app");
 const sheet = el("sheet");
 const $ = (s) => home.querySelector(s);
-const hero = () => $("#main .heros .hero");
-const under = () => $("#main .heros .under");
-const said = () => $("#main .sr")?.textContent ?? "";
+const hero = () => $("#go .hero");
+/** The bar on the key: its label and percent, as read out. */
+const bar = () => $("#go .hero.prog")?.getAttribute("aria-label") ?? "";
+/** The words over the key. */
+const why = () => $("#why .ntag")?.textContent.trim() ?? "";
+const said = () => $("#said").textContent ?? "";
 const callsOf = (cmd) => calls.filter((c) => c.command === cmd);
 const progress = (s) => emit("setup://progress", { gen, kind: "prism", ...s });
 const openSheet = async () => {
   $('[data-act="settings"]').click();
   await waitFor(() => sheet.classList.contains("open"), { label: "the sheet" });
 };
-const playKey = () => $('#main [data-act="play"]');
+const playKey = () => $('#go [data-act="play"]');
 
 await waitFor(() => hero()?.dataset.act === "setup-prism", { label: "Set up Prism" });
 
@@ -61,18 +64,18 @@ test("Settings' Set up runs Prism's setup with no instance pick; the sheet close
   assert.deepEqual(callsOf("begin_setup")[0].args, { kind: "prism" });
   assert.equal(callsOf("get_launcher").length, 0, "Prism is installed: no download page");
   assert.equal(sheet.classList.contains("open"), false, "the sheet closes first");
-  await waitFor(() => $("#main .hero.slim")?.getAttribute("aria-label") === "Setting up Prism", { label: "Prism's slim bar" });
+  await waitFor(() => bar() === "Setting up Prism, 4 percent", { label: "Prism's bar" });
   assert.equal($('#main [role="radiogroup"]'), null, "no pick");
 });
 
 test("Prism's setup through a made instance's long checks, to Launch", async () => {
   progress({ check: 3, phase: "running", label: "making_instance" });
-  await waitFor(() => under()?.textContent.trim() === "Making a 1.8.9 instance", { label: "the long check" });
+  await waitFor(() => bar().startsWith("Making a 1.8.9 instance, "), { label: "the long check" });
   assert.equal(said(), "Making a 1.8.9 instance.");
   progress({ check: 4, phase: "running", label: "java" });
-  await waitFor(() => under()?.textContent.trim() === "Downloading Java 25", { label: "Java" });
+  await waitFor(() => bar().startsWith("Downloading Java 25, "), { label: "Java" });
   progress({ check: 4, phase: "running", label: "mods" });
-  await waitFor(() => under()?.textContent.trim() === "Downloading mods", { label: "the mods" });
+  await waitFor(() => bar().startsWith("Downloading mods, "), { label: "the mods" });
   status = READY;
   progress({ check: 6, phase: "done" });
   await waitFor(() => playKey()?.getAttribute("aria-label") === "Launch Cobblify in Prism Launcher", { label: "Launch in Prism" });
@@ -81,15 +84,15 @@ test("Prism's setup through a made instance's long checks, to Launch", async () 
 
 test("settings: Repair re-runs Prism's setup through the flow; the row locks meanwhile", async () => {
   await openSheet();
-  assert.equal(sheet.querySelector('[data-row="prism"] .key').textContent.trim(), "Repair");
-  sheet.querySelector('[data-row="prism"] .key').click();
+  assert.equal(sheet.querySelector('[data-row="prism"] .key:last-child').textContent.trim(), "Repair");
+  sheet.querySelector('[data-row="prism"] .key:last-child').click();
   await waitFor(() => callsOf("begin_setup").length === 2, { label: "Prism's setup again" });
   assert.deepEqual(callsOf("begin_setup")[1].args, { kind: "prism" });
   assert.equal(sheet.classList.contains("open"), false, "the sheet closes first");
-  await waitFor(() => $("#main .hero.slim")?.getAttribute("aria-label") === "Setting up Prism", { label: "Prism's slim bar" });
+  await waitFor(() => bar() === "Setting up Prism, 4 percent", { label: "Prism's bar" });
 
   await openSheet();
-  assert.equal(sheet.querySelector('[data-row="prism"] .key').disabled, true);
+  assert.equal(sheet.querySelector('[data-row="prism"] .key:last-child').disabled, true);
   sheet.querySelector('[data-act="close"]').click();
 
   // the run's last event can overtake begin_setup's own reply
@@ -102,7 +105,7 @@ test("Prism needing a new setup: Set up on home runs its setup, and nothing says
   app.window.dispatchEvent(new app.window.Event("blur"));
   app.window.dispatchEvent(new app.window.Event("focus"));
   await waitFor(() => hero()?.dataset.act === "repair-setup", { label: "the new-setup home", timeout: 3000 });
-  assert.equal(hero().textContent.trim(), "Set up");
+  assert.equal(hero().textContent.trim(), "Set up Prism");
   assert.equal(said(), "Prism needs a new setup.");
   assert.doesNotMatch(home.textContent, /didn't finish/);
   hero().click();

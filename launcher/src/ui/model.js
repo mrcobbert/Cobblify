@@ -1,10 +1,11 @@
 /**
  * What the home and the settings sheet show, as a pure function of the backend's replies and the few things the
- * window remembers (spec-flows.md §1: first run, setup, launch). Cobblify runs in Prism, in its own instance.
+ * window remembers (spec-flows.md §1: first run, setup, launch). Cobblify runs in Prism, in its own instance, as the
+ * account picked here.
  *
  * - Prism not set up: Set up Prism, alone in the middle (no island). It sets Prism up, or opens Prism's download page
  *   and waits for the install ("Install Prism" + Download).
- * - A setup run (`setup://progress` snapshots): the slim bar with its under-row, the stops, Try again; the island is
+ * - A setup run (`setup://progress` snapshots): the key as a bar, the stops, Try again; the island is
  *   built one part per check.
  * - Home: Launch, the launch phases and outcomes.
  */
@@ -30,32 +31,22 @@ const LONG = { making_instance: "Making a 1.8.9 instance", java: "Downloading Ja
  * and Prism still up (`waiting`: an update or a sign-in in its own window), "Opening" reads "Waiting for Prism": not an
  * error, and Cobblify waits as long as Prism runs.
  */
-export function launchHero(stage, waiting = false) {
-  if (stage === "prism_downloading") return { kind: "prog", label: "Downloading Minecraft", pct: 22 };
+export function launchHero(stage, waiting = false, inGame = false) {
+  if (inGame) return { kind: "prog", step: 5, label: "Join Hypixel", pct: 100 };
+  if (stage === "prism_downloading") return { kind: "prog", step: 1, label: "Downloading Minecraft", pct: 22, hold: true };
   const i = Math.min(3, STAGE_INDEX[stage] ?? 0);
-  if (waiting && i === 0) return { kind: "prog", label: `Waiting for ${CL.prism.short}`, pct: PHASE_PCT[0] };
+  if (waiting && i === 0) return { kind: "prog", step: 1, label: `Waiting for ${CL.prism.short}`, pct: PHASE_PCT[0], hold: true };
   const labels = ["Opening Prism", "Starting Minecraft", "Loading mods", "Adding Cobblify"];
-  return { kind: "prog", label: labels[i], pct: PHASE_PCT[i] };
+  return { kind: "prog", step: i + 1, label: labels[i], pct: PHASE_PCT[i] };
 }
 
-/**
- * How the last launch ended, for the home it returned to (`launch.outcome` from the progress
- * poll). `under` is the under-row's data; the view draws it.
- * - not_loaded: Minecraft started without Cobblify. "Try again"; under: "Cobblify didn't load".
- * - not_started: Prism closed before any game appeared. "Try again", nothing under it.
- */
+/** What a refused launch says over "Try again" (launch.rs Refusal codes). Any other refusal is only read out. */
+const REFUSED = { accounts_unreadable: "Accounts can't be read", account_changed: "Account changed in Prism", settings_not_written: "Memory couldn't be set" };
+
+/** How the last launch ended (`launch.outcome`): the key says "Try again", the words are launch.js FAILS'. */
 function outcomeView(outcome) {
-  if (outcome === "not_started") {
-    return { hero: { kind: "act", label: "Try again", act: "play" }, under: null, said: `${CL.prism.short} didn't start. Nothing is running. Try again when you're ready.` };
-  }
-  if (outcome === "not_loaded") {
-    return {
-      hero: { kind: "act", label: "Try again", act: "play" },
-      under: { kind: "notLoaded" },
-      said: "Cobblify didn't load. Minecraft started without Cobblify.",
-    };
-  }
-  return null;
+  const said = { not_started: "Minecraft didn't start. Nothing is running.", not_loaded: "Cobblify didn't load. Minecraft started without it.", crashed: "Minecraft crashed." }[outcome];
+  return said ? { hero: { kind: "act", label: "Try again", act: "play" }, failed: outcome, said } : null;
 }
 
 /** A critical update blocks Launch until it is installing (updater.rs blocks_launch). */
@@ -69,9 +60,9 @@ function updateHero(u) {
     return { kind: "prog", label: `Updating to ${v}`.trim(), pct: u.state === "installing" ? 100 : pct(u) };
   }
   if (u.state === "paused") return { kind: "act", label: "Resume update", act: "update", action: "resume" };
-  if (u.state === "ready") return { kind: "act", label: "Restart to update", act: "update", action: "install" };
+  if (u.state === "ready") return { kind: "act", label: "Update to play", act: "update", action: "install" };
   if (u.state === "checking") return { kind: "wait", label: "Checking" };
-  return { kind: "act", label: `Update to ${v}`.trim(), act: "update", action: "download" };
+  return { kind: "act", label: "Update to play", act: "update", action: "download" };
 }
 
 /* ---------- what the status says about Prism ---------- */
@@ -95,91 +86,46 @@ export const isInstalled = (status) => {
 /** The setup check name the screen reader hears. */
 export const checkName = (i) => CHECKS[Math.max(0, Math.min(N - 1, i))];
 
-/**
- * Where the grey ghost part hangs (the check whose part waits), carried across snapshots: a failure and the game-open
- * stop hang the part of the check they stopped at; it keeps hanging through that check's re-run (Try again, or the
- * game closing) and drops once the check passes.
- */
-export function stuckAfter(prev, snap) {
-  if (!snap) return null;
-  if (snap.phase === "failed" || snap.stop === "game_open") return snap.check;
-  if (prev != null && (snap.check > prev || snap.phase === "done")) return null;
-  return prev;
-}
-
-/** The slim bar's fill: 4, 17, 33, 50, 67, 83, then 100 once done. */
+/** Setup's fill: 4, 17, 33, 50, 67, 83, then 100 once done. */
 export const setupPct = (check) => Math.max(4, Math.round((check / N) * 100));
 
-function setupView(snap, stuckAt) {
+/* The island while Prism is being set up: nothing before it starts, then one part per check, and a part it has to wait for
+ * hangs grey. The bed comes last, when it is done. */
+const island = (check, { stuck = false, done = false } = {}) => ({ built: check, ghost: stuck && check < N, bed: done });
+
+function setupView(snap) {
   const name = CL.prism.short;
   const check = Math.max(0, Math.min(N, snap.check | 0));
-  const built = check / N;
-  if (snap.phase === "done") {
-    return { hero: { kind: "slim", label: `Setting up ${name}`, pct: 100 }, island: { built: 1 }, said: checkName(N - 1) + "." };
-  }
-  if (snap.phase === "failed") {
-    return {
-      hero: { kind: "act", label: "Try again", act: "retry-setup" },
-      island: { built, stuck: true },
-      said: "Setup didn't finish. Play waits until setup finishes.",
-    };
-  }
-  const stuck = stuckAt != null && stuckAt === check;
-  if (snap.stop === "signin") {
-    return {
-      hero: { kind: "slim", label: `Sign in to ${name}`, pct: setupPct(check), open: { label: "Open", id: snap.kind } },
-      island: { built },
-      said: "Sign in to Prism. Prism has no Microsoft account on this computer yet.",
-    };
-  }
-  if (snap.stop === "game_open") {
-    return {
-      hero: { kind: "wait", label: "Close Minecraft" },
-      island: { built, stuck: true },
-      said: "Game open. Minecraft is running. Setup finishes once it closes.",
-    };
-  }
+  if (snap.phase === "done") return { hero: { kind: "prog", label: `Setting up ${name}`, pct: 100 }, island: island(N, { done: true }), said: checkName(N - 1) + "." };
+  if (snap.phase === "failed") return { hero: { kind: "act", label: "Try again", act: "retry-setup" }, reason: { text: "Setup didn't finish" }, island: island(check, { stuck: true }), said: "Setup didn't finish. Launch waits until setup finishes." };
+  if (snap.stop === "signin") return { hero: { kind: "act", label: `Open ${name}`, act: "open-prism" }, reason: { text: `Sign in to ${name}` }, island: island(check, { stuck: true }), said: "Sign in to Prism. Prism has no Microsoft account on this computer yet." };
+  if (snap.stop === "game_open") return { hero: { kind: "wait", label: "Close Minecraft" }, island: island(check, { stuck: true }), said: "Game open. Minecraft is running. Setup finishes once it closes." };
   const long = LONG[snap.label] ?? null;
-  return {
-    hero: { kind: "slim", label: long ?? `Setting up ${name}`, pct: setupPct(check) },
-    island: { built, stuck },
-    said: (long ?? checkName(check)) + ".",
-  };
+  return { hero: { kind: "prog", label: long ?? `Setting up ${name}`, pct: setupPct(check) }, island: island(check), said: (long ?? checkName(check)) + "." };
 }
 
 /* ---------- the model ---------- */
 
 /**
- * @param {{
- *   status: object,
- *   launch?: { kind?: string|null, phase?: string, busy?: boolean, stage?: string|null,
- *              outcome?: "not_loaded"|"not_started"|null,
- *              prefError?: string|null, prefHealth?: string, prefUncertain?: boolean,
- *              waiting?: boolean, inGame?: boolean },
- *   update?: object,
- *   setup?: { snap: object, stuckAt?: number|null } | null,   the setup run the window shows
- *   wait?: boolean,          first run: Prism's download page is open and its install is awaited
- *   freshSetup?: boolean,    setup has just finished (the ready line)
- * }} input
- *
- * hero kinds: play | slim (setup's bar) | prog | wait | act.
- * island: null = the whole island; else { built, stuck }. solo = no island, the column centred.
+ * hero: { kind: "play" | "prog" | "wait" | "act", label, act }. reason: { text } for the white words over the key.
+ * island: null for the whole island with its bed, else { built, ghost, bed, solo }.
+ * failed: how the last launch ended. blocked: Launch cannot run at all (the bed is not there).
+ * `people`: who could play (accounts.rs AccountsView `state`); null counts as nobody to name, so Prism decides.
  */
-export function homeModel({ status, launch = {}, update = {}, setup = null, wait = false, freshSetup = false }) {
+export function homeModel({ status, launch = {}, update = {}, setup = null, wait = false, freshSetup = false, people = null }) {
   const launching = !!launch.kind && (launch.busy || launch.phase === "loading" || launch.phase === "done");
-  const updReady = update.state === "ready";
-  const blank = { under: null, keys: [], launching: false, updReady, island: null, setup: false };
+  const blank = { reason: null, failed: null, blocked: false, launching: false, island: null, setup: false, loading: false };
+  const BARE = { built: 6, ghost: false, bed: false };
 
   if (status.state === "loading") {
-    return { ...blank, solo: true, sel: null, hero: { kind: "wait", label: "Checking" }, said: "Checking setup" };
+    return { ...blank, loading: true, hero: { kind: "wait", label: "Checking" }, said: "Checking setup" };
   }
   if (status.state === "error" && !(status.targets ?? []).length) {
-    return { ...blank, solo: true, sel: null, hero: { kind: "act", label: "Try again", act: "refresh" }, said: `Setup didn't finish. ${status.message ?? ""}`.trim() };
+    return { ...blank, blocked: true, island: BARE, reason: { text: "Setup files are missing" }, hero: { kind: "act", label: "Try again", act: "refresh" }, said: `Setup didn't finish. ${status.message ?? ""}`.trim() };
   }
 
   if (setup?.snap) {
-    const v = setupView(setup.snap, setup.stuckAt ?? null);
-    return { ...blank, solo: false, sel: "prism", setup: true, ...v };
+    return { ...blank, setup: true, ...setupView(setup.snap) };
   }
 
   if (!isSetUp(status)) {
@@ -190,41 +136,46 @@ export function homeModel({ status, launch = {}, update = {}, setup = null, wait
         : `Cobblify runs in ${CL.prism.name}, which downloads first.`;
     return {
       ...blank,
-      solo: true,
-      sel: null,
-      hero: { kind: "act", label: `Set up ${CL.prism.short}`, act: "setup-prism" },
-      under: wait ? { kind: "install", id: "prism" } : null,
+      setup: true,
+      island: { ...island(0), solo: true },
+      hero: { kind: "act", label: isInstalled(status) ? `Set up ${CL.prism.short}` : `Get ${CL.prism.short}`, act: "setup-prism" },
+      reason: wait ? { text: `Install ${CL.prism.short}` } : null,
       said,
     };
   }
 
-  const base = { ...blank, solo: false, sel: "prism", launching };
+  const base = { ...blank, launching }, shut = { ...base, blocked: true, island: BARE };
 
   if (launching) {
     // No Cancel (TEST-NOTES 2): once Prism has the launch, Cobblify can't stop it.
-    const hero = launchHero(launch.stage, launch.waiting);
+    const hero = launchHero(launch.stage, launch.waiting, launch.inGame);
     return { ...base, hero, said: hero.label };
   }
   if (blocksLaunch(update)) {
     const hero = updateHero(update);
-    return { ...base, hero, said: `${update.availableVersion ?? "An update"} is required to play` };
+    return { ...shut, hero, said: `${update.availableVersion ?? "An update"} is required to play` };
   }
   if (launch.prefHealth === "invalid" || launch.prefUncertain) {
-    return { ...base, hero: { kind: "act", label: "Repair", act: "repair-pref" }, said: launch.prefError || "Cobblify's settings file needs repair" };
-  }
-  if (launch.prefError) {
-    return { ...base, hero: { kind: "act", label: "Try again", act: "play" }, said: launch.prefError };
+    return { ...shut, reason: { text: "Settings need repair" }, hero: { kind: "act", label: "Repair", act: "repair-pref" }, said: launch.prefError || "Cobblify's settings file needs repair" };
   }
   // Prism was set up with other pinned mods: Cobblify's own instance needs its setup, never a silent download. The
   // player starts it.
   const target = prismTarget(status);
   if (target?.issue === "prism_new_setup") {
-    return { ...base, hero: { kind: "act", label: "Set up", act: "repair-setup" }, said: "Prism needs a new setup." };
+    return { ...shut, hero: { kind: "act", label: "Set up Prism", act: "repair-setup" }, said: "Prism needs a new setup." };
   }
   // Set up, but its files could not be brought up to date (a game was open, a jar it may not touch, a write that
   // failed): its setup runs again, through the flow and its stops.
   if (target?.state !== "ready") {
-    return { ...base, hero: { kind: "act", label: "Try again", act: "repair-setup" }, said: "Setup didn't finish. Play waits until setup finishes." };
+    return { ...shut, reason: { text: "Setup didn't finish" }, hero: { kind: "act", label: "Try again", act: "repair-setup" }, said: "Setup didn't finish. Launch waits until setup finishes." };
+  }
+  // The picked account left Prism: somebody has to be picked before anything starts.
+  if (people?.state === "gone") {
+    return { ...base, hero: { kind: "act", label: "Pick account", act: "choose" }, said: "The account you picked is not in Prism any more. Pick an account." };
+  }
+  if (launch.prefError || people?.state === "unreadable") {
+    const text = REFUSED[launch.refusal] ?? (people?.state === "unreadable" ? REFUSED.accounts_unreadable : null);
+    return { ...base, reason: text ? { text } : null, hero: { kind: "act", label: "Try again", act: "play" }, said: text ? `${text}.` : launch.prefError };
   }
   const ended = outcomeView(launch.outcome);
   if (ended) return { ...base, ...ended };
@@ -256,7 +207,6 @@ export function sheetModel({ status, launch = {}, update = {}, overlayOn = true,
   const loaded = status.state !== "loading" && !(status.state === "error" && !(status.targets ?? []).length);
   return {
     locked,
-    reason: locked ? (launch.inGame ? "Locked during the game" : "Locked while launching") : null,
     overlay: { on: !!overlayOn, disabled: locked || overlaySaving || !!launch.prefUncertain },
     autoUpdate: { on: !!u.autoUpdateEnabled, disabled: false },
     // While the channel save is in flight the snapshot still carries the OLD channel: the switch keeps the

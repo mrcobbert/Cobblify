@@ -271,7 +271,7 @@ def main():
                 raise RuntimeError('runner still registered')
             # Tokens are spent and registrations gone. Remove only runner authentication state.
             state_file = HOME / 'runner-macos' / '.runner'
-            if state_file.exists() and json.loads(state_file.read_text())['agentName'] == f'cobblify-macos-{run}':
+            if state_file.exists() and json.loads(state_file.read_text(encoding='utf-8-sig'))['agentName'] == f'cobblify-macos-{run}':
                 for filename in ['.runner', '.credentials', '.credentials_rsaparams', '.credentials_migrated']:
                     (HOME / 'runner-macos' / filename).unlink(missing_ok=True)
             command(['ssh', 'win', "$root='C:\\Users\\agent\\.local\\share\\cobblify-ci\\runner-windows'; "+

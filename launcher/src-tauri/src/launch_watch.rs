@@ -148,8 +148,9 @@ impl Watch {
     }
 
     /// The game JVM this poll. Called BEFORE the loader log is read, so whatever the game
-    /// wrote before an exit is on disk when the verdict reads it.
-    pub fn observe_game(&mut self, env: &mut dyn Env, baseline: SystemTime, now: SystemTime) -> GameJvm {
+    /// wrote before an exit is on disk when the verdict reads it. `crashed`: whether a crash of
+    /// this launch left its file, which is also the trace of a game no scan was quick enough for.
+    pub fn observe_game(&mut self, env: &mut dyn Env, baseline: SystemTime, now: SystemTime, crashed: &dyn Fn() -> bool) -> GameJvm {
         if self.exited {
             return GameJvm::Exited;
         }
@@ -201,7 +202,8 @@ impl Watch {
                 birth: ns_to_time(game.birth_ns),
             };
         }
-        if self.seen && scan.complete && !unknown_birth {
+        if scan.complete && !unknown_birth && (self.seen || crashed()) {
+            self.seen = true;
             self.exited = true;
             return GameJvm::Exited;
         }
@@ -324,11 +326,12 @@ impl Watch {
         &mut self,
         log: Option<LoaderLog>,
         jvm: GameJvm,
+        crashed: bool,
         loaded: bool,
         now: SystemTime,
     ) -> Option<Outcome> {
         self.place.as_ref()?;
-        self.verdict.observe(&Facts { log, jvm, loaded }, now)
+        self.verdict.observe(&Facts { log, jvm, crashed, loaded }, now)
     }
 }
 
@@ -419,7 +422,7 @@ pub(crate) mod tests {
     /// One poll as `compute_launch_progress_in` runs it: the game, then the client.
     fn client_poll(w: &mut Watch, env: &mut FakeEnv, baseline: SystemTime, log_fresh: bool) -> ClientWait {
         let now = env.now;
-        w.observe_game(env, baseline, now);
+        w.observe_game(env, baseline, now, &|| false);
         w.observe_client(env, log_fresh, baseline, now)
     }
 
@@ -514,7 +517,7 @@ pub(crate) mod tests {
 
     fn game(w: &mut Watch, env: &mut FakeEnv, baseline: SystemTime) -> GameJvm {
         let now = env.now;
-        w.observe_game(env, baseline, now)
+        w.observe_game(env, baseline, now, &|| false)
     }
 
     fn loaded(w: &mut Watch, env: &mut FakeEnv, home: &Path, baseline: SystemTime) -> bool {
@@ -640,6 +643,6 @@ pub(crate) mod tests {
     #[test]
     fn no_launch_watched_means_no_verdict() {
         let mut w = Watch::default();
-        assert_eq!(w.verdict(None, GameJvm::Exited, false, t0()), None);
+        assert_eq!(w.verdict(None, GameJvm::Exited, false, false, t0()), None);
     }
 }

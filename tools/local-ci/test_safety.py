@@ -53,6 +53,13 @@ class ReleaseSafety(unittest.TestCase):
             self.assertNotEqual(run('actool.py', *args).returncode, 0)
             self.assertNotEqual(run('icon-assets.py', 'verify', source, output).returncode, 0)
 
+    def test_windows_start_takes_the_token_from_powershells_own_input(self):
+        # PowerShell reads stdin for $input before the script runs. A second reader loses the token on a slow link.
+        source = (HERE / 'start-windows.ps1').read_text()
+        self.assertIn('$env:ACTIONS_RUNNER_INPUT_TOKEN = $input | Select-Object -First 1', source)
+        self.assertNotRegex(source, r'\[Console\]::(In|OpenStandardInput|ReadLine)')
+        self.assertLess(source.index('No registration token arrived'), source.index('config.cmd'))
+
 
 if __name__ == '__main__':
     unittest.main()

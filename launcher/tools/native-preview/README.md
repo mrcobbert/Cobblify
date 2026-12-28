@@ -80,7 +80,7 @@ For an explicitly requested automated native smoke check, run the binary
 ```
 
 This mode requires a real WebGL island and checks three native fullscreen
-cycles, restored main/wordmark/island positions, client-menu anchoring and
+cycles, restored home/wordmark/island positions, the accounts list staying under Launch and
 full-height Settings without an island jump after a delayed focus refresh.
 It prints `GUI_TEST result=PASS` and exits 0, fails with exit 1,
 or reports `UNAVAILABLE` when WKWebView remains hidden/occluded (exit 2). The

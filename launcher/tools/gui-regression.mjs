@@ -16,24 +16,24 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} != ${expected}`);
-const noFocusFrame = async (locator, split = false) => {
+/** The keyboard's place is a white line outside the control, and only the keyboard draws it. */
+const focusFrame = async (locator) => {
   const style = await locator.evaluate(el => ({
     focused: el === document.activeElement,
     visible: el.matches(":focus-visible"),
-    outline: getComputedStyle(el).outlineWidth,
-    after: getComputedStyle(el, "::after").content,
+    line: getComputedStyle(el).outlineStyle, color: getComputedStyle(el).outlineColor, width: parseFloat(getComputedStyle(el).outlineWidth),
   }));
   assert.equal(style.focused, true, "keyboard focus is preserved");
   assert.equal(style.visible, true, "exercise the keyboard focus styling");
-  assert.equal(style.outline, "0px", "no separate focus rectangle");
-  if (split) assert.equal(style.after, "none", "no split-button focus frame");
+  assert.deepEqual([style.line, style.color], ["solid", "rgb(255, 255, 255)"], "a white line");
+  assert.ok(style.width >= 2, "as thick as a sheet unit");
 };
 const boxes = (page) => page.evaluate(() => {
   const box = (s) => {
     const r = document.querySelector(s)?.getBoundingClientRect();
     return r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height } : null;
   };
-  return { island: box(".isl3d"), art: box("#art"), launch: box(".split"), menu: box("#client-menu"), sheet: box("#sheet"), su: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--su")) };
+  return { island: box(".isl3d"), launch: box("#go .hero"), list: box(".alist"), sheet: box("#sheet"), tall: document.querySelector("#app").classList.contains("tall") };
 });
 const changeInset = async (page, inset) => {
   await page.evaluate((value) => {
@@ -45,27 +45,29 @@ const changeInset = async (page, inset) => {
 };
 try {
   for (const font of ["minecraft", "modern"]) {
-    for (const viewport of [{ width: 640, height: 480 }, { width: 900, height: 552 }, { width: 1440, height: 900 }]) {
+    for (const viewport of [{ width: 512, height: 480 }, { width: 846, height: 491 }, { width: 564, height: 752 }, { width: 1440, height: 900 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "reduce" });
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(url(font));
       await page.locator(".isl3d canvas").waitFor();
       await page.waitForTimeout(700);
+      await changeInset(page, 32);
       const initial = await boxes(page);
-      await page.locator(".caret").click();
+      await page.locator(".who").click();
       for (const inset of [32, 0, 32, 0, 32]) {
         await changeInset(page, inset);
         const b = await boxes(page);
-        near(b.island.top, initial.island.top, "inset cannot move island");
-        near(b.art.top, 0, "art stays aligned with window");
-        // A tall menu may open upward at minimum size.
-        const gap = Math.min(Math.abs(b.menu.top - b.launch.bottom), Math.abs(b.launch.top - b.menu.bottom));
-        near(gap, 2 * b.su, "menu follows Launch");
+        if (inset === 32) near(b.island.top, initial.island.top, "the island comes back to its place");
+        near(b.list.left, b.launch.left, "the accounts start where Launch does");
+        const gap = b.tall ? b.launch.top - b.list.bottom : b.list.top - b.launch.bottom;
+        assert.ok(gap >= 0 && gap < 12, `the accounts follow Launch: ${gap}`);
       }
       await page.keyboard.press("Escape");
-      await page.locator(".gear").click();
+      await page.locator("#gear").click();
       await page.waitForTimeout(250);
-      near((await boxes(page)).sheet.top, 0, "sheet reaches top of window");
+      const open = await boxes(page);
+      if (open.tall) assert.ok(open.sheet.top >= (await page.locator("#home .wm svg").boundingBox()).y + 20, "a tall window keeps the wordmark over the sheet");
+      else near(open.sheet.top, 0, "sheet reaches top of window");
       // A normal focus/theme redraw must not correct a previously stale position.
       await page.evaluate(() => document.dispatchEvent(new CustomEvent("cobblify:theme")));
       await page.waitForTimeout(500);
@@ -74,32 +76,32 @@ try {
     }
   }
 
-  const keyboard = await browser.newPage({ viewport: { width: 900, height: 552 }, reducedMotion: "reduce" });
+  const keyboard = await browser.newPage({ viewport: { width: 846, height: 491 }, reducedMotion: "reduce" });
   keyboard.on("pageerror", (e) => errors.push(e.message));
   await keyboard.goto(`${url("minecraft")}&open=updated&version=0.18.1`);
   await keyboard.locator(".modal").waitFor();
   for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
     await keyboard.keyboard.press(key);
     assert.equal(await keyboard.evaluate(() => document.querySelector(".modal").contains(document.activeElement)), true, "real Tab navigation remains inside What's New");
-    await noFocusFrame(keyboard.locator(".modal :focus"));
+    await focusFrame(keyboard.locator(".modal :focus"));
   }
   await keyboard.keyboard.press("Escape");
-  await noFocusFrame(keyboard.locator("#main .hero"), true);
-  await keyboard.locator(".caret").focus();
-  await noFocusFrame(keyboard.locator(".caret"), true);
-  await keyboard.keyboard.press("ArrowDown");
-  await noFocusFrame(keyboard.locator("#client-menu :focus"));
+  await focusFrame(keyboard.locator("#go .hero"));
+  await keyboard.keyboard.press("Tab");
+  await focusFrame(keyboard.locator(".who"));
+  await keyboard.keyboard.press("Enter");
+  await focusFrame(keyboard.locator(".alist :focus"));
   await keyboard.keyboard.press("Escape");
-  await keyboard.locator(".gear").focus();
-  await noFocusFrame(keyboard.locator(".gear"));
-  await keyboard.locator(".gear").click();
+  await keyboard.keyboard.press("Tab");
+  await focusFrame(keyboard.locator("#gear"));
+  await keyboard.keyboard.press("Enter");
   await keyboard.locator('#sheet [data-key="auto"]').focus();
   await keyboard.waitForTimeout(180);
   assert.equal(await keyboard.evaluate(() => document.activeElement.dataset.key), "auto", "opening timer respects the focused switch");
   await keyboard.keyboard.press("Tab");
-  await noFocusFrame(keyboard.locator("#sheet :focus"));
+  await focusFrame(keyboard.locator("#sheet :focus"));
   await keyboard.locator("#sheet .version-link").focus();
-  await noFocusFrame(keyboard.locator("#sheet .version-link"));
+  await focusFrame(keyboard.locator("#sheet .version-link"));
   await keyboard.locator('#sheet [data-act="history"]').click();
   await keyboard.locator(".hist-list .row").last().click();
   const position = await keyboard.locator("#reading").evaluate((el) => { el.scrollTop = 500; return el.scrollTop; });
@@ -108,7 +110,7 @@ try {
   assert.equal(await keyboard.locator("#reading").evaluate((el) => el.scrollTop), position, "history retains scroll through a full redraw");
   await keyboard.close();
 
-  const saving = await browser.newPage({ viewport: { width: 900, height: 552 }, reducedMotion: "reduce" });
+  const saving = await browser.newPage({ viewport: { width: 846, height: 491 }, reducedMotion: "reduce" });
   saving.on("pageerror", (e) => errors.push(e.message));
   // Exercise a real disabled-control focus transition while channel persistence
   // is pending. The ordinary browser fixture saves immediately and misses it.
@@ -136,9 +138,9 @@ try {
     };
   });
   await saving.goto(base);
-  await saving.locator(".gear").waitFor();
+  await saving.locator("#gear").waitFor();
   await saving.waitForTimeout(700);
-  await saving.locator(".gear").click();
+  await saving.locator("#gear").click();
   await saving.locator('#sheet [data-key="dev"]').click();
   assert.equal(await saving.locator('#sheet [data-key="dev"]').isDisabled(), true, "save is pending");
   await saving.waitForTimeout(180);
@@ -146,7 +148,7 @@ try {
   await saving.waitForTimeout(550);
   await saving.close();
 
-  const page = await browser.newPage({ viewport: { width: 900, height: 552 }, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width: 846, height: 491 }, reducedMotion: "reduce" });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url("minecraft"));
   const canvas = page.locator(".isl3d canvas");
@@ -183,21 +185,22 @@ try {
   // Exercise the actual fallback branch, rather than mocking the island layout.
   const fallbackBrowser = await chromium.launch({ headless: true, args: ["--disable-webgl"], ...(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {}) });
   try {
-    const fallback = await fallbackBrowser.newPage({ viewport: { width: 900, height: 552 }, reducedMotion: "reduce" });
+    const fallback = await fallbackBrowser.newPage({ viewport: { width: 846, height: 491 }, reducedMotion: "reduce" });
     fallback.on("pageerror", (e) => errors.push(e.message));
     await fallback.goto(url("minecraft"));
-    await fallback.locator(".gear").waitFor();
+    await fallback.locator("#gear").waitFor();
     await fallback.waitForTimeout(500);
     for (const inset of [0, 32, 0]) {
       await changeInset(fallback, inset);
       const b = await fallback.evaluate(() => {
-        const image = document.querySelector("#isl").getBoundingClientRect(), gear = document.querySelector(".gear").getBoundingClientRect();
-        return { left: image.left, right: image.right, center: (image.left + image.right) / 2, controlsRight: gear.right };
+        const px = (name) => getComputedStyle(document.querySelector(".pic")).getPropertyValue(name).split(" ").map(parseFloat);
+        const [x, y] = px("--still-at"), [w, h] = px("--still-size"), gear = document.querySelector("#gear").getBoundingClientRect();
+        return { x, y, w, h, controlsRight: gear.right, canvas: document.querySelectorAll(".isl3d canvas").length };
       });
-      assert.ok(b.left > b.controlsRight, "fallback clears the controls");
-      near(b.center, 675, "fallback uses right-half slot");
+      assert.equal(b.canvas, 0, "no 3D here");
+      assert.ok(b.x > b.controlsRight && b.x + b.w <= 846 && b.y >= 0 && b.y + b.h <= 491, `the still picture stands beside the controls: ${JSON.stringify(b)}`);
     }
   } finally { await fallbackBrowser.close(); }
   assert.deepEqual(errors, []);
-  console.log("PASS: 6 font/size layouts, repeated inset/menu/sheet transitions, keyboard/focus/history, 3 idle GPU recoveries, no-WebGL fallback");
+  console.log("PASS: 8 font/size layouts, repeated inset/accounts/sheet transitions, keyboard/focus/history, 3 idle GPU recoveries, no-WebGL fallback");
 } finally { await browser.close(); }

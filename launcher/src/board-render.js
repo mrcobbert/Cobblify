@@ -452,6 +452,8 @@ export function createBoard({ stage, board, title, joining, win = window }) {
           narrow = "n1 n2";
           m = measure(html, narrow, lay.vars);
         }
+        // what the columns gave back goes to the margins first
+        if (m.core * bp <= f.aw) aw = f.aw;
       }
     }
     setVars(lay.vars);

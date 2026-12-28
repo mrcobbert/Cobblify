@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Cobblify Launcher",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "identifier": "club.cobblify.launcher",
   "build": {
     "frontendDist": "../dist",
@@ -14,9 +14,9 @@
     "windows": [
       {
         "title": "Cobblify",
-        "width": 900,
-        "height": 520,
-        "minWidth": 640,
+        "width": 846,
+        "height": 491,
+        "minWidth": 512,
         "minHeight": 480,
         "resizable": true,
         "theme": "Dark",

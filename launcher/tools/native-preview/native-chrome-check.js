@@ -10,12 +10,13 @@
     return {
       at: performance.now(), view: dash ? 'dash' : 'home',
       inset: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--window-top-inset')),
-      mainY: document.querySelector(dash ? '#stage' : '#main')?.getBoundingClientRect().y,
-      titleY: document.querySelector(dash ? '#dash-wm .wordmark' : '.hdr .wordmark')?.getBoundingClientRect().y,
-      badgeY: document.querySelector(dash ? '#dash-dev' : '.hdr .tag.dev')?.getBoundingClientRect().y,
+      mainY: document.querySelector(dash ? '#stage' : '#home')?.getBoundingClientRect().y,
+      titleY: document.querySelector(dash ? '#dash-wm .wordmark' : '#home .wm svg')?.getBoundingClientRect().y,
+      badgeY: document.querySelector(dash ? '#dash-dev' : '#pv')?.getBoundingClientRect().y,
     };
   };
-  document.addEventListener('cobblify:window-chrome', () => {
+  document.addEventListener('cobblify:window-chrome', async () => {
+    await null; // after every other listener: home places itself in one of them
     const event = geometry();
     events.push(event);
     Promise.all([invoke('window_top_inset'), invoke('preview_fullscreen')]).then(([native, full]) => {
@@ -33,14 +34,16 @@
     throw new Error(`Timed out: ${label}`);
   };
   try {
-    await until(() => document.querySelector('.gear') && document.querySelector('.wordmark'), 'frontend ready');
+    await until(() => document.querySelector('#gear') && document.querySelector('#home .wm svg'), 'frontend ready');
     await window.__COBBLIFY_GUI_TEST__.ready;
     await document.fonts.ready;
     await invoke('preview_show');
     await sleep(500);
     const baseline = geometry();
     assert(baseline.inset > 0, 'Expected initial title-bar inset');
-    assert(Math.abs(baseline.mainY - baseline.inset) < 1, 'Main content must reserve the native bar');
+    if (baseline.view === 'dash') assert(Math.abs(baseline.mainY - baseline.inset) < 1, 'The board must reserve the native bar');
+    assert(baseline.view === 'dash' ? baseline.titleY >= baseline.inset : baseline.titleY < baseline.inset, `The board's wordmark stands under the window's buttons, home's beside them: ${baseline.titleY}`);
+    await report({ baseline, page: [innerWidth, innerHeight], outer: [outerWidth, outerHeight] });
     for (let cycle = 1; cycle <= 3; cycle++) {
       await invoke('preview_toggle_fullscreen');
       await until(async () => {

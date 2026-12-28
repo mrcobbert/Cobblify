@@ -9,15 +9,16 @@ import {
 import { classifyLive } from "./lobby-validator.js";
 
 /**
- * Launches never join a server (0.18): Prism starts with `--launch <id>` only, and the player
- * joins Hypixel themselves. The launch key's copy lives in ui/model.js (`launchHero`).
+ * Launches never join a server (0.18): Prism starts with `--launch <id>` and the account's
+ * `--profile`, and the player joins Hypixel themselves. The launch key's copy lives in ui/model.js (`launchHero`).
  */
 
 /**
  * @param {Function} invoke
- * @param {{ onChange?: () => void }} [opts]
+ * @param {{ onChange?: () => void, account?: () => string | null | Promise<string | null> }} [opts] `account`:
+ *   the id of the account the window shows (launch-choices.js)
  */
-export function createLaunchController(invoke, { onChange } = {}) {
+export function createLaunchController(invoke, { onChange, account = () => null } = {}) {
   let operationGen = 0;
   let refreshGen = 0;
   let prefOpGen = 0;
@@ -31,6 +32,8 @@ export function createLaunchController(invoke, { onChange } = {}) {
   /** @type {'overlay' | null} Which key the uncertainty belongs to (the only one 0.18 saves). */
   let prefUncertainKey = null;
   let prefError = null;
+  /** @type {string | null} The code of the last refused launch, until the next try or reset. */
+  let refusal = null;
   let prefSaving = false;
   let launchBusy = false;
   let activeOutcome = null;
@@ -150,11 +153,12 @@ export function createLaunchController(invoke, { onChange } = {}) {
     launchBusy = true;
     launchPhase = "loading";
     launchKind = kind;
+    refusal = null;
     refreshGen += 1;
     const gen = ++operationGen;
     notify();
     try {
-      const reply = await launchPrism(invoke, confirmedOverlay);
+      const reply = await launchPrism(invoke, confirmedOverlay, await account());
       if (gen !== operationGen) return;
       launchBusy = false;
       if (reply.status === "launched") {
@@ -171,6 +175,7 @@ export function createLaunchController(invoke, { onChange } = {}) {
       } else if (reply.status === "rejected") {
         launchPhase = "idle";
         launchKind = null;
+        refusal = reply.code;
         if (reply.code === "stale_preference" && reply.preferences) {
           optimisticOverlay = reply.preferences.useExternalOverlay;
           confirmedOverlay = reply.preferences.useExternalOverlay;
@@ -234,6 +239,7 @@ export function createLaunchController(invoke, { onChange } = {}) {
         prefUncertain,
         prefUncertainKey,
         prefError,
+        refusal,
         prefSaving,
         launchBusy,
         activeOutcome,
@@ -243,6 +249,13 @@ export function createLaunchController(invoke, { onChange } = {}) {
         launchKind,
         classifyLive,
       };
+    },
+    /** Another account was picked: what the last launch was refused for is over. */
+    clearRefusal() {
+      if (refusal == null) return;
+      refusal = null;
+      prefError = null;
+      notify();
     },
     settleLaunchPhase() {
       launchPhase = "done";
@@ -275,6 +288,7 @@ export function createLaunchController(invoke, { onChange } = {}) {
       launchPhase = "idle";
       launchKind = null;
       prefError = null;
+      refusal = null;
       if (view) syncFromView(view);
       notify();
     },

@@ -29,6 +29,8 @@ test("a game config is followed exactly as the game reads it", () => {
   assert.deepEqual(themeFor({ accent: "pale-pink" }), { accent: "#FDC6E5", font: "modern" });
   assert.deepEqual(themeFor({ accent: "ultraviolet", font: "modern" }), { accent: "#F0770F", font: "modern" });
   assert.deepEqual(themeFor({ font: "minecraft" }), { accent: "#F0770F", font: "minecraft" });
+  assert.deepEqual(themeFor({ accent: "#12ab9f", font: "minecraft" }), { accent: "#12AB9F", font: "minecraft" });
+  assert.equal(themeFor({ accent: "#12ab9f;x" }).accent, "#F0770F", "only a whole colour is one");
 });
 
 // ── the Launch key is always White (TEST-NOTES 3) ─────────────────────────────────────────
@@ -44,10 +46,12 @@ test("the Launch key's colour is the game's White, with White's own shades and i
   assert.equal(key["--key-on"], "#121212", "dark ink on White");
 });
 
-test("the hero keys, their bars and the gear's dot take --key*; the wool and the sheet keep --acc", () => {
+test("the hero keys, their bars and the face key take --key*; the wool and the sheet keep --acc", () => {
   const css = readFileSync(fileURLToPath(new URL("./ui/app.css", import.meta.url)), "utf8");
-  const rule = css.match(/\n(\.hero,\.key\.gear \.gdot)\{([^}]*)\}/);
+  const face = readFileSync(fileURLToPath(new URL("./ui/home.css", import.meta.url)), "utf8").match(/\n\.key\.who\{([^}]*)\}/)[1];
+  const rule = css.match(/\n(\.hero)\{(--acc:[^}]*)\}/);
   assert.ok(rule, "the White rule");
+  assert.match(face, /--acc:var\(--key\)/);
   for (const v of ["", "-hl", "-ln", "-dp", "-rim", "-sh", "-sh2", "-on"]) {
     assert.match(rule[2], new RegExp(`--acc${v}:var\\(--key${v}\\)`), v);
   }

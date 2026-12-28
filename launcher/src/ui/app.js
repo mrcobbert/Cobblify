@@ -1,128 +1,231 @@
 /**
- * The 0.18 launcher's home window, ported from the prototype (proto/servers.js): the bare header with the wordmark
- * and Preview tag, one left column with Launch and Settings, the 3D island free on the right, the settings sheet,
- * What's New and the release-notes history.
+ * The home window's shell: the header, the Launch key, the gear, the update key, the words over Launch, the settings
+ * sheet, What's New, the release notes, keyboard and mouse. home.js says where home's pieces stand and draws the face
+ * key and the accounts; scene.js is the picture.
  *
- * It owns the DOM and the layout passes that keep every edge on whole device pixels; main.js owns the backend and
- * hands it a model (ui/model.js) plus the actions below. The prototype's demo, playground, QA hooks and mock window
- * frame are not part of it.
- *
- * actions: play(), download(id), openClient(id), retrySetup(), repairSetup(), setupPrism(), change(), refresh(),
- *          repairPref(), update(action), setOverlay(on), setAutoUpdate(on), setDev(on)
+ * main.js owns the backend and hands it a model (ui/model.js) and the actions: play(), openPrism(), retrySetup(),
+ * repairSetup(), setupPrism(), change(), refresh(), repairPref(), update(action), setOverlay(on), setAutoUpdate(on),
+ * setDev(on), pickAccount(id), addAccount(), setMemory(gb), setFullScreen(on), copyReport().
  */
-import { KEY_WHITE, keyVars, shade, wordmark } from "./kit.js";
-import { ART, CL, T, esc, pix, pixSh, quarter, trimArt } from "./art.js";
+import { typeset, watchType } from "./type.js";
+import { KEY, KEY_WHITE, LINE, homeUnits, isTall, keyVars, medium, shade, wordmark } from "./kit.js";
+import { ART, CL, T, esc, pix, pixSh, trimArt } from "./art.js";
 import { channelOf, fmtDate, whatsNewItems, whatsNewNotes } from "./notes.js";
 import NOTES from "../release-notes.json";
-import * as I3 from "./island3d.js";
-import fallbackSrc from "./island-fallback.png";
-
-/* the island opens facing its front: the house's entrance square on, the lawn and the bed before it */
-const FRONT = 270;
-/* the component's box keeps one block (6 art px) of headroom on top, for a stuck part hanging there */
-const HEAD = 6;
+import { createScene } from "./scene.js";
+import { createAccounts } from "./accounts.js";
+import { createSequence, FAILS, STEPS } from "./launch.js";
+import { memoryRow, memoryWords } from "./parts.js";
+import createHome from "./home.js";
+import "./parts.css";
+import "./home.css";
 
 export function createApp(app, actions) {
   const $ = (s, r = app) => r.querySelector(s);
-  const doc = app.ownerDocument, win = doc.defaultView;
-  const root = doc.documentElement;
+  const doc = app.ownerDocument, win = doc.defaultView, root = doc.documentElement;
   const dpr = () => win.devicePixelRatio || 1;
-  const suPx = () => parseFloat(win.getComputedStyle(root).getPropertyValue("--su")) || 2;
+  const suPx = () => parseFloat(win.getComputedStyle(app).getPropertyValue("--su")) || 2;
+  const insetPx = () => parseFloat(win.getComputedStyle(root).getPropertyValue("--window-top-inset")) || 0;
   const isMC = () => root.dataset.font !== "modern";
   const reduced = () => !!win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-  let H = null; // home model
-  let S = null; // sheet model
-  /* previous: the highest version opened before this update (open_info), which What's New lists the notes after */
-  let version = "", previous = null, devTag = false;
-  let view = "home";
-  let sheetOpen = false, historyFromSheet = false, modal = null, histSel = NOTES[0]?.version ?? null;
-  let active = true;
-  let sheetFocus = null; // action to restore after a focused sheet key is temporarily disabled
-  let sheetFocusTimer = null;
-
-  app.innerHTML = `<div id="main"></div><aside class="sheet" id="sheet" role="dialog" aria-label="Settings"></aside><div id="layer"></div><div id="istage" aria-hidden="true"></div><div class="tbar" data-tauri-drag-region aria-hidden="true"></div>`;
-
-  /* ---------- header ---------- */
-  const updReady = () => !!H?.updReady;
-  const gearKey = () =>
-    `<button class="key gear" data-act="settings" aria-haspopup="dialog" aria-controls="sheet" aria-expanded="${sheetOpen}" aria-label="${updReady() ? "Settings, an update is ready" : "Settings"}" title="Settings">${pix(ART.gear, "var(--hi)")}${updReady() ? '<span class="gdot" aria-hidden="true"></span>' : ""}</button>`;
-  function headerHTML() {
-    if (view === "history") {
-      return `<header class="hdr" data-tauri-drag-region="deep"><button class="key back" data-act="back" aria-label="Back">${pix(ART.back, "var(--hi)")}</button>${T("Release notes", "sh")}<span class="grow"></span></header>`;
-    }
-    const k = Math.max(1, Math.round(suPx() * dpr()));
-    return `<header class="hdr bare" data-tauri-drag-region="deep">
-      <div class="brand"><span class="wm">${wordmark(k, { font: isMC() ? "minecraft" : "modern" }, dpr())}</span>${devTag ? `<span class="tag dev">${T("Preview")}</span>` : ""}</div>
-      <span class="grow"></span>
-    </header>`;
-  }
-
-  /* ---------- the Launch key ---------- */
-  /* The ink on an accent hero. The label is --acc-on, except that Minecraft's font draws light ink in the game's own
-   * white with vanilla's shadow (the colour at a quarter, 1 font px down-right), and dark ink on a pale accent
-   * without one. The client art gets a second ink for its '+' pixels: the accent at the OKLab lightness halfway to the
-   * ink, so a prism keeps both its faces on every accent. */
-  const okL = (hex) => {
-    const n = parseInt(hex.slice(1), 16), f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-    const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
-    return 0.2104542553 * Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) + 0.793617785 * Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
-      - 0.0040720468 * Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  };
   const accentHex = () => win.getComputedStyle(root).getPropertyValue("--acc").trim() || "#C0DCFF";
-  /* the hero keys are always White (TEST-NOTES 3), so their ink is White's, never the accent's */
+
+  let H = null, S = null, U = {}, G = null; // home, sheet and update models, and the game settings (null: no instance yet)
+  let version = "", previous = null, devTag = false;
+  let view = "home", active = true, sheetOpen = false, historyFromSheet = false, modal = null, histSel = NOTES[0]?.version ?? null;
+  let sheetFocus = null, sheetFocusTimer = null;
+
+  app.innerHTML = `<div id="home"><div class="pic"></div>
+      <div class="hbar" data-tauri-drag-region><span class="wm" data-tauri-drag-region></span><span class="tag dev" id="pv" hidden>${T("Preview", "sh")}</span></div>
+      <button class="key upd" id="upd" data-act="update" data-action="install" hidden></button>
+      <div class="why" id="why" role="status" aria-live="polite"></div>
+      <div class="go" id="go"></div>
+      <div class="ui" id="ui"></div>
+      <button class="key gear" id="gear" data-act="settings" aria-haspopup="dialog" aria-controls="sheet" aria-expanded="false" aria-label="Settings" title="Settings">${pix(ART.gear, "var(--hi)")}</button>
+      <p class="sr" id="said" role="status" aria-live="polite"></p></div>
+    <div id="main" hidden></div><aside class="sheet" id="sheet" role="dialog" aria-label="Settings"></aside><div id="layer"></div><div class="tbar" data-tauri-drag-region aria-hidden="true"></div>`;
+  const homeEl = $("#home"), uiEl = $("#ui"), goEl = $("#go"), gear = $("#gear"), whyEl = $("#why"), updEl = $("#upd"), wmEl = $(".hbar .wm"), pvEl = $("#pv");
+  const scene = createScene($(".pic"));
+
+  /* ================= home: what it reads (v) and may ask for (k) ================= */
+  /* motion: one run at a time. A stopped tween never goes on, so half finished code after an await does nothing. */
+  let runId = 0, stopRun = () => {};
+  const tween = (ms, fn, ease = (t) => t) => new Promise((done) => {
+    const id = runId;
+    if (reduced() || doc.hidden || ms <= 0) { fn(1); done(); return; }
+    let t0 = null;
+    const tick = (now) => { if (id !== runId) return; t0 ??= now; const t = Math.min(1, (now - t0) / ms); fn(ease(t)); if (t < 1) win.requestAnimationFrame(tick); else done(); };
+    fn(ease(0)); win.requestAnimationFrame(tick);
+  });
+  const people = createAccounts(doc, { pick: actions.pickAccount, onChange: () => refresh() });
+  const v = { step: 0, failed: null };
+  const k = {
+    scene,
+    /** Draw again, after its own state changed (a list opened). */
+    paint: () => refresh(),
+  };
+  const home = createHome(k);
+
+  /** Everything home reads. Lengths in su. */
+  function look() {
+    const su = suPx(), W = app.clientWidth / su, Ht = app.clientHeight / su, I = H?.island;
+    Object.assign(v, {
+      su, W, H: Ht, tall: isTall(app.clientWidth, app.clientHeight), bar: insetPx(), sheet: sheetOpen, wool: accentHex(),
+      accounts: people.accounts, me: people.me, locked: people.locked, faces: people.accounts.length > 0 || H?.hero.act === "choose",
+      loading: !H || H.loading, built: I ? I.built : 6, ghost: !!I?.ghost, bed: I ? I.bed : true,
+      setup: !!H?.setup, blocked: !!H?.blocked, solo: !!I?.solo,
+    });
+    /* settings starts beside the gear, never over it: at least 16 su of ground between them, down to 12 on a small window */
+    const l = home.layout({ ...v, solo: false }); v.air = Math.max(12, Math.min(16, 12 + (W - 360) / 10)); v.sheetW = Math.round(Math.min(244, W - (l.end ?? 0) - v.air) * su * dpr()) / dpr() / su; // whole device px, so its words land where they were set while it slides
+    if (v.tall) v.sheetW = W; // all of it, and nothing beside it
+    return v;
+  }
+
+  /* ---------- drawing home ---------- */
+  let moving = false, shown = { built: null, bed: null }, intro = false;
+  const put = (el, x, y) => { el.style.left = `round(calc(${x}*var(--su)),var(--px))`; el.style.top = `round(calc(${y}*var(--su)),var(--px))`; }; // whole device px, where a browser draws a box anyway
+  /** Gives a piece its own unit, u su: everything in it is measured, and lettered (type.js), in that. put() then takes its place in that unit too. */
+  const unit = (el, u) => { const px = v.su * u; for (const p of ["--su", "--fpx"]) el.style.setProperty(p, px + "px"); el.dataset.su = px; };
+  const putKey = (el, x, y) => { unit(el, KEY); put(el, x / KEY, y / KEY); };
+  let L = null;
+  function refresh({ slide = 0 } = {}) {
+    if (!H || view !== "home" || !active) return;
+    look(); L = home.layout(v);
+    putKey(goEl, L.launch.x, L.launch.y); goEl.style.width = `calc(${L.launch.w / KEY}*var(--su))`;
+    const bold = medium(v.su * KEY * dpr()); goEl.dataset.bold = bold; goEl.style.setProperty("--bold", bold);
+    putKey(gear, L.gear.x, L.gear.y);
+    putKey(whyEl, L.why.x, L.why.y);
+    /* the top line: on the Mac's title bar, in the middle of its height, else in the corner */
+    const u = v.bar ? LINE.su / v.su : 1, x = v.bar ? LINE.x / LINE.su : 11, y = v.bar ? v.bar / 2 / LINE.su - 5 : 6;
+    for (const el of [wmEl, pvEl, updEl]) unit(el, u);
+    put(wmEl, x, y); put(pvEl, x + 67, y - 1); updEl.style.top = `round(calc(${y - (v.bar ? 3 : 2)}*var(--su)),var(--px))`;
+    /* beside the sheet a key is either whole or not there */
+    placeSheet();
+    const edge = v.sheet && !v.tall ? v.W - v.sheetW : Infinity, cut = (el, x, w) => el.classList.toggle("cut", x + w > edge);
+    cut(goEl, L.launch.x, L.launch.w); cut(whyEl, L.launch.x, L.launch.w); cut(gear, L.gear.x, 24 * KEY); cut(updEl, v.W - 71 * u, 60 * u); cut(wmEl, x * u, 64 * u); cut(pvEl, (x + 67) * u, 46 * u);
+    drawKeys();
+    pvEl.hidden = !devTag || (v.tall && !v.bar && v.W < 320 && !updEl.hidden); // a thin window has no room for the tag beside the update key
+    scene.size(app.clientWidth, app.clientHeight);
+    if (moving) return; // a step is being played: its own end draws
+    if (v.loading) { scene.set({ world: null }); return; }
+    paintPicture(L, slide);
+  }
+  /* settings: beside the keys and as high as the window, or in a tall window in the island's place, between the top row and the keys */
+  function placeSheet() {
+    const st = $("#sheet").style, box = v.tall && home.layout({ ...v, solo: false, sheet: true }).sheet, u = (n) => `round(calc(${n}*var(--su)),var(--px))`;
+    st.width = box ? "100%" : u(v.sheetW); st.top = box ? u(box.top) : ""; st.height = box ? u(box.bottom - box.top) : "";
+  }
+  function paintPicture(L, slide) {
+    const pic = home.paint(v), was = scene.cam;
+    const world = { built: v.built, stuck: v.ghost, wool: v.wool, bed: v.bed, ...pic.world };
+    scene.set({ world, ...(slide && !reduced() && String(scene.cam) !== String(L.cam) ? {} : { cam: L.cam }) });
+    drawUi(pic.ui);
+    if (slide && !reduced() && String(was) !== String(L.cam)) slideCam(was, L.cam, slide);
+    landed();
+  }
+  /* parts that land because setup got on, and the bed that ends it */
+  function landed() {
+    const s = shown; shown = { built: v.built, bed: v.bed, stuck: v.ghost };
+    if (reduced() || s.built == null || intro) return;
+    const bed = v.bed && !s.bed;
+    if (v.built > s.built || bed || (v.ghost && !s.stuck)) scene.build(Math.min(s.built, v.built), v.built, { bed });
+  }
+  const easeIn3 = (t) => t * t * t, easeOut3 = (t) => 1 - (1 - t) ** 3;
+  function slideCam(from, to, dir) { play(() => tween(dir > 0 ? 140 : 100, (t) => scene.set({ cam: to.map((v, i) => from[i] + (v - from[i]) * t) }), dir > 0 ? easeOut3 : easeIn3)); }
+
+  /** Plays one piece of motion: whatever ran before stops, and the still picture is drawn again after it. */
+  function play(fn) {
+    stop(); const id = runId; moving = true;
+    const ended = new Promise((r) => { stopRun = r; });
+    let p; try { p = fn(); } catch (e) { moving = false; throw e; }
+    return Promise.race([Promise.resolve(p), ended]).then(() => { if (id === runId) { moving = false; refresh(); } });
+  }
+  function stop() { runId++; moving = false; stopRun(); stopRun = () => {}; }
+
+  /* home's own pieces: the face key and the list. Same id, same element, so focus and clicks survive */
+  const uis = new Map();
+  function drawUi(list) {
+    const keep = new Set();
+    for (const u of list) {
+      keep.add(u.id);
+      let e = uis.get(u.id);
+      if (!e) { const el = doc.createElement("div"); el.className = "piece"; uiEl.appendChild(el); uis.set(u.id, (e = { el, html: null })); }
+      if (e.html !== u.html) {
+        const f = e.el.contains(doc.activeElement) ? doc.activeElement.dataset : null;
+        e.el.innerHTML = u.html; e.html = u.html;
+        if (f?.act) [...e.el.querySelectorAll("[data-act]")].find((b) => b.dataset.act === f.act && b.dataset.id === f.id)?.focus({ preventScroll: true });
+        nudge(e.el);
+      }
+      putKey(e.el, u.x, u.y);
+    }
+    for (const [id, e] of uis) if (!keep.has(id)) { e.el.remove(); uis.delete(id); }
+  }
+
+  /* ---------- launching ---------- */
+  /* home again: everything is in its place at once, face key and all */
+  const goBack = () => { people.lock(false); stop(); refresh(); };
+  let fill = 0, fillRun = 0, keySig = "", copied = "", copiedTimer = 0;
+  const seq = createSequence({
+    onStep(n) {
+      const was = v.step; v.step = n; v.failed = null; people.lock(true);
+      const to = STEPS[n].pct, from = was ? STEPS[was].pct : 0, id = ++fillRun, ms = reduced() ? 0 : 240;
+      drawKeys();
+      const fillTo = new Promise((r) => {
+        const t0 = performance.now();
+        const tick = () => { if (id !== fillRun) return r(); const t = ms ? Math.min(1, (performance.now() - t0) / ms) : 1; setFill(from + (to - from) * t); if (t < 1) win.requestAnimationFrame(tick); else r(); };
+        tick();
+      });
+      return Promise.all([fillTo, refresh()]);
+    },
+    onFail(kind) { v.failed = kind; goBack(); },
+    onReset() { fillRun++; v.step = 0; v.failed = null; fill = 0; goBack(); },
+  });
+  function setFill(p) {
+    fill = p;
+    const el = goEl.querySelector(".prog"); if (!el) return;
+    const su = suPx() * KEY, w = el.clientWidth, px = Math.min(w, Math.round((p / 100) * w / su) * su);
+    el.style.setProperty("--pw", px + "px");
+  }
+
+  /* The ink on the white key: dark, and a second one for the prism's lit side. */
+  const okL = (hex) => { const n = parseInt(hex.slice(1), 16), f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return Math.cbrt(0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255)); };
   function heroInk() {
-    const acc = KEY_WHITE, on = keyVars()["--key-on"].toUpperCase();
-    const light = on !== "#121212", shadow = light && isMC();
-    const ink = shadow ? "#FFFFFF" : on, ink2 = shade(acc, (okL(ink) - okL(acc)) / 2, light ? 0.9 : 0.8).toUpperCase();
-    return `--ink:${ink};--ink2:${ink2};--ink-sh:${shadow ? quarter(ink) : "transparent"};--ink2-sh:${shadow ? quarter(ink2) : "transparent"}`;
+    const on = keyVars()["--key-on"].toUpperCase(), light = on !== "#121212";
+    const ink2 = shade(KEY_WHITE, (okL(on) - okL(KEY_WHITE)) / 2, light ? 0.9 : 0.8).toUpperCase();
+    return `--ink:${on};--ink2:${ink2};--ink-sh:transparent;--ink2-sh:transparent`;
   }
-
-  /* "Launch Cobblify" (the user, 2026-10-04); "Launch" only if a window is too narrow. Prism's icon says where. */
-  const PLAY_LABELS = ["Launch Cobblify", "Launch"];
-  function heroHTML(hd) {
-    const ink = heroInk();
-    /* setup: a slim bar, what it's doing under it on the left, and when setup needs you (Sign in to Prism) the one
-     * key that does it under it on the right; the bar keeps its progress meanwhile */
-    if (hd.kind === "slim") {
-      const k = hd.open ? `<button class="key" data-act="open-client" data-id="${esc(hd.open.id)}">${T(hd.open.label, "sh")}</button>` : "";
-      return `<div class="hero prog slim" style="${ink}" data-pct="${hd.pct}" role="progressbar" aria-valuenow="${hd.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(hd.label)}"><span class="fill"></span></div>
-        <div class="under">${T(hd.label, "sh")}${k}</div>`;
+  function keyHTML() {
+    const h = H.hero, ink = heroInk(), prog = (label, pct) => `<button class="key acc hero prog static" style="${ink}" aria-disabled="true" aria-label="${esc(label)}, ${pct} percent">
+      <span class="fill"></span><span class="lab">${T(label)}</span><span class="lab on" aria-hidden="true">${T(label)}</span></button>`;
+    if (v.step && !v.failed) {
+      return prog(h.hold && v.step === 1 ? h.label : STEPS[v.step].label, STEPS[v.step].pct);
     }
-    if (hd.kind === "prog") {
-      return `<button class="key acc hero prog static" style="${ink}" data-pct="${hd.pct}" aria-disabled="true" aria-label="${esc(hd.label)}, ${hd.pct} percent">
-        <span class="fill"></span><span class="lab">${T(hd.label)}</span><span class="lab on" aria-hidden="true">${T(hd.label)}</span></button>`;
-    }
-    if (hd.kind === "wait") return `<button class="key hero prog wait static" aria-disabled="true"><span class="lab">${T(hd.label, "sh")}</span></button>`;
-    if (hd.kind === "play") {
-      const cl = CL.prism, labs = PLAY_LABELS.map((s, i) => `<span class="t pl${i ? "" : " cur"}">${esc(s)}</span>`).join("");
-      return `<div class="split" style="${ink}"><button class="key acc hero play" data-act="play" aria-label="Launch Cobblify in ${esc(cl.name)}"><span class="pi">${pixSh(trimArt(cl.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${labs}</span><span class="psp" aria-hidden="true"></span></button></div>`;
-    }
-    return `<button class="key acc hero" style="${ink}" data-act="${hd.act}">${T(hd.label)}</button>`;
+    if (h.kind === "prog") return prog(h.label, h.pct);
+    if (h.kind === "wait") return `<div class="hero plate" role="status">${T(h.label, "sh")}</div>`;
+    if (h.kind === "play") return `<button class="key acc hero play" style="${ink}" data-act="play" aria-label="Launch Cobblify in ${esc(CL.prism.name)}"><span class="pi">${pixSh(trimArt(CL.prism.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${T("Launch")}</span></button>`;
+    return `<button class="key acc hero" style="${ink}" data-act="${h.act}"${h.action ? ` data-action="${h.action}"` : ""}>${T(h.label)}</button>`;
   }
-
-  /* under the full-height key: what's pending on the left, the key that helps on the right (the install wait), or
-   * what went wrong (Cobblify didn't load) */
-  function underHTML(u) {
-    if (!u) return "";
-    if (u.kind === "install") return `<div class="under wait">${T("Install " + CL[u.id].short, "sh")}<button class="key" data-act="download" data-id="${esc(u.id)}">${T("Download", "sh")}</button></div>`;
-    if (u.kind === "notLoaded") return `<div class="under wait">${T("Cobblify didn't load", "sh")}</div>`;
-    return "";
+  function drawKeys() {
+    if (!H) return;
+    const html = keyHTML(), focus = goEl.contains(doc.activeElement);
+    if (html !== keySig) { goEl.innerHTML = keySig = html; nudge(goEl); if (focus) $("button", goEl)?.focus({ preventScroll: true }); }
+    const running = v.step && !v.failed;
+    if (!running && H.hero.kind === "prog") setFill(H.hero.pct); else if (running) setFill(H.hero.hold && v.step === 1 && H.hero.pct > fill ? H.hero.pct : fill);
+    const f = v.failed ? FAILS[v.failed] : null, r = f || (running ? null : H.reason);
+    const why = r ? `<span class="ntag flat">${T(r.text, "sh")}</span>${f?.report ? `<button class="key" data-act="copy">${T(copied || "Copy report", "sh")}</button>` : ""}` : "";
+    if (whyEl.dataset.h !== why) { whyEl.innerHTML = why; whyEl.dataset.h = why; nudge(whyEl); }
+    const up = U.state === "ready" || (U.state === "installing" && !U.critical), uv = `Update ${U.availableVersion ?? ""}`.trim(), ut = up ? T(U.state !== "ready" ? "Updating" : v.tall ? "Update" : uv, "sh") : ""; if (v.tall && up) updEl.title = uv; else updEl.removeAttribute("title");
+    updEl.hidden = !up || !!running; updEl.disabled = U.state === "installing";
+    if (up && updEl.dataset.h !== ut) { updEl.innerHTML = ut; updEl.dataset.h = ut; } if (up) nudge(updEl);
+    $("#said").textContent = running ? STEPS[v.step].label : H.said || "";
   }
-
-  /* Home's left side is the button and nothing else: the button says what to do; progress and waits are its face.
-   * What a status line would say is read out to screen readers. With nothing set up the key stands alone in the
-   * middle and the island waits. */
-  function homeHTML() {
-    const side = (H.keys || []).map((x, i) => `<button class="key" data-act="${x.act}" data-k="${i}">${T(x.label, "sh")}</button>`).join("");
-    return `<div class="body home${H.solo ? " solo" : ""}">
-      <section class="col" aria-label="Play"><div class="grp"><p class="sr" role="status" aria-live="polite">${esc(H.said || "")}</p>
-        <div class="go"><div class="launch-row"><div class="heros">${heroHTML(H.hero)}${underHTML(H.under)}</div>${gearKey()}</div>${side ? `<div class="keys2">${side}</div>` : ""}</div></div></section>
-      <div class="art" id="art"><img id="isl" alt="" src="${fallbackSrc}"></div>
-    </div>`;
+  function drawHeader() {
+    wmEl.innerHTML = wordmark(2, { font: isMC() ? "minecraft" : "modern", any: true }, 1).replace(/width="[^"]*" height="[^"]*"/, 'style="width:calc(64*var(--su));height:calc(11*var(--su))"');
+    pvEl.hidden = !devTag; if (devTag) nudge(pvEl);
   }
 
   /* ---------- release history: a version list beside one reading column ---------- */
+  const historyHead = () => `<header class="hdr" data-tauri-drag-region="deep"><button class="key back" data-act="back" aria-label="Back">${pix(ART.back, "var(--hi)")}</button>${T("Release notes", "sh")}<span class="grow"></span></header>`;
   function historyHTML() {
     const rows = NOTES.map((n) => `<button class="row${n.version === histSel ? " sel" : ""}" data-act="jump" data-v="${esc(n.version)}"><span class="txt">${T(n.version, "sh")}${T(fmtDate(n.date, true), "mid")}</span></button>`).join("");
     const rels = NOTES.map((n) => `<article class="rel" id="rel-${n.version.replace(/\./g, "_")}">
@@ -133,22 +236,67 @@ export function createApp(app, actions) {
   }
 
   /* ---------- settings sheet (the in-game RShift sheet) ---------- */
-  const row = (id, label, ctl, extra = "") => `<div class="srow" data-row="${id}"><div class="lbl">${T(label, "sh")}${extra}</div><div class="ctl">${ctl}</div></div>`;
-  const tog = (key, label, st) => `<button class="tog" role="switch" aria-checked="${!!st.on}" aria-label="${esc(label)}" data-act="tog" data-key="${key}"${st.disabled ? " disabled" : ""}><span class="tf"></span><span class="ti"></span><span class="to"></span><span class="tk"></span></button>`;
-  const keyBtn = (k, extra = "") => `<button class="key" data-act="${k.act}"${k.action ? ` data-action="${esc(k.action)}"` : ""}${extra}${k.disabled ? " disabled" : ""}>${T(k.label, "sh")}</button>`;
+  const row = (id, label, ctl) => `<div class="srow" data-row="${id}"><div class="lbl">${T(label, "sh")}</div><div class="ctl">${ctl}</div></div>`;
+  const tog = (key, label, st) => `<button class="tog" role="switch" aria-checked="${!!st.on}" aria-label="${esc(label)}" data-act="tog" data-key="${key}"${st.disabled ? " disabled" : ""}><span class="tf"></span><span class="ti">${pix(["#", "#", "#", "#", "#", "#"], "var(--acc-on)")}</span><span class="to">${pix(["#####", "#...#", "#...#", "#...#", "#...#", "#####"], "var(--lo)")}</span><span class="tk"></span></button>`;
+  const keyBtn = (b) => `<button class="key" data-act="${b.act}"${b.action ? ` data-action="${esc(b.action)}"` : ""}${b.disabled ? " disabled" : ""}>${T(b.label, "sh")}</button>`;
   function sheetRows() {
     const s = S;
-    const why = s.reason ? `<p class="t ml lo reason">${esc(s.reason)}</p>` : "";
     const verRow = `<div class="srow" data-row="version"><div class="lbl"><button class="t sh version-link" data-act="history" title="Release notes">${esc(s.version.label)}</button><span class="t mid st">${esc(s.version.word)}</span></div><div class="ctl">${s.version.key ? keyBtn(s.version.key) : ""}</div></div>`;
-    const prismRow = s.prism ? row("prism", CL.prism.name, keyBtn(s.prism)) : "";
-    return `<section class="sec">${why}${row("overlay", "External Overlay", tog("overlay", "External Overlay", s.overlay))}</section>
+    const prism = s.prism ? (s.prism.act === "sheet-setup" ? [s.prism] : [{ label: "Open", act: "open-prism" }, s.prism]) : [];
+    return `<div class="rows"><section class="sec">${G ? memoryRow(G.memory, s.locked) + row("full", "Full screen", tog("full", "Full screen", { on: G.fullScreen, disabled: s.locked })) : ""}${row("overlay", "External Overlay", tog("overlay", "External Overlay", s.overlay))}</section>
       <section class="sec">${row("auto", "Auto-update", tog("auto", "Auto-update", s.autoUpdate))}${row("dev", "Preview updates", tog("dev", "Preview updates", s.dev))}${verRow}</section>
-      ${prismRow ? `<section class="sec">${prismRow}</section>` : ""}
+      <section class="sec">${row("prism", CL.prism.name, prism.map(keyBtn).join(""))}</section></div>
       <p class="read disclaim">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>`;
   }
   function sheetHTML() {
     return `<div class="sh-hdr" data-tauri-drag-region="deep">${T("Settings", "sh nm")}<span class="grow"></span><button class="key xkey" data-act="close" aria-label="Close settings">${pix(ART.x, "var(--hi)")}</button></div><div class="sh-body">${sheetRows()}</div>`;
   }
+  /* no control is ever cut: rows give up a su or two on a short window, and the legal line starts below the fold */
+  function fitSheet() {
+    const body = $("#sheet .sh-body"); if (!body) return;
+    look(); placeSheet();
+    const su = suPx(), room = body.clientHeight / su;
+    /* a row whose words and keys do not fit side by side takes a second line */
+    for (const r of body.querySelectorAll('[data-row=version],[data-row=prism]')) {
+      r.classList.remove("stack"); const words = [...r.querySelector(".lbl").children].reduce((n, e) => n + e.offsetWidth + 5 * su, 0), keys = [...r.querySelector(".ctl").children].reduce((n, e) => n + e.offsetWidth + 4 * su, 0);
+      r.classList.toggle("stack", words + keys > r.clientWidth);
+    }
+    body.style.marginBottom = ""; body.style.setProperty("--row", Math.max(20, Math.min(22, 22 - (204 - room) / 8)));
+    body.classList.toggle("fold", room < 204 + 30);
+    /* in a low, tall-layout window not even the rows all fit: what shows ends on the edge of a row */
+    if (v.tall && body.querySelector(".rows").scrollHeight > body.clientHeight) { const y0 = body.getBoundingClientRect().top - body.scrollTop, end = [...body.querySelectorAll(".srow")].map((r) => r.getBoundingClientRect().bottom - y0).filter((y) => y <= body.clientHeight).pop(); if (end) body.style.marginBottom = body.clientHeight - end + "px"; }
+    /* scrolled down to the legal line, the top edge falls on a row's edge too */
+    const legal = body.querySelector(".disclaim"); legal.style.paddingBottom = "";
+    const over = body.scrollHeight - body.clientHeight, top = body.getBoundingClientRect().top - body.scrollTop;
+    if (over > 0) { const edge = [...body.querySelectorAll(".srow")].map((r) => r.getBoundingClientRect().top - top).find((y) => y >= over - 0.5); if (edge) legal.style.paddingBottom = parseFloat(win.getComputedStyle(legal).paddingBottom) + edge - over + "px"; }
+  }
+  /* memory: whole GB, by dragging, by the arrow keys and by pressing the mark. It is stored when the hand lets go */
+  let held = false;
+  function showMemory(gb, m = G.memory) {
+    const sl = $("#sheet .slider"); if (!sl) return;
+    const at = Math.max(m.min, Math.min(m.max, gb)); sl.style.setProperty("--i", at - m.min);
+    const kn = sl.querySelector(".sknob"); kn.setAttribute("aria-valuenow", at); kn.setAttribute("aria-valuetext", gb + " GB");
+    const words = $("#sheet [data-gb].t"), said = memoryWords(gb, m.total); if (words.firstChild.data !== said) words.textContent = said;
+  }
+  const inRange = (gb) => Math.max(G.memory.min, Math.min(G.memory.max, Math.round(gb)));
+  const chooseMemory = (gb) => { gb = inRange(gb); showMemory(gb); if (gb !== G.memory.gb) actions.setMemory(gb); };
+  $("#sheet").addEventListener("pointerdown", (e) => {
+    const sl = e.target.closest(".slider"); if (!sl || !G || S?.locked || e.button || e.target.closest(".smark")) return;
+    const { min, max } = G.memory, tr = sl.querySelector(".strack").getBoundingClientRect(), half = 7 * suPx();
+    const at = (x) => inRange(min + ((x - tr.left - half) / (tr.width - 2 * half)) * (max - min));
+    let gb = at(e.clientX); const kn = sl.querySelector(".sknob"); e.preventDefault(); kn.focus({ preventScroll: true }); showMemory(gb); held = true; sl.classList.add("held");
+    const move = (ev) => showMemory((gb = at(ev.clientX))), up = (ev) => {
+      for (const [type, fn] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) win.removeEventListener(type, fn);
+      held = false; sl.classList.remove("held");
+      if (ev.type === "pointerup" && !S?.locked) chooseMemory(gb); else showMemory(G.memory.gb);
+    };
+    for (const [type, fn] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) win.addEventListener(type, fn);
+  });
+  $("#sheet").addEventListener("keydown", (e) => {
+    if (!e.target.classList?.contains("sknob") || !G || S?.locked) return;
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 2, PageDown: -2, Home: -99, End: 99 }[e.key];
+    if (d) { e.preventDefault(); e.stopPropagation(); chooseMemory(inRange(G.memory.gb) + d); }
+  });
   /* settings change in place: a switch keeps its element (and its 90 ms motion) when only its state changed */
   function patchSheet() {
     const sh = $("#sheet"), body = sh.querySelector(".sh-body");
@@ -165,6 +313,12 @@ export function createApp(app, actions) {
     } else {
       tmp.querySelectorAll("[data-row]").forEach((r) => {
         const old = body.querySelector(`[data-row="${r.dataset.row}"]`);
+        if (r.dataset.row === "memory") { // the slider keeps its element, and a hand on it
+          const now = old.querySelector(".slider"), next = r.querySelector(".slider");
+          now.classList.toggle("off", !!S.locked); now.toggleAttribute("inert", !!S.locked);
+          if (now.dataset.max !== next.dataset.max || now.dataset.total !== next.dataset.total) old.innerHTML = r.innerHTML; else if (!held) showMemory(G.memory.gb);
+          return;
+        }
         const nt = r.querySelector(".tog"), ot = old.querySelector(".tog");
         if (nt && ot) {
           ot.setAttribute("aria-checked", nt.getAttribute("aria-checked"));
@@ -180,10 +334,8 @@ export function createApp(app, actions) {
           }
         }
       });
-      const oldWhy = body.querySelector(".reason"), newWhy = tmp.querySelector(".reason");
-      if (!!oldWhy !== !!newWhy) body.querySelector(".sec").innerHTML = tmp.querySelector(".sec").innerHTML;
     }
-    nudge(sh);
+    fitSheet(); nudge(sh);
   }
   function cancelSheetFocus() {
     win.clearTimeout(sheetFocusTimer);
@@ -197,39 +349,32 @@ export function createApp(app, actions) {
   function openSheet() {
     cancelSheetFocus();
     const opener = doc.activeElement;
-    sheetFocus = null;
-    sheetOpen = true;
-    $(".gear")?.setAttribute("aria-expanded", "true");
+    sheetFocus = null; sheetOpen = true;
+    gear.setAttribute("aria-expanded", "true");
     const sh = $("#sheet");
     sh.innerHTML = sheetHTML();
-    void sh.offsetWidth;
+    fitSheet(); void sh.offsetWidth;
     sh.classList.add("open");
     nudge(sh);
+    refresh({ slide: 1 });
     sheetFocusTimer = win.setTimeout(() => {
       sheetFocusTimer = null;
-      if (active && sheetOpen && !modal && view === "home"
-        && (doc.activeElement === opener || doc.activeElement === doc.body)) {
-        $("#sheet .xkey")?.focus({ preventScroll: true });
-      }
+      if (active && sheetOpen && !modal && view === "home" && (doc.activeElement === opener || doc.activeElement === doc.body)) $("#sheet .xkey")?.focus({ preventScroll: true });
     }, 150);
   }
   /* quiet: the sheet closes for one of its own actions (Set up, Repair), which then runs */
   function closeSheet({ quiet = false } = {}) {
     cancelSheetFocus();
     if (!sheetOpen) return;
-    sheetOpen = false;
-    sheetFocus = null;
-    $(".gear")?.setAttribute("aria-expanded", "false");
+    sheetOpen = false; sheetFocus = null;
+    gear.setAttribute("aria-expanded", "false");
     $("#sheet").classList.remove("open");
-    if (quiet) return;
-    $('[data-act="settings"]')?.focus({ preventScroll: true });
+    refresh({ slide: -1 });
+    if (!quiet) gear.focus({ preventScroll: true });
   }
-
   function backFromHistory() {
-    view = "home";
-    render();
-    if (historyFromSheet) { historyFromSheet = false; openSheet(); }
-    else $('[data-act="settings"]')?.focus({ preventScroll: true });
+    view = "home"; render();
+    if (historyFromSheet) { historyFromSheet = false; openSheet(); } else gear.focus({ preventScroll: true });
   }
 
   /* ---------- What's New: Ore's update pop-up ---------- */
@@ -255,15 +400,15 @@ export function createApp(app, actions) {
   }
   function closeModal() {
     modal = null;
-    $("#layer").querySelectorAll(".scrim,.modal").forEach((x) => x.remove());
+    $("#layer").innerHTML = ""; $("#layer").dataset.h = "";
     syncModalBackground();
-    ($("button.hero:not([aria-disabled])") || $('[data-act="settings"]'))?.focus({ preventScroll: true });
+    ($("button.hero:not([aria-disabled])") || gear)?.focus({ preventScroll: true });
   }
 
   /* ---------- render ---------- */
   const modalButtons = () => [...app.querySelectorAll(".modal button:not(:disabled)")];
   function syncModalBackground() {
-    for (const el of app.querySelectorAll("#main,#sheet,#istage")) {
+    for (const el of app.querySelectorAll("#home,#main,#sheet")) {
       el.toggleAttribute("inert", !!modal);
     }
   }
@@ -273,233 +418,58 @@ export function createApp(app, actions) {
     }
   }
   doc.addEventListener("focusin", ensureModalFocus);
-  function focusSig() {
-    const f = doc.activeElement;
-    if (!f || f === doc.body || !app.contains(f) || $("#sheet").contains(f)) return null;
-    return { act: f.dataset.act, id: f.dataset.id, v: f.dataset.v, hero: f.classList.contains("hero"), modalIndex: modalButtons().indexOf(f) };
-  }
-  function restoreFocus(sig) {
-    if (!sig) return;
-    if (modal && sig.modalIndex >= 0) {
-      modalButtons()[sig.modalIndex]?.focus({ preventScroll: true });
-      return;
-    }
-    let el = null;
-    if (sig.act) el = [...app.querySelectorAll(`#main [data-act="${sig.act}"], #layer [data-act="${sig.act}"]`)].find((e) => (sig.id == null || e.dataset.id === sig.id) && (sig.v == null || e.dataset.v === sig.v));
-    if (!el && (sig.hero || ["cancel", "play"].includes(sig.act))) el = $(".hero");
-    el?.focus({ preventScroll: true });
-  }
+  let histUp = false;
   function render() {
     if (!H) return;
-    const sig = focusSig();
-    const reading = $("#reading"), releases = $(".hist-list");
-    const historyPosition = view === "history" && reading
-      ? { selected: $(".hist-list .row.sel")?.dataset.v, top: reading.scrollTop, listTop: releases.scrollTop }
-      : null;
-    const was = $(".body.home.solo .col .heros"), from = was && was.getBoundingClientRect().left;
-    $("#main").innerHTML = headerHTML() + (view === "history" ? historyHTML() : homeHTML());
-    $("#layer").innerHTML = modalHTML();
+    look(); app.classList.toggle("tall", v.tall); app.classList.toggle("thin", v.tall && v.W < 320); // thin: narrower than any window was before there was a tall layout
+    const hist = view === "history", m = $("#main");
+    homeEl.hidden = hist; m.hidden = !hist;
+    if (hist && !histUp) m.innerHTML = historyHead() + historyHTML();
+    if (!hist) m.innerHTML = "";
+    histUp = hist;
+    const mh = modalHTML(), layer = $("#layer");
+    if (layer.dataset.h !== mh) { layer.innerHTML = mh; layer.dataset.h = mh; }
     syncModalBackground();
     if (sheetOpen && S) patchSheet();
+    drawHeader();
     after();
-    if (was && !H.solo) slideCol(from);
-    restoreFocus(sig);
-    if (historyPosition && view === "history" && historyPosition.selected === histSel) {
-      $("#reading").scrollTop = historyPosition.top;
-      $(".hist-list").scrollTop = historyPosition.listTop;
-    }
     ensureModalFocus();
   }
-  /* the column leaves the middle for the left (FLIP: drawn at its new place, moved back, eased home) */
-  function slideCol(from) {
-    const col = $(".body.home .col"), h = col?.querySelector(".heros");
-    if (!h || !col.animate) return;
-    const dx = from - h.getBoundingClientRect().left;
-    if (Math.abs(dx) < 1 || reduced()) return;
-    col.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.7,.2,1)" });
-  }
   function after() {
-    const accOn = win.getComputedStyle(root).getPropertyValue("--acc-on").trim().toUpperCase();
-    app.style.setProperty("--acc-tsh", accOn === "#EDEDED" ? "#3B3B3B" : "transparent");
-    const sc = $(".body.home.solo .col");
-    if (sc) { const d = dpr(); sc.style.marginLeft = Math.round(((sc.parentNode.clientWidth - sc.offsetWidth) / 2) * d) / d + "px"; }
-    app.classList.toggle("short", app.clientHeight < 500);
-    snapPct(); placeIsland(); centerAll(); snapHero(); nudge(); fitPlay();
-  }
-  /* Launch's row on whole device pixels: centring can leave it on half a pixel, which would soften the bevel */
-  function snapHero() {
-    const g = $(".col .grp"), h = $(".col .heros");
-    if (!g || !h) return;
-    g.style.top = "";
-    const d = dpr(), t = h.getBoundingClientRect().top * d, dy = (Math.round(t) - t) / d;
-    if (Math.abs(dy) > 0.001) g.style.top = dy + "px";
-  }
-  /* whole-su progress fills */
-  function snapPct() {
-    const su = suPx();
-    app.querySelectorAll("[data-pct]").forEach((el) => {
-      const w = el.clientWidth, pw = Math.round(((Number(el.dataset.pct) / 100) * w) / su) * su;
-      el.style.setProperty("--pw", Math.min(w, pw) + "px");
-    });
+    app.style.setProperty("--acc-tsh", win.getComputedStyle(root).getPropertyValue("--acc-on").trim().toUpperCase() === "#EDEDED" ? "#3B3B3B" : "transparent");
+    refresh(); centerAll(); if (sheetOpen) fitSheet(); nudge();
   }
   function centerAll() {
     const d = dpr();
     app.querySelectorAll("[data-center]").forEach((el) => {
-      const p = el.offsetParent || app, w = el.offsetWidth, h = el.offsetHeight;
-      el.style.left = Math.round(((p.clientWidth - w) / 2) * d) / d + "px";
-      el.style.top = Math.max(0, Math.round(((p.clientHeight - h) / 2) * d) / d) + "px";
+      const p = el.offsetParent || app;
+      el.style.left = Math.round(((p.clientWidth - el.offsetWidth) / 2) * d) / d + "px";
+      el.style.top = Math.max(0, Math.round(((p.clientHeight - el.offsetHeight) / 2) * d) / d) + "px";
     });
   }
-  /* The longest Launch label that fits beside the art, then the label nudged on its new position. */
-  function fitPlay() {
-    const h = $(".hero.play");
-    if (!h) return;
-    const labs = [...h.querySelectorAll(".pl")], pi = h.querySelector(".pi"), cs = win.getComputedStyle(h);
-    const gap = parseFloat(cs.columnGap) || 0, inner = h.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
-    const room = inner - (pi ? 2 * (pi.offsetWidth + gap) : 0);
-    const pick = labs.find((l) => l.getBoundingClientRect().width <= room + 0.01) || labs[labs.length - 1];
-    labs.forEach((l) => l.classList.toggle("cur", l === pick));
-    nudge(h);
-  }
-  /* Minecraft text: first glyph column and baseline on device pixels. The stand-in font has a half-pixel left
-   * bearing at 1x (one whole font px at 2x); runs once per layout, never per data tick. */
-  function nudge(scope = app) {
-    const els = [...scope.querySelectorAll(".t")];
-    els.forEach((e) => { e.style.left = ""; e.style.top = ""; });
-    if (!isMC() || !doc.createRange) return;
-    const d = dpr(), out = [];
-    for (const e of els) {
-      const r = doc.createRange();
-      r.selectNodeContents(e);
-      const rr = [...(r.getClientRects?.() ?? [])].find((q) => q.width > 0);
-      if (!rr) continue;
-      const bearing = (e.classList.contains("x2") ? 1 : 0.5) * suPx() * d;
-      const x = rr.left * d + bearing, y = rr.top * d;
-      out.push([e, (Math.round(x) - x) / d, (Math.round(y) - y) / d]);
-    }
-    out.forEach(([e, dx, dy]) => { if (Math.abs(dx) > 0.001) e.style.left = dx + "px"; if (Math.abs(dy) > 0.001) e.style.top = dy + "px"; });
-  }
+  /** Every text and icon in it on the screen's own pixels (type.js). */
+  const nudge = (scope = app) => typeset(scope, suPx());
+  watchType(app, suPx);
 
-  /* ---------- the island ---------- */
-  let isl3 = null, islHost = null, isl3failed = false, fitCache = null, openBuild = null, introTok = 0;
-  /* what the island says (contract: built, buildStyle, stuck, bed, wool, gen, ingots, grey): nothing on its own in the
-   * middle; setup builds it one part per check (a stuck check's part hangs grey, the bed off) */
-  function islandTarget() {
-    const t = { built: 1, buildStyle: "partdrop", stuck: false, bed: true, wool: accentHex(), gen: false, ingots: 0, grey: false };
-    if (H.solo) { t.built = 0; t.bed = false; return t; }
-    if (openBuild) { t.built = openBuild.k / 6; t.bed = openBuild.k >= 6; }
-    const I = H.island;
-    if (I) {
-      if (I.built != null) t.built = I.built;
-      if (I.stuck) { t.stuck = true; t.bed = false; }
-      if (I.grey) t.grey = true;
-    }
-    return t;
-  }
-  function island3d() {
-    if (isl3 || isl3failed) return isl3;
-    islHost = doc.createElement("div");
-    islHost.className = "isl3d";
-    islHost.setAttribute("aria-hidden", "true");
-    try {
-      /* artAA false: art edges stay pixel-crisp while you drag it round (the user, 2026-10-04) */
-      isl3 = I3.mount(islHost, { edges: "art", rest: "quarter", motion: "drag", light: "smooth", stage: $("#istage"), artAA: false, yaw0: FRONT });
-    } catch (e) {
-      isl3 = null;
-    }
-    if (!isl3) isl3failed = true;
-    return isl3;
-  }
-  function placeIsland() {
-    const art = $("#art");
-    if (!art) { if (isl3) isl3.setActive(false); return; }
-    const i3 = view === "home" ? island3d() : null;
-    if (!i3) { fitIsland(art); return; }
-    const img = $("#isl");
-    if (img) img.style.display = "none";
-    placeHome(i3, art);
-    i3.setActive(active && !H.solo);
-  }
-  /* The slot is the whole window, header row included (the home header is bare), behind the column. Scales stay
-   * whole (device px per art px), so the island keeps the game's pixel grid; at 900x520 it is 2x. Placed by the
-   * island as drawn at rest: the same margin above and below, centred across the right half. */
-  function placeHome(i3, art) {
-    const d = dpr(), su = suPx(), ar = app.getBoundingClientRect(), hdr = $(".hdr"), col = $(".col");
-    const hh = hdr ? hdr.getBoundingClientRect().bottom - ar.top : 0, colR = col ? col.getBoundingClientRect().right - ar.left : 0;
-    const W = app.clientWidth, Ht = app.clientHeight, pad = 8 * su;
-    const bx = I3.boxSize(6), sw = I3.sweptBox(6), rb = I3.restBox(6, (FRONT * Math.PI) / 180);
-    const k = Math.max(1, Math.min(8, Math.floor((0.85 * (Ht - 2 * pad) * d) / (bx.h - HEAD)), Math.floor(((W / 2 - 2 * pad) * d) / (rb.maxX - rb.minX))));
-    const cw = (bx.w * k) / d, ch = (bx.h * k) / d;
-    const snap = (v) => Math.round(v * d) / d;
-    const u = k / d;
-    const visW = (rb.maxX - rb.minX) * u, visH = (rb.maxY - rb.minY) * u, offX = (rb.minX - sw.minX) * u, offY = (rb.minY - sw.minY) * u;
-    const g = (Ht - visH) / 2;
-    /* centred in the right half, sized to 85% of the height (the user, 2026-10-13) */
-    const left = snap((3 * W) / 4 - visW / 2 - offX), top = snap(g - offY);
-    art.style.top = -hh + "px";
-    const key = ["home", k, d].join("|");
-    if (!fitCache || fitCache.key !== key) { fitCache = { key, r: i3.fit((bx.w * k + 0.5) / d, (bx.h * k + 0.5) / d) }; }
-    if (islHost.parentNode !== art) art.appendChild(islHost);
-    Object.assign(islHost.style, { left: left + "px", top: top + "px", width: cw + "px", height: ch + "px", paddingLeft: "0px", paddingTop: "0px" });
-    $(".body.home")?.classList.toggle("under", left < colR);
-    islHost.style.visibility = H.solo ? "hidden" : "";
-    i3.set(islandTarget());
-  }
-  /* no WebGL: the still island at a whole pixel scale, centred in the right half and capped at 55% of the window height
-   * (prototype fitIsland); when it can't fit whole at 1x the slot collapses rather than show it cut off */
-  function fitIsland(art) {
-    const img = $("#isl");
-    if (!img) return;
-    art.classList.remove("collapsed");
-    if (H.solo) { img.style.display = "none"; return; }
-    const nw = 204, nh = 207, d = dpr(), W = app.clientWidth, Hh = app.clientHeight, pad = 3 * suPx();
-    const ar = app.getBoundingClientRect(), hdr = $(".hdr"), col = $(".col");
-    const hh = hdr ? hdr.getBoundingClientRect().bottom - ar.top : 0;
-    // Match the WebGL slot, including its compensation for the native bar/header.
-    art.style.top = -hh + "px";
-    const slotLeft = Math.max(W / 2, col ? col.getBoundingClientRect().right - ar.left : 0);
-    const fit = Math.min(Math.floor(((Hh - 2 * pad) * d) / nh), Math.floor(((W - slotLeft - 2 * pad) * d) / nw));
-    const k = Math.min(fit, Math.max(1, Math.round((0.55 * app.clientHeight * d) / nh)));
-    if (k < 1) { art.classList.add("collapsed"); return; }
-    const w = (nw * k) / d, h = (nh * k) / d;
-    Object.assign(img.style, { display: "", width: w + "px", height: h + "px", left: Math.round(((slotLeft + W - w) / 2) * d) / d + "px", top: Math.round(((Hh - h) / 2) * d) / d + "px" });
-    img.classList.toggle("grey", islandTarget().grey);
-  }
-
-  /* What opening Cobblify shows: every open replays the setup build at 1.4 s; the first open after an update then
-   * shows What's New. Any click or key ends the build at once (the parts left drop
-   * quickly). Under reduced motion the island is whole at once. */
-  const nextFrame = () => new Promise((r) => win.requestAnimationFrame(() => r()));
-  const within = (p, ms) => Promise.race([p, new Promise((r) => win.setTimeout(r, ms))]);
-  const wait = (ms) => new Promise((r) => win.setTimeout(r, ms));
+  /* ---------- opening: the parts land, then the bed; any click or key ends it and still counts ---------- */
   async function playIntro() {
-    const tok = ++introTok;
-    if (!isl3 || !H || H.solo || !active || view !== "home" || doc.hidden || reduced()) return;
-    app.style.visibility = "hidden"; /* never show the whole island for a frame before it builds */
-    openBuild = { k: 0 };
-    isl3.pace(0.7);
-    placeIsland();
-    await within(nextFrame(), 200);
-    app.style.visibility = "";
-    for (let k = 1; k <= 6; k++) {
-      await wait(k === 1 ? 120 : 100);
-      if (tok !== introTok) break;
-      openBuild.k = k;
-      placeIsland();
-    }
-    if (tok === introTok) await wait(isl3.buildEnd ? isl3.buildEnd() : 0);
-    if (tok === introTok) { openBuild = null; isl3.pace(1); placeIsland(); }
+    if (!H || H.loading || H.setup || !active || view !== "home" || doc.hidden || reduced()) return;
+    intro = true; homeEl.classList.add("intro");
+    await scene.build(0, 6, { opening: true, bed: v.bed });
+    intro = false; homeEl.classList.remove("intro"); refresh();
   }
-  function interruptIntro() {
-    if (!openBuild) return;
-    introTok++;
-    openBuild = null;
-    if (isl3) { isl3.pace(0.3); placeIsland(); win.setTimeout(() => isl3 && isl3.pace(1), 900); }
+  for (const ev of ["pointerdown", "wheel"]) app.addEventListener(ev, () => scene.finish(), { capture: true, passive: true });
+  doc.addEventListener("keydown", () => scene.finish(), true);
+  win.addEventListener("blur", () => scene.finish());
+
+  /* ---------- mouse on the picture ---------- */
+  const onPicture = (t) => t === scene.canvas || t === homeEl || t === uiEl || t.classList?.contains("hbar") || t.classList?.contains("pic");
+  homeEl.addEventListener("click", (e) => { if (onPicture(e.target)) home.outside(); });
+
+  async function copyReport() {
+    const say = (word) => { copied = word; win.clearTimeout(copiedTimer); copiedTimer = win.setTimeout(() => { copied = ""; drawKeys(); }, 2200); drawKeys(); };
+    try { await actions.copyReport(); say("Copied"); } catch { say("Not copied"); }
   }
-  ["pointerdown", "wheel", "click"].forEach((ev) => app.addEventListener(ev, interruptIntro, { capture: true, passive: true }));
-  doc.addEventListener("keydown", interruptIntro, true);
-  win.addEventListener("blur", interruptIntro);
-  doc.addEventListener("visibilitychange", interruptIntro);
 
   /* ---------- interactions ---------- */
   app.addEventListener("click", (e) => {
@@ -509,8 +479,12 @@ export function createApp(app, actions) {
     if (modal && !b.closest(".modal,.scrim")) return;
     const a = b.dataset.act;
     if (a === "play") actions.play();
-    else if (a === "download") actions.download(b.dataset.id);
-    else if (a === "open-client") actions.openClient(b.dataset.id);
+    else if (a === "choose") home.choose();
+    else if (a === "pick") { home.chosen(); people.pick(b.dataset.id); }
+    else if (a === "add") actions.addAccount();
+    else if (a === "copy") copyReport();
+    else if (a === "mem-mark") chooseMemory(+b.dataset.gb);
+    else if (a === "open-prism") actions.openPrism();
     else if (a === "retry-setup") actions.retrySetup();
     else if (a === "repair-setup") actions.repairSetup();
     else if (a === "setup-prism") actions.setupPrism();
@@ -532,7 +506,7 @@ export function createApp(app, actions) {
     else if (a === "tog") {
       const on = b.getAttribute("aria-checked") !== "true";
       b.setAttribute("aria-checked", String(on));
-      ({ overlay: actions.setOverlay, auto: actions.setAutoUpdate, dev: actions.setDev })[b.dataset.key]?.(on);
+      ({ full: actions.setFullScreen, overlay: actions.setOverlay, auto: actions.setAutoUpdate, dev: actions.setDev })[b.dataset.key]?.(on);
     }
     else if (a === "sheet-setup") { closeSheet({ quiet: true }); actions.setupPrism(); }
     else if (a === "sheet-change") { closeSheet({ quiet: true }); actions.change(); }
@@ -542,80 +516,62 @@ export function createApp(app, actions) {
     if (modal && e.key === "Tab") {
       const buttons = modalButtons(), index = buttons.indexOf(doc.activeElement);
       e.preventDefault();
-      const next = index < 0 ? (e.shiftKey ? buttons.length - 1 : 0)
-        : (index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
-      buttons[next]?.focus({ preventScroll: true });
+      buttons[index < 0 ? (e.shiftKey ? buttons.length - 1 : 0) : (index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus({ preventScroll: true });
       return;
     }
+    const free = !sheetOpen && !modal && view === "home" && !H?.setup;
     if (e.key === "Escape") {
       if (modal) closeModal();
       else if (sheetOpen) closeSheet();
       else if (view === "history") backFromHistory();
-    } else if (e.key === "Enter" && !sheetOpen && !modal && view === "home" && !e.target.closest?.("button")) {
-      $(".hero:not(.prog):not([aria-disabled])")?.click();
+      else home.outside();
+    } else if (e.key === "Enter" && free && !e.repeat && !e.target.closest?.("button")) {
+      goEl.querySelector("button.hero:not([aria-disabled])")?.click();
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && free && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const d = e.key === "ArrowRight" ? 1 : -1;
+      if (!home.arrow(d) && v.faces && !H?.blocked) people.step(d);
     }
   });
-  const relayout = () => { if (active && H) after(); };
+  let lastSize = "";
+  const relayout = () => { homeUnits(win); if (!active || !H) return; const s = app.clientWidth + "x" + app.clientHeight + "x" + insetPx(); if (s === lastSize) return; lastSize = s; if (moving) stop(); render(); };
+  win.addEventListener("resize", relayout); // before the frame is drawn; the observer below is for a change of the box alone
   doc.addEventListener("cobblify:window-chrome", relayout);
-  if (typeof win.ResizeObserver === "function") {
-    const observer = new win.ResizeObserver(relayout);
-    observer.observe(app);
-    // Content height also changes when only the reserved native bar changes.
-    observer.observe($("#main"));
-  }
-  /* a layout measured on the fallback font is off once the real one lands: lay out again then (prototype) */
-  win.addEventListener("load", () => { if (active && H) after(); });
+  if (typeof win.ResizeObserver === "function") new win.ResizeObserver(() => { relayout(); }).observe(app);
   if (doc.fonts?.load) {
-    Promise.all(["9px Minecraft", "18px Minecraft", "400 16px Inter", "500 16px Inter", "600 16px Inter"].map((f) => doc.fonts.load(f).catch(() => null)))
-      .then(() => { if (active && H) render(); });
+    Promise.all(["9px Minecraft", "18px Minecraft", "400 16px Inter", "500 16px Inter", "600 16px Inter"].map((f) => doc.fonts.load(f).catch(() => null))).then(() => { if (active && H) render(); });
     doc.fonts.addEventListener?.("loadingdone", () => { if (active && H) after(); });
   }
-  doc.addEventListener("cobblify:units", () => { fitCache = null; if (H) render(); });
+  doc.addEventListener("cobblify:units", () => { if (H) { keySig = ""; render(); } });
   doc.addEventListener("cobblify:theme", () => { if (H) render(); });
 
-  return {
+  const api = {
     /** Re-render from a new model. */
-    update({ home, sheet, version: v, dev }) {
-      H = home;
-      S = sheet;
-      version = v ?? version;
-      devTag = !!dev;
+    update({ home: h, sheet, version: ver, dev, update: u, people: p, game: g }) {
+      H = h; S = sheet; U = u || U; G = g ?? null; version = ver ?? version; devTag = !!dev;
+      people.set(p ?? null);
       render();
+      if (H.launching) { if (v.failed) seq.reset(); seq.reach(H.hero.step || 1); }
+      else if (H.failed) { if (seq.step) seq.fail(H.failed); }
+      else if (seq.step) seq.reset();
     },
-    /** Closes the settings sheet (setting Prism up starts with it closed). */
-    closeOverlays() {
-      closeSheet({ quiet: true });
-    },
-    /** ms until the island's build in flight (the bed included) has landed; 0 without the 3D island or motion. */
-    buildEnd() {
-      return isl3 && !reduced() && isl3.buildEnd ? isl3.buildEnd() : 0;
-    },
-    /** Resolves once the window has something worth showing: the island's first frame, or at once when there is no
-     * island to wait for (Prism not set up, no WebGL). */
-    firstFrame() {
-      if (!H || H.solo || view !== "home" || !active) return Promise.resolve();
-      return isl3 && isl3.firstFrame ? isl3.firstFrame() : Promise.resolve();
-    },
-    /** The home window is hidden while the post-launch dashboard is up (stage 5 replaces that view). */
+    closeOverlays() { closeSheet({ quiet: true }); },
+    buildEnd: () => (reduced() ? 0 : scene.left()),
+    /** Answers once the picture is there, so the window never flashes in half-drawn. */
+    firstFrame: () => scene.firstFrame(),
     setActive(on) {
       active = !!on;
       if (!active) cancelSheetFocus();
       app.hidden = !active;
-      if (isl3) isl3.setActive(active && !!H && !H.solo && view === "home");
       if (active && H) render();
     },
-    /** The open behaviour: the build replay on every open (the user, 2026-10-11), then What's New after an update.
-     * Answers whether it played: only a ready home plays it, never first run, setup, a stop or a blocked setup
-     * (spec 1.10), so the caller offers it again on the next home until one is ready. */
+    /** The opening. Answers whether it played: only a ready home plays it. */
     open(info) {
       if (H?.hero?.kind !== "play" || !active || view !== "home" || doc.hidden) return false;
       previous = info?.previous ?? null;
-      const after = info?.updated ? openWhatsNew : () => {};
-      playIntro().then(after, after);
+      const next = info?.updated ? openWhatsNew : () => {};
+      playIntro().then(next, next);
       return true;
     },
-    get state() {
-      return { sheetOpen, modal, view };
-    },
   };
+  return api;
 }

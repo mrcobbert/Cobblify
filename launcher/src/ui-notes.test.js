@@ -18,9 +18,13 @@ test("the bundled notes are well formed and newest first", () => {
       assert.ok(items.length >= 1);
     }
   }
-  assert.equal(NOTES.find((n) => n.channel === "stable").version, "0.20.0", "dev notes may sit above it");
+  assert.equal(NOTES.find((n) => n.channel === "stable").version, "0.21.0", "dev notes may sit above it");
   const dates = NOTES.map((n) => n.date);
   assert.deepEqual([...dates].sort().reverse(), dates, "dates run newest first");
+});
+
+test("the notes call the Preview updates setting by its name", () => {
+  assert.doesNotMatch(JSON.stringify(NOTES), /test dev builds/i);
 });
 
 test("a next or dev build reads its release's note", () => {
