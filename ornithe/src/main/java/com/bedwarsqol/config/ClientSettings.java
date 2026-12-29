@@ -435,6 +435,8 @@ public class ClientSettings {
     public boolean feedback = false;
     public boolean fbWTap = true;
     public boolean fbCombo = true;
+    /** Percent of the size the numbers were drawn for. */
+    public int fbComboSize = 100;
 
     /**
      * Zoom: holding the "Zoom" key (default C, rebindable in Controls) divides the FOV by
@@ -626,6 +628,7 @@ public class ClientSettings {
         tntFuseRadius = clamp(tntFuseRadius, 1, 64);
         ptMultiplier = com.bedwarsqol.feature.ParticleRules.clampMultiplier(ptMultiplier);
         mbStrength = com.bedwarsqol.feature.MotionBlurRules.clampStrength(mbStrength);
+        fbComboSize = clamp(fbComboSize, 25, 100);
         chatStackWindowSec = clampf(chatStackWindowSec, 1.0f, 30.0f);
 
         handPosX = clampf(handPosX, -1.0f, 1.0f);

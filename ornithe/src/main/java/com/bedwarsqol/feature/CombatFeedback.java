@@ -26,8 +26,11 @@ public final class CombatFeedback {
     private static final ResourceLocation DING = new ResourceLocation("random.successful_hit");
     private static final float DING_PITCH = 1.25f;
     private static final float TRY_DISTANCE = 3f;
+    /** While the size is dragged, a new number this often: before the last one shrinks away. */
+    private static final long TRY_AGAIN_MS = 700;
 
     private static final ComboPops POPS = new ComboPops();
+    private static long triedAt;
 
     private final WTapDetector hits = new WTapDetector();
     /** The own player's hurt time a tick ago: it counts down, and jumps up when they are hurt. */
@@ -71,13 +74,20 @@ public final class CombatFeedback {
         if (mc != null && mc.getSoundHandler() != null) mc.getSoundHandler().playSound(new Ding());
     }
 
+    /** The size is being dragged: a number to see it on, at its largest, with the key. */
+    public static void trySize() {
+        long since = System.currentTimeMillis() - triedAt;
+        if (since < 0 || since >= TRY_AGAIN_MS) tryCombo(true);
+    }
+
     /** Shows a first step once, as if a player stood in front, in the middle of the view. */
-    public static void tryCombo() {
+    public static void tryCombo(boolean wTap) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null) return;
         Vec3 look = mc.thePlayer.getLook(1f);
         double eyes = mc.thePlayer.posY + mc.thePlayer.getEyeHeight();
-        POPS.add(new ComboPop(1, System.currentTimeMillis(), false), mc.thePlayer.posX + look.xCoord * TRY_DISTANCE,
+        triedAt = System.currentTimeMillis();
+        POPS.add(new ComboPop(1, triedAt, wTap), mc.thePlayer.posX + look.xCoord * TRY_DISTANCE,
                 eyes - ComboPop.HEIGHT + look.yCoord * TRY_DISTANCE, mc.thePlayer.posZ + look.zCoord * TRY_DISTANCE,
                 mc.thePlayer.posX, mc.thePlayer.posZ);
     }
@@ -85,7 +95,8 @@ public final class CombatFeedback {
     /** End of the world pass: the combo numbers. */
     public void onRenderWorldLast() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc != null && mc.theWorld != null) POPS.draw(mc);
+        ClientSettings c = BedwarsQol.config;
+        if (mc != null && mc.theWorld != null && c != null) POPS.draw(mc, c.fbComboSize / 100f);
     }
 
     /** At full volume with no place in the world, like a menu click. */

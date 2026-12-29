@@ -15,7 +15,7 @@ final class ComboPops {
 
     /** The newest and the one it sent off; more only while hits come faster than they can. */
     private static final int MOST = 3;
-    /** Of the distance to the camera: the height of one of its pixels. */
+    /** Of the distance to the camera: the height of one of its pixels, at full size. */
     private static final float SCALE = 0.014f;
     /** Per number: the hit player's feet, then the level direction of the hit. */
     private static final int STRIDE = 5;
@@ -45,7 +45,7 @@ final class ComboPops {
         for (int i = 0; i < MOST; i++) pops[i] = null;
     }
 
-    void draw(Minecraft mc) {
+    void draw(Minecraft mc, float size) {
         long now = System.currentTimeMillis();
         boolean any = false;
         for (int i = 0; i < MOST; i++) {
@@ -67,7 +67,7 @@ final class ComboPops {
             GlStateManager.disableDepth();
             for (int i = 0; i < MOST; i++) { // the oldest first, so the newest number is on top
                 int k = (next + i) % MOST;
-                if (pops[k] != null) draw(rm, k, now);
+                if (pops[k] != null) draw(rm, k, now, size);
             }
         } finally {
             if (depthTest) GlStateManager.enableDepth();
@@ -83,13 +83,13 @@ final class ComboPops {
         }
     }
 
-    private void draw(RenderManager rm, int k, long now) {
+    private void draw(RenderManager rm, int k, long now, float size) {
         ComboPop pop = pops[k];
         float forward = pop.forward(now);
         double x = at[STRIDE * k] + at[STRIDE * k + 3] * forward - rm.viewerPosX;
         double y = at[STRIDE * k + 1] + ComboPop.HEIGHT + pop.up(now) - rm.viewerPosY;
         double z = at[STRIDE * k + 2] + at[STRIDE * k + 4] * forward - rm.viewerPosZ;
-        float scale = SCALE * (float) Math.sqrt(x * x + y * y + z * z);
+        float scale = SCALE * size * (float) Math.sqrt(x * x + y * y + z * z);
         GlStateManager.pushMatrix();
         try {
             GlStateManager.translate((float) x, (float) y, (float) z);

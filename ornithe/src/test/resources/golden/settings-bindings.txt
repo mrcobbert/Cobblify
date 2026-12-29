@@ -395,6 +395,23 @@
   fbCombo on -> false | live {fbCombo=false} | saved {fbCombo=false}
   fbCombo setOn(true) -> ok | live {} | saved {}
   fbCombo on -> true | live {} | saved {}
+[slider fbComboSize]
+  fbComboSize number -> 100 | live {} | saved absent
+  fbComboSize setNumber(25) -> ok | live {fbComboSize=25} | saved absent
+  fbComboSize save() -> ok | live {fbComboSize=25} | saved {fbComboSize=25}
+  fbComboSize number -> 25 | live {fbComboSize=25} | saved {fbComboSize=25}
+  fbComboSize setNumber(100) -> ok | live {} | saved {fbComboSize=25}
+  fbComboSize save() -> ok | live {} | saved {}
+  fbComboSize number -> 100 | live {} | saved {}
+  fbComboSize setNumber(65) -> ok | live {fbComboSize=65} | saved {}
+  fbComboSize save() -> ok | live {fbComboSize=65} | saved {fbComboSize=65}
+  fbComboSize number -> 65 | live {fbComboSize=65} | saved {fbComboSize=65}
+  fbComboSize setNumber(20) -> ok | live {fbComboSize=20} | saved {fbComboSize=65}
+  fbComboSize save() -> ok | live {fbComboSize=25} | saved {fbComboSize=25}
+  fbComboSize number -> 25 | live {fbComboSize=25} | saved {fbComboSize=25}
+  fbComboSize setNumber(105) -> ok | live {fbComboSize=105} | saved {fbComboSize=25}
+  fbComboSize save() -> ok | live {} | saved {}
+  fbComboSize number -> 100 | live {} | saved {}
 [module blockOverlay]
   blockOverlay on -> false | live {} | saved absent
   blockOverlay setOn(true) -> ok | live {blockOverlayEnabled=true} | saved {blockOverlayEnabled=true}
@@ -1012,6 +1029,8 @@
   fbWTap on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [toggle fbCombo]
   fbCombo on -> true | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
+[slider fbComboSize]
+  fbComboSize number -> 100 | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [module blockOverlay]
   blockOverlay on -> false | live {blockOverlayColor=1295216383, blockOverlayStyle=0, chatGlobal=true, chatParty=false, chatStackWindowSec=7.5, cpsLabel=2, defaultTextSize=2, fpsLabel=1, guiAccent="teal", guiFont="modern", guiSize=0, handPosX=0.25, handScale=1.5, hudBackgrounds={"potion":false}, mbStrength=3, pingLabel=1, pingUpdate=1, potionStatusEnabled=true, teamUpgradesLayout=1, tntFuseRadius=13} | saved absent
 [toggle boInGame]

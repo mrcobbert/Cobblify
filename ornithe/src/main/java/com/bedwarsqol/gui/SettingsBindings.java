@@ -146,7 +146,7 @@ final class SettingsBindings implements SheetValues {
                 if (v) CombatFeedback.ding(); // switched on: what it sounds and looks like
                 break;
             case "fbCombo":
-                if (v) CombatFeedback.tryCombo();
+                if (v) CombatFeedback.tryCombo(false);
                 break;
             case "tagUtils":
             case "tagUrchin":
@@ -210,6 +210,7 @@ final class SettingsBindings implements SheetValues {
         if (id == null) throw new NullPointerException(); // as the switch on the id did
         SheetSchema.Row r = SheetSchema.row(id);
         if (r != null && r.number() != null) r.number().set(c, v);
+        if ("fbComboSize".equals(id)) CombatFeedback.trySize();
     }
 
     @Override

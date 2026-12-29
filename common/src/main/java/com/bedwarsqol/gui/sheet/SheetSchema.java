@@ -443,7 +443,10 @@ public final class SheetSchema {
                         toggle("fbWTap", "W Tap", "Dings when a W tap lands", "sprint reset sound",
                                 stored(c -> c.fbWTap, (c, v) -> c.fbWTap = v)),
                         toggle("fbCombo", "Combo", "Counts your hits until you get hit", "1x 2x 3x number arcade",
-                                stored(c -> c.fbCombo, (c, v) -> c.fbCombo = v)))));
+                                stored(c -> c.fbCombo, (c, v) -> c.fbCombo = v)),
+                        dependsOn(slider("fbComboSize", "Combo Size", "How big the numbers are", 25, 100, 5, 0, "%",
+                                stored(c -> (double) c.fbComboSize, (c, v) -> c.fbComboSize = (int) Math.round(v))),
+                                "fbCombo", "Turn on Combo"))));
         cats.add(category("visuals", "Visuals",
                 module("blockOverlay", "Block Overlay", "Highlight targeted block", "outline selection highlight",
                         stored(c -> c.blockOverlayEnabled, (c, v) -> c.blockOverlayEnabled = v),
