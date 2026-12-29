@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.22.0-dev.165",
+    "channel": "dev",
+    "date": "2026-12-28",
+    "sections": [
+      ["Changes", [
+        "Feedback is now two modules in Combat: Combo Counter and W Tap Sound. What you had on stays on.",
+        "Combo Counter shows the numbers. Size sets how big they are, and Show W Taps is the W key.",
+        "W Tap Sound is the ding."
+      ]]
+    ]
+  },
+  {
     "version": "0.22.0-dev.164",
     "channel": "dev",
     "date": "2026-12-28",

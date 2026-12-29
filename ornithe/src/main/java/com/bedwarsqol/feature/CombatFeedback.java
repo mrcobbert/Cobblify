@@ -12,9 +12,10 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Vec3;
 
 /**
- * Feedback, in every game: a ding when a W tap works, and the combo's number beside the hit player ({@link ComboPop}).
+ * Combo Counter and W Tap Sound, in every game: the combo's number beside the hit player ({@link ComboPop}), and a ding
+ * when a W tap works.
  * Both come with the red flash of the hit they belong to. It only watches: attacks as they are sent, the hurt time of
- * the attacked player and of the own one, and the own forward key and sprint. The detector runs with the module off
+ * the attacked player and of the own one, and the own forward key and sprint. The detector runs with both off
  * too, so switching it on mid-fight works at once.
  *
  * <p>The ding has no position, so Rewind does not record it, and nothing here runs while a recording plays (the
@@ -61,10 +62,10 @@ public final class CombatFeedback {
     }
 
     private void landed(ClientSettings c, Entity player, Entity target) {
-        if (c == null || !c.feedback) return;
-        if (c.fbWTap && hits.wTap()) ding();
-        if (c.fbCombo) {
-            POPS.add(new ComboPop(hits.combo(), System.currentTimeMillis(), hits.wTap()),
+        if (c == null) return;
+        if (c.wTapSound && hits.wTap()) ding();
+        if (c.comboCounter) {
+            POPS.add(new ComboPop(hits.combo(), System.currentTimeMillis(), hits.wTap() && c.comboWTaps),
                     target.posX, target.posY, target.posZ, player.posX, player.posZ);
         }
     }
@@ -74,20 +75,21 @@ public final class CombatFeedback {
         if (mc != null && mc.getSoundHandler() != null) mc.getSoundHandler().playSound(new Ding());
     }
 
-    /** The size is being dragged: a number to see it on, at its largest, with the key. */
+    /** The size is being dragged: a number to see it on. */
     public static void trySize() {
         long since = System.currentTimeMillis() - triedAt;
-        if (since < 0 || since >= TRY_AGAIN_MS) tryCombo(true);
+        if (since < 0 || since >= TRY_AGAIN_MS) tryCombo();
     }
 
-    /** Shows a first step once, as if a player stood in front, in the middle of the view. */
-    public static void tryCombo(boolean wTap) {
+    /** Shows a first step once, as the settings have it, as if a player stood in front in the middle of the view. */
+    public static void tryCombo() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc == null || mc.thePlayer == null) return;
+        ClientSettings c = BedwarsQol.config;
+        if (mc == null || mc.thePlayer == null || c == null) return;
         Vec3 look = mc.thePlayer.getLook(1f);
         double eyes = mc.thePlayer.posY + mc.thePlayer.getEyeHeight();
         triedAt = System.currentTimeMillis();
-        POPS.add(new ComboPop(1, triedAt, wTap), mc.thePlayer.posX + look.xCoord * TRY_DISTANCE,
+        POPS.add(new ComboPop(1, triedAt, c.comboWTaps), mc.thePlayer.posX + look.xCoord * TRY_DISTANCE,
                 eyes - ComboPop.HEIGHT + look.yCoord * TRY_DISTANCE, mc.thePlayer.posZ + look.zCoord * TRY_DISTANCE,
                 mc.thePlayer.posX, mc.thePlayer.posZ);
     }
@@ -96,7 +98,7 @@ public final class CombatFeedback {
     public void onRenderWorldLast() {
         Minecraft mc = Minecraft.getMinecraft();
         ClientSettings c = BedwarsQol.config;
-        if (mc != null && mc.theWorld != null && c != null) POPS.draw(mc, c.fbComboSize / 100f);
+        if (mc != null && mc.theWorld != null && c != null) POPS.draw(mc, c.comboSize / 100f);
     }
 
     /** At full volume with no place in the world, like a menu click. */

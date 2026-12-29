@@ -431,12 +431,17 @@ public class ClientSettings {
     /** Sub of Practice: fireballs break blocks by blast resistance; glass, end stone hold. */
     public boolean clutchBlockDamage = false;
 
-    /** Feedback: a ding for every W tap that works, and the combo's number beside the hit player. */
-    public boolean feedback = false;
-    public boolean fbWTap = true;
-    public boolean fbCombo = true;
+    /** Combo Counter: the number of hits landed in a row, beside the hit player. */
+    public boolean comboCounter = false;
     /** Percent of the size the numbers were drawn for. */
-    public int fbComboSize = 100;
+    public int comboSize = 50;
+    /** A W key beside the number of a hit that was a W tap. */
+    public boolean comboWTaps = true;
+    /** W Tap Sound: a ding for every W tap that works. */
+    public boolean wTapSound = false;
+    /** The same four as one module, "Feedback", in the 0.22.0 dev builds up to 164. Read once by {@link #migrate}, then null. */
+    Boolean feedback, fbWTap, fbCombo;
+    Integer fbComboSize;
 
     /**
      * Zoom: holding the "Zoom" key (default C, rebindable in Controls) divides the FOV by
@@ -545,6 +550,14 @@ public class ClientSettings {
         if (scoreboardSize != null) scoreboardHudScale = OverlayItems.legacySizeScale(scoreboardSize);
         if (styledTabListSize != null) tabListHudScale = OverlayItems.legacySizeScale(styledTabListSize);
         scoreboardSize = styledTabListSize = null;
+        if (feedback != null) {
+            comboCounter = feedback && (fbCombo == null || fbCombo);
+            wTapSound = feedback && (fbWTap == null || fbWTap);
+            // never switched on: a size nobody saw is not a choice
+            if (fbComboSize != null && (feedback || fbComboSize != 100)) comboSize = fbComboSize;
+        }
+        feedback = fbWTap = fbCombo = null;
+        fbComboSize = null;
         urchinBadgeTab = urchinChatAlert = urchinAlertSound = urchinBadgeNametag = null;
         seraphTags = null;
         seraphBadgeTab = seraphChatAlert = seraphAlertSound = seraphBadgeNametag = null;
@@ -628,7 +641,7 @@ public class ClientSettings {
         tntFuseRadius = clamp(tntFuseRadius, 1, 64);
         ptMultiplier = com.bedwarsqol.feature.ParticleRules.clampMultiplier(ptMultiplier);
         mbStrength = com.bedwarsqol.feature.MotionBlurRules.clampStrength(mbStrength);
-        fbComboSize = clamp(fbComboSize, 25, 100);
+        comboSize = clamp(comboSize, 25, 100);
         chatStackWindowSec = clampf(chatStackWindowSec, 1.0f, 30.0f);
 
         handPosX = clampf(handPosX, -1.0f, 1.0f);

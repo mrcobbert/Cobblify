@@ -407,7 +407,7 @@ public class SheetLayoutTest {
         state.query = "sound";
         Frame f = layout();
         assertEquals("6 matches for \"sound\"", f.body.get(0).text);
-        assertNotNull(find(f, T.TOGGLE, "fbWTap"));
+        assertNotNull(find(f, T.MODULE_TOGGLE, "wTapSound"));
         assertNotNull(find(f, T.TOGGLE, "notifyMention"));
         assertNotNull(find(f, T.TOGGLE, "notifyInc"));
         assertNotNull(find(f, T.TOGGLE, "notifyBed"));
