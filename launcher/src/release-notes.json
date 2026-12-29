@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.22.0-dev.162",
+    "channel": "dev",
+    "date": "2026-12-28",
+    "sections": [
+      ["Changes", [
+        "Feedback has two switches now: W Tap dings, and Combo shows the numbers.",
+        "Combo counts every hit you land in a row, not only W taps. It starts again when you get hit or after 2 seconds without a hit.",
+        "A hit that was a W tap has a W key beside its number.",
+        "Snap, Thump, Marker, Text and Glow are gone."
+      ]]
+    ]
+  },
+  {
     "version": "0.22.0-dev.161",
     "channel": "dev",
     "date": "2026-12-28",

@@ -15,7 +15,7 @@ public class SheetSearchTest {
         List<SheetSearch.Hit> hits = SheetSearch.search("sound", values);
         assertEquals(3, hits.size());
         assertEquals("feedback", hits.get(0).module.id);
-        assertEquals("fbWTapSound", hits.get(0).rows.iterator().next().id);
+        assertEquals("fbWTap", hits.get(0).rows.iterator().next().id);
         assertEquals(1, hits.get(0).rows.size());
         assertEquals("chatNotify", hits.get(1).module.id);
         assertTrue(hits.get(1).moduleHit);

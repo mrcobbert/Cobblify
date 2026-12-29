@@ -1,7 +1,7 @@
 package com.bedwarsqol.feature;
 
 /**
- * Tells when a W tap worked. The server drops an attacker's sprint on every hit that lands, and the client only says
+ * Tells which of the player's hits landed, how many in a row, and which of them a W tap made. The server drops an attacker's sprint on every hit that lands, and the client only says
  * it sprints again after it stopped, so a second hit in a row has no sprint knockback unless the player reset their
  * sprint. A W tap worked when, after a landed hit, forward was let go and sprint started again, and the next hit went
  * out sprinting and landed too.
@@ -42,7 +42,7 @@ public final class WTapDetector {
     /** The last hit that landed: when its click went out, and on whom. */
     private int landedAt = NEVER;
     private int landedOn = -1;
-    /** W taps that worked in this exchange. */
+    private boolean wTap;
     private int combo;
 
     /** The clicks on {@link #target}, a ring: when each went out, and the tap it had behind it (NEVER: no sprint). */
@@ -69,7 +69,7 @@ public final class WTapDetector {
         clicks++;
     }
 
-    /** The hurt time of the player waited for; true when they just flashed red from a W tap that worked. */
+    /** The hurt time of the player waited for; true when they just flashed red from the player's own hit. */
     public boolean hurtTime(int hurtTime) {
         boolean flashed = hurtTime > this.hurtTime;
         this.hurtTime = hurtTime;
@@ -89,18 +89,25 @@ public final class WTapDetector {
         if (now - wait - clickAt[hit % CLICKS] > LATE_TICKS) return false;
         int at = clickAt[hit % CLICKS], tap = clickTap[hit % CLICKS];
         boolean sameFight = at - landedAt <= COMBO_TICKS;
-        boolean worked = tap > landedAt && sameFight;
-        combo = (sameFight ? combo : 0) + (worked ? 1 : 0);
+        wTap = tap > landedAt && sameFight;
+        combo = (sameFight ? combo : 0) + 1;
         landedAt = at;
         landedOn = target;
         clicks = 0;
-        return worked;
+        return true;
     }
 
-    /**
-     * W taps that worked so far while hits kept landing within {@link #COMBO_TICKS} of each other. A hit without one,
-     * or taking a hit, does not end the count: on recorded games it would then almost never have passed 2.
-     */
+    /** The last hit that landed came from a W tap that worked. */
+    public boolean wTap() {
+        return wTap;
+    }
+
+    /** The player was hurt: the combo is over. */
+    public void hurtSelf() {
+        combo = 0;
+    }
+
+    /** Hits landed in a row, each within {@link #COMBO_TICKS} of the last, since the player was last hurt. */
     public int combo() {
         return combo;
     }
@@ -135,7 +142,7 @@ public final class WTapDetector {
     /** A new world: nothing carries over. The round trip neither: a practice dummy answers at once, a server does not. */
     public void reset() {
         now = clicks = hurtTime = combo = waitCount = 0;
-        sprinting = released = false;
+        sprinting = released = wTap = false;
         tapAt = landedAt = NEVER;
         landedOn = target = -1;
     }

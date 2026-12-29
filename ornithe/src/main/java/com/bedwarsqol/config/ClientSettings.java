@@ -431,13 +431,10 @@ public class ClientSettings {
     /** Sub of Practice: fireballs break blocks by blast resistance; glass, end stone hold. */
     public boolean clutchBlockDamage = false;
 
-    /** Feedback: a sound or a visual when a technique lands. {@code fbWTap...} are its W Tap rows. */
-    public boolean feedback = com.bedwarsqol.feature.FeedbackRules.DEFAULT_ENABLED;
-    public boolean fbWTap = com.bedwarsqol.feature.FeedbackRules.DEFAULT_W_TAP;
-    /** An index into {@link com.bedwarsqol.feature.FeedbackRules#sounds()}. */
-    public int fbWTapSound = com.bedwarsqol.feature.FeedbackRules.DEFAULT_SOUND;
-    /** An index into {@link com.bedwarsqol.feature.FeedbackRules#visuals()}. */
-    public int fbWTapVisual = com.bedwarsqol.feature.FeedbackRules.DEFAULT_VISUAL;
+    /** Feedback: a ding for every W tap that works, and the combo's number beside the hit player. */
+    public boolean feedback = false;
+    public boolean fbWTap = true;
+    public boolean fbCombo = true;
 
     /**
      * Zoom: holding the "Zoom" key (default C, rebindable in Controls) divides the FOV by
@@ -629,8 +626,6 @@ public class ClientSettings {
         tntFuseRadius = clamp(tntFuseRadius, 1, 64);
         ptMultiplier = com.bedwarsqol.feature.ParticleRules.clampMultiplier(ptMultiplier);
         mbStrength = com.bedwarsqol.feature.MotionBlurRules.clampStrength(mbStrength);
-        fbWTapSound = com.bedwarsqol.feature.FeedbackRules.cleanSound(fbWTapSound);
-        fbWTapVisual = com.bedwarsqol.feature.FeedbackRules.cleanVisual(fbWTapVisual);
         chatStackWindowSec = clampf(chatStackWindowSec, 1.0f, 30.0f);
 
         handPosX = clampf(handPosX, -1.0f, 1.0f);

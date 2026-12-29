@@ -60,7 +60,7 @@ built-in backend). See `server/stats-worker/README.md` for Worker details.
 - **Hand Position** - move/resize your held item (X / Y / Z / Scale)
 - **TNT Countdown** - fuse timer over nearby TNT (adjustable radius)
 - **Disable Esc Menu** - stop Esc opening the pause menu mid-combat
-- **Feedback** - a sound (Ding, Snap or Thump), a visual (Marker, Text, Glow or Combo) or both when a technique lands, in every game. For now one technique, **W Tap**: after a hit you let go of W and sprint again, and the next hit lands with sprint knockback. **Combo** shows the count beside the player you hit (1x, 2x, 3x), with the sound climbing along, until 2 seconds pass without a hit
+- **Feedback** - in every game. **W Tap** dings when one works: after a hit you let go of W and sprint again, and the next hit lands with sprint knockback. **Combo** shows how many hits you landed in a row beside the player you hit (1x, 2x, 3x), until you get hit or 2 seconds pass without a hit; a W tap adds a W key to the number
 
 
 

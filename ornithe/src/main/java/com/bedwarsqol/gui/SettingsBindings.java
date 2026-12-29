@@ -142,6 +142,12 @@ final class SettingsBindings implements SheetValues {
             case "motionBlur":
                 if (!v) MotionBlur.release(); // frees the texture and program; the hook then never touches GL
                 break;
+            case "fbWTap":
+                if (v) CombatFeedback.ding(); // switched on: what it sounds and looks like
+                break;
+            case "fbCombo":
+                if (v) CombatFeedback.tryCombo();
+                break;
             case "tagUtils":
             case "tagUrchin":
                 StatsCache.invalidateUrchinResolution();
@@ -171,9 +177,6 @@ final class SettingsBindings implements SheetValues {
         if (r.choice() == null) return;
         r.choice().set(c, i, option);
         c.save();
-        // Picking a Feedback choice plays or shows it once, the chosen one too: the way to compare them.
-        if ("fbWTapSound".equals(id)) CombatFeedback.trySound(i);
-        else if ("fbWTapVisual".equals(id)) CombatFeedback.tryVisual(i);
     }
 
     @Override

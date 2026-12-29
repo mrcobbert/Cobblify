@@ -4,13 +4,13 @@ package com.bedwarsqol.feature;
  * One combo number ("3x") beside a hit player, drawn flat from its own pixel digits: where it is, how big, and which
  * coloured squares it is made of at any age. It pops in at full strength, holds still to be read, and shrinks away; the
  * next step sends it off at once, so there is only ever one number to read. Each step is bigger, warmer and throws a
- * few more sparks. No Minecraft types. Lengths are in pixels of the digits, x right and y down from the number's middle.
+ * few more sparks. A hit that was a W tap has a W key beside its number, pressed once. No Minecraft types. Lengths are in pixels of the digits, x right and y down from the number's middle.
  */
 public final class ComboPop {
 
     public static final int LIFE_MS = 950;
-    /** Squares {@link #squares} can fill at most: three digits and an x with their edges, and the sparks. */
-    public static final int MOST = 700;
+    /** Squares {@link #squares} can fill at most: three digits and an x with their edges, the sparks and the key. */
+    public static final int MOST = 850;
 
     /** How it stands to the hit player, in blocks: the gap from their middle to its near edge, and its height above their feet. */
     public static final float GAP = 0.86f, HEIGHT = 1.8f;
@@ -42,18 +42,27 @@ public final class ComboPop {
             {"#######", "#######", ".....##", "....##.", "....##.", "...##..", "...##..", "..##...", "..##...", "..##..."},
             {".#####.", "#######", "##...##", "##...##", ".#####.", ".#####.", "##...##", "##...##", "#######", ".#####."},
             {".#####.", "#######", "##...##", "##...##", "#######", ".######", ".....##", ".....##", "#######", ".#####."}};
+    /** The W key: when it comes, when it is down (since it came), its size against the digits', and its letter. */
+    private static final int KEY_LATER_MS = 40, KEY_DOWN_MS = 90, KEY_UP_MS = 230;
+    private static final float KEY_SCALE = 0.9f, KEY_GAP = 1.6f;
+    /** Pixels of its face each way; one more row below is its side, which goes when it is down. */
+    private static final int KEY = 9;
+    private static final int KEY_TOP = 0xFFFFFF, KEY_FACE = 0xE6E6E6, KEY_PRESSED = 0xC0DCFF, KEY_SIDE = 0x7C869E;
+    private static final String[] W = {"#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."};
     private static final String[] X = {"......", "......", "......", "......", "##..##", ".####.", "..##..", "..##..", ".####.", "##..##"};
 
     public final int step;
     public final long bornMs;
+    private final boolean wTap;
     private final String[][] glyphs;
     private final int width;
     private long leavesMs;
     private int leaveMs = LEAVE_MS;
 
-    public ComboPop(int step, long bornMs) {
+    public ComboPop(int step, long bornMs, boolean wTap) {
         this.step = Math.max(1, step);
         this.bornMs = bornMs;
+        this.wTap = wTap;
         this.leavesMs = bornMs + LIFE_MS - LEAVE_MS;
         String digits = String.valueOf(Math.min(999, this.step));
         glyphs = new String[digits.length() + 1][];
@@ -114,6 +123,24 @@ public final class ComboPop {
                 x += glyphs[i][0].length() + 1;
             }
         }
+        return wTap && age >= KEY_LATER_MS ? key(age - KEY_LATER_MS, leaving, xy, argb, n) : n;
+    }
+
+    /** The W key on the number's far side, so the number stays where it is without one. */
+    private int key(float age, float leaving, float[] xy, int[] argb, int n) {
+        float scale = KEY_SCALE * size() * pop(age) * leaving;
+        float x = SIDE * (halfWidth() + (KEY_GAP + KEY_SCALE * KEY / 2f) * size()) * leaving, y = size() * leaving;
+        int top = age >= KEY_DOWN_MS && age < KEY_UP_MS ? 1 : 0, letter = (KEY - W.length) / 2;
+        for (int r = top - 1; r <= KEY + 1; r++) {
+            for (int c = -1; c <= KEY; c++) {
+                boolean side = c < 0 || c == KEY, end = r < top || r > KEY;
+                if (side && end) continue; // the corners are left off
+                int rgb = side || end ? EDGE : r == KEY ? KEY_SIDE : on(W, r - top - letter, c - letter) ? EDGE
+                        : r == top ? KEY_TOP : top == 1 ? KEY_PRESSED : KEY_FACE;
+                float px = x + (c - KEY / 2f) * scale, py = y + (r - (KEY + 1) / 2f) * scale;
+                n = put(xy, argb, n, px, py, px + scale, py + scale, 0xFF000000 | rgb);
+            }
+        }
         return n;
     }
 
@@ -171,7 +198,7 @@ public final class ComboPop {
     }
 
     private static boolean on(String[] g, int r, int c) {
-        return r >= 0 && r < ROWS && c >= 0 && c < g[r].length() && g[r].charAt(c) == '#';
+        return r >= 0 && r < g.length && c >= 0 && c < g[r].length() && g[r].charAt(c) == '#';
     }
 
     /** Under the lowest pixel of a column only: inside a 3 or a 9 it would close the gaps that make them readable. */

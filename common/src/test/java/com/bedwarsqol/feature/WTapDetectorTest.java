@@ -12,6 +12,8 @@ public class WTapDetectorTest {
     private static final int STEVE = 7, ALEX = 8;
 
     private final WTapDetector d = new WTapDetector();
+    /** The last {@link #flash} was the player's own hit. */
+    private boolean landed;
 
     /** A click on {@code id}, who is not red. */
     private void click(int id) {
@@ -20,7 +22,8 @@ public class WTapDetectorTest {
 
     /** They flash red (10, seen as 9 at the end of the tick), then the red is gone again. */
     private boolean flash() {
-        boolean worked = d.hurtTime(9);
+        landed = d.hurtTime(9);
+        boolean worked = landed && d.wTap();
         assertFalse("one flash counts once", d.hurtTime(8));
         d.hurtTime(0);
         return worked;
@@ -190,34 +193,62 @@ public class WTapDetectorTest {
     }
 
     @Test
-    public void theComboCountsWTapsWhileTheFightGoesOn() {
+    public void everyHitInARowCountsWTapOrNot() {
         run(5);
-        hit(STEVE, 2);
-        assertEquals(0, d.combo());
-        for (int n = 1; n <= 4; n++) {
-            wTap(2);
-            run(8);
-            assertTrue(hit(STEVE, 2));
+        for (int n = 1; n <= 3; n++) {
+            run(10);
+            assertFalse("W held", hit(STEVE, 2));
             assertEquals(n, d.combo());
         }
-        run(12);
-        assertFalse("a hit without a tap", hit(STEVE, 2));
-        assertEquals("does not end it", 4, d.combo());
         wTap(2);
         run(8);
-        hit(STEVE, 2);
-        assertEquals(5, d.combo());
+        assertTrue(hit(STEVE, 2));
+        assertEquals(4, d.combo());
+        run(10);
+        assertFalse("the next one without a tap", hit(STEVE, 2));
+        assertEquals("goes on", 5, d.combo());
+        run(10);
+        hit(ALEX, 2);
+        assertEquals("another player too", 6, d.combo());
+    }
 
+    @Test
+    public void beingHurtStartsTheComboAgain() {
+        run(5);
+        hit(STEVE, 2);
+        run(10);
+        hit(STEVE, 2);
+        assertEquals(2, d.combo());
+        d.hurtSelf();
+        assertEquals(0, d.combo());
         wTap(2);
+        run(8);
+        assertTrue("the W tap still works", hit(STEVE, 2));
+        assertEquals(1, d.combo());
+    }
+
+    @Test
+    public void aPauseStartsTheComboAgain() {
+        run(5);
+        hit(STEVE, 2);
+        run(WTapDetector.COMBO_TICKS - 2);
+        hit(STEVE, 2);
+        assertEquals("just in time", 2, d.combo());
         run(WTapDetector.COMBO_TICKS);
         hit(STEVE, 2);
-        assertEquals("a break does", 0, d.combo());
-        wTap(2);
-        run(8);
-        hit(STEVE, 2);
         assertEquals(1, d.combo());
-        d.reset();
-        assertEquals(0, d.combo());
+    }
+
+    @Test
+    public void someoneElsesHitIsNotPartOfTheCombo() {
+        run(5);
+        hit(STEVE, 2);
+        run(10);
+        click(STEVE);
+        run(2 + WTapDetector.LATE_TICKS + 1);
+        flash();
+        assertFalse(landed);
+        assertEquals(1, d.combo());
     }
 
     @Test

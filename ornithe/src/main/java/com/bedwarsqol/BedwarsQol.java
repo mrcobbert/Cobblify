@@ -200,7 +200,6 @@ public class BedwarsQol implements ClientModInitializer {
         ModEvents.WORLD_LOAD.register(world -> feedback.onWorldLoad());
         ModEvents.ATTACK.register(feedback::onAttack);
         ModEvents.CLIENT_TICK.register(feedback::onClientTick);
-        ModEvents.HUD_TEXT.register(partialTicks -> feedback.onRenderHud());
         ModEvents.WORLD_LAST.register(partialTicks -> feedback.onRenderWorldLast());
         // Duels' phase for this tick, ahead of the tick readers of Games.inMatch() below (the session tracker, the
         // Urchin alert). It reads the place through HypixelLocationWatch.place(world), which checks the world itself,
