@@ -77,7 +77,7 @@ test("the settings sheet: its rows, a switch that saves, Esc returns to Settings
   const sheet = el("sheet");
   await waitFor(() => sheet.classList.contains("open"), { label: "the sheet" });
   const labels = [...sheet.querySelectorAll(".srow .lbl > .t:first-child")].map((t) => t.textContent);
-  assert.deepEqual(labels, ["External Overlay", "Auto-update", "Preview updates", "Cobblify 0.18.0-next.2", "Prism Launcher"]);
+  assert.deepEqual(labels, ["External Overlay", "Auto-update", "Preview updates", "0.18.0-next.2", "Prism"], "every row is one line, so the longest names are short (the user, 2026-12-29)");
   assert.equal(sheet.querySelector('[data-row="prism"] .key:last-child').textContent.trim(), "Repair", "Prism is set up: Repair runs its setup again");
   assert.equal(sheet.querySelector('.tog[data-key="auto"]').getAttribute("aria-checked"), "true", "auto-update is on until chosen");
   assert.match(sheet.textContent, /Not an official Minecraft product/);

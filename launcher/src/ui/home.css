@@ -21,7 +21,6 @@
 .arow :is(img,.noface){flex:none;display:block;margin:calc(4*var(--su) - var(--fc)/2) calc(4*var(--su) - var(--fc)/2) 0;width:var(--fc);height:var(--fc);image-rendering:pixelated;box-shadow:0 0 0 var(--ln) var(--edge)}
 .arow:hover,.arow:focus-visible{background:var(--face)}
 .arow.on{background:var(--pit);box-shadow:inset var(--ln2) 0 0 var(--acc)}
-.arow:focus-visible{outline-offset:calc(-1*var(--su))!important}
 .arow.add{height:calc(16*var(--su));padding-top:calc(4*var(--su));color:var(--mid);box-shadow:0 calc(-1*var(--ln)) 0 #000}
 .arow.add:hover,.arow.add:focus-visible{color:var(--hi)}
 .arow.add .nm{margin-top:0}

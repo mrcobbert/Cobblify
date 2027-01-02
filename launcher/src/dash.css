@@ -110,7 +110,15 @@ img, svg, a { -webkit-user-drag: none; }
 }
 :root[data-font="minecraft"] .stage .dhdr { letter-spacing: calc(-0.5 * var(--fpx)); word-spacing: calc(0.5 * var(--fpx)); }
 :root[data-font="modern"] .stage .dhdr { --row-line: calc(10 * var(--su)); }
-.stage .dhdr svg { display: block; margin-top: var(--su); }
+/* the name and the Preview tag: each in home's unit (main.js sizeDashMark), the middle of the name on the middle of the line */
+.stage .brand { position: absolute; left: calc(11 * var(--su)); top: calc(11.5 * var(--su)); }
+.stage .brand > * { position: absolute; }
+#dash-wm { left: 0; top: round(calc(-5 * var(--su)), var(--px)); }
+#dash-wm svg { display: block; margin: 0; width: calc(64 * var(--su)); height: calc(11 * var(--su)); }
+#dash-dev { --row-line: calc(9 * var(--su)); left: round(calc(67 * var(--su)), var(--px)); top: round(calc(-6 * var(--su)), var(--px)); font-size: calc(9 * var(--fpx)); line-height: calc(9 * var(--su)); }
+#dash-dev[hidden] { display: none; }
+:root[data-font="minecraft"] #dash-dev { letter-spacing: calc(-0.5 * var(--fpx)); word-spacing: calc(0.5 * var(--fpx)); }
+:root[data-font="modern"] #dash-dev { --row-line: calc(10 * var(--su)); font-size: calc(8.5 * var(--su)); line-height: calc(10 * var(--su)); }
 .stage .htitle {
   margin-left: auto;
   padding-left: calc(8 * var(--su));

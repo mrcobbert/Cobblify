@@ -3,6 +3,7 @@
  * font switches, whole-device-pixel units, and the in-game wordmark. The prototype's mock window frame and control
  * bar are not part of the app.
  */
+import { thick } from "./type.js";
 
 /* ---- OKLab shading, verbatim from the approved in-game prototype ---- */
 function lin(c) {
@@ -117,19 +118,14 @@ export const homeSu = (win = window) => Math.max(2, 2 * homeScale(win.innerWidth
  */
 export const KEY = 0.625;
 /**
- * The words on them, in su: a little larger than the keys' own unit, and a font pixel is a whole number of screen pixels, so that the letters are the font's own
- * and look the same at every size of the window. s: screen pixels to 1 su. room: how many font pixels fit, when that is a question. Under 2.5 there are too few
- * whole sizes to choose from: there type.js fits the letters.
+ * Every letter and everything that is read: the words on the keys, Settings, What's New, the release notes and the name. In su, the same at every size, so a larger window is the
+ * window of BEST made larger and nothing in it grows faster or slower than the rest (the user, 2027-01-02). type.js draws a letter of any size on whole screen pixels.
  */
-export function words(s, room = Infinity) {
-  const want = 0.75 * s, most = room * s, whole = Math.round(want);
-  if (want < 2.5) return Math.min(want, most) / s;
-  return (whole <= most ? whole : Math.max(2, Math.floor(most))) / s;
-}
-/** On the Mac the name, the Preview tag and the update key stand on the line of the window's buttons. Those never grow, so neither does this line. x: clear of the buttons. CSS px. */
-export const LINE = { su: 1.5, x: 82 };
-/** Medium: how many screen pixels bolder the words on Launch are, a third of a font pixel. Small letters in the font's own weight look thin on a white key. s: screen pixels to the font's pixel. */
-export const medium = (s) => Math.max(1, Math.round(s / 3));
+export const TEXT = 0.75;
+/** The Mac window's buttons end here (CSS px) and never grow: the name starts beside them, and for the rest keeps its size and its place in the window like everything else. */
+export const BUTTONS = 72;
+/** Medium: how many screen pixels bolder the words on Launch are, so that their strokes are four thirds of a font pixel: small letters in the font's own weight look thin on a white key. s: screen pixels to the font's pixel. */
+export const medium = (s) => Math.max(1, Math.round((4 * s) / 3) - thick(s));
 /** Puts it on #app. */
 export function homeUnits(win = window) {
   const home = win.document.getElementById("app"); if (home) for (const v of ["--su", "--fpx"]) home.style.setProperty(v, homeSu(win) + "px");

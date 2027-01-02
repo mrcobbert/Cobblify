@@ -23,7 +23,7 @@ html, body { height: 100%; margin: 0; background: var(--ground); }
 :root[data-font=modern] .app{font-size:calc(8.5*var(--su));line-height:calc(10*var(--su));--row-line:calc(10*var(--su))}
 /* a piece in its own unit (app.js, unit): the text's measures too, which it would otherwise take from the window as finished lengths. The letters may be larger than
    the piece's unit: the line stays 9 su high, and they stand in its middle. --bold: as many screen pixels more to each letter */
-.app [data-su]{font-size:calc(9*var(--fpx));line-height:calc(9*var(--su));--row-line:calc(9*var(--su))}
+.app [data-su]{font-size:calc(9*var(--fpx));line-height:calc(9*var(--su));--row-line:calc(9*var(--su));--lw:calc(124*var(--su))}
 :root[data-font=minecraft] .app [data-su]{letter-spacing:calc(-.5*var(--fpx) + var(--bold,0)*var(--px));word-spacing:calc(.5*var(--fpx))}
 :root[data-font=modern] .app [data-su]{font-size:calc(8.5*var(--su));line-height:calc(10*var(--su));--row-line:calc(10*var(--su))}
 :where(.app) *,:where(.app) *::before,:where(.app) *::after{box-sizing:border-box}
@@ -71,15 +71,17 @@ html, body { height: 100%; margin: 0; background: var(--ground); }
 :root[data-font=modern] .key.acc .t{text-shadow:none;--ts:transparent}
 .key:disabled,.off{opacity:.4;filter:saturate(.15);pointer-events:none}
 .key.wide{display:flex;width:100%}
-/* Keyboard focus uses the control's own face, without a separate white frame. */
-button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:focus-visible,.tog:focus-visible{outline:0;filter:brightness(1.12)}
+/* Never a white frame round a control (the user, 2026-10-19 and again 2026-12-29). Who walks with Tab (app.js) sees the control's own face a little lighter; nothing
+   changes for anyone else, also when a pop-up closes and Launch takes its focus. */
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:0}
+:root[data-tab] :is(button,a,.sknob):focus-visible{filter:brightness(1.12)}
 .key .glyph{display:block;margin-top:var(--su)}
 
 /* the hero (Play): Ore's hero proportions; the one accent action on screen */
 .hero{height:calc(24*var(--su));width:calc(128*var(--su));min-width:calc(84*var(--su));flex:0 1 auto;padding-top:calc(5*var(--su))}
 .hero.prog{min-width:calc(112*var(--su))}
 /* regular weight, as the in-game hero: loud through size and accent only (Minor 11) */
-:root[data-font=modern] .hero{font-size:calc(9*var(--su))}
+:root[data-font=modern] .hero{font-size:calc(9*var(--fpx))}
 .hero.dn,.hero:active:not(:disabled):not(.static){height:calc(22*var(--su));padding-top:calc(6*var(--su))}
 /* Play as the progress surface: the key stays down and its face becomes a track that fills */
 .hero.prog{height:calc(22*var(--su));margin-top:calc(2*var(--su));padding:0;background:var(--pit);color:var(--hi);filter:none;
@@ -135,15 +137,15 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 .rel-h .mid{margin-left:auto}
 .rel h4{margin:calc(10*var(--su)) 0 calc(4*var(--su));font:inherit;color:var(--mid)}
 .rel ul{margin:0;padding:0;list-style:none}
-.rel li{position:relative;padding-left:calc(9*var(--su));font-family:var(--font-read);letter-spacing:0;font-size:calc(8*var(--su));line-height:calc(12*var(--su));color:var(--hi)}
+.rel li{position:relative;padding-left:calc(9*var(--su));font-family:var(--font-read);letter-spacing:0;font-size:calc(26/3*var(--su));line-height:calc(38/3*var(--su));color:var(--hi)}
 .rel li+li{margin-top:calc(3*var(--su))}
 .rel li::before,.wn li::before{content:"";position:absolute;left:var(--su);top:calc(5*var(--su));width:calc(2*var(--su));height:calc(2*var(--su));background:var(--mid)}
 
 /* ---------- settings sheet (the in-game RShift sheet, right-anchored) ---------- */
 .sheet{position:absolute;z-index:20;top:0;right:0;bottom:0;width:calc(244*var(--su));max-width:100%;display:flex;flex-direction:column;background:var(--ground);
-  border-left:var(--ln) solid #000;transform:translateX(calc(100% + round(16px,var(--px))));visibility:hidden;transition:transform 100ms cubic-bezier(.4,0,1,1),visibility 0s linear 100ms}
+  border-left:var(--ln) solid #000;transform:translateX(calc(100% + round(16px,var(--px))));visibility:hidden;transition:transform 240ms cubic-bezier(.2,0,0,1),visibility 0s linear 240ms}
 .sheet::before{content:"";position:absolute;z-index:3;left:0;top:0;bottom:0;width:calc(2*var(--su));background:var(--edge-step);box-shadow:inset var(--ln) 0 0 var(--edge-lit);pointer-events:none}
-.sheet.open{transform:none;visibility:visible;transition:transform 140ms cubic-bezier(0,0,0,1),visibility 0s}
+.sheet.open{transform:none;visibility:visible;transition:transform 300ms cubic-bezier(.2,0,0,1),visibility 0s}
 .sh-hdr{flex:none;display:flex;align-items:center;gap:calc(7*var(--su));height:calc(24*var(--su));padding:0 calc(5*var(--su)) 0 calc(13*var(--su));background:var(--band);border-bottom:var(--ln) solid #000}
 .sh-hdr .grow{flex:1}
 .sh-body{flex:1;min-height:0;overflow-y:auto;padding-bottom:calc(10*var(--su))}
@@ -179,7 +181,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 .modal .sh-hdr{padding-left:calc(10*var(--su))}
 .wn{padding:calc(9*var(--su)) calc(12*var(--su)) calc(10*var(--su))}
 .wn ul{margin:calc(8*var(--su)) 0 0;padding:0;list-style:none}
-.wn li{position:relative;padding-left:calc(9*var(--su));font-family:var(--font-read);letter-spacing:0;font-size:calc(8*var(--su));line-height:calc(12*var(--su));color:var(--hi)}
+.wn li{position:relative;padding-left:calc(9*var(--su));font-family:var(--font-read);letter-spacing:0;font-size:calc(26/3*var(--su));line-height:calc(38/3*var(--su));color:var(--hi)}
 .wn li+li{margin-top:calc(4*var(--su))}
 .wn .lnk{display:inline-block;margin-top:calc(10*var(--su));color:var(--mid);text-decoration:underline;text-underline-offset:calc(2*var(--su));text-decoration-thickness:var(--su)}
 .wn .lnk:hover{color:var(--hi)}
@@ -238,7 +240,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 /* Play: the client's art (cut to its pixels) and its name, centred as one group on the face; the art centres on the
    face's centre line, which is where the capitals and their shadow centre (McCanvas) */
 .hero.play{gap:calc(6*var(--su));justify-content:center}
-.hero.play .pi{margin-top:0}
+.hero.play .pi{margin:calc(-1*var(--su)) 0} /* the prism is 12 su high, the word's line 10 (the user, 2026-12-29) */
 .hero.play .pls{position:relative;display:block;flex:none}
 
 /* ---------- home is the button only (the user, 2026-10-04) ---------- */
@@ -254,7 +256,7 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 .srow .lbl .st{color:var(--mid)}
 .srow .ctl{padding-top:0}
 
-.disclaim{padding:calc(8*var(--su)) calc(9*var(--su)) 0 calc(13*var(--su));font-size:calc(6.5*var(--su));line-height:calc(9*var(--su));color:var(--lo)}
+.disclaim{padding:calc(8*var(--su)) calc(9*var(--su)) 0 calc(13*var(--su));font-size:calc(22/3*var(--su));line-height:calc(28/3*var(--su));color:var(--lo)}
 
 
 /* ---------- the Launch key is always White (TEST-NOTES 3, the user 2026-10-11) ---------- */
@@ -266,4 +268,3 @@ button:focus-visible,a:focus-visible,.key:focus-visible,.row:focus-visible,.ver:
 
 .version-link{align-self:flex-start;text-align:left}
 .version-link:hover{text-decoration:underline;text-underline-offset:var(--su)}
-.version-link:focus-visible{outline:0;filter:brightness(1.12)}

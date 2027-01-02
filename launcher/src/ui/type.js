@@ -15,7 +15,7 @@
 import { LETTERS } from "../game/letters.js";
 
 /** How thick a stroke is at s screen pixels to the font's pixel: the nearest whole number, but the lower one up to .7, for the white has to be as wide at least. */
-const thick = (s) => Math.max(1, Math.floor(s + 0.3));
+export const thick = (s) => Math.max(1, Math.floor(s + 0.3));
 const round = Math.round, sum = (a) => a.reduce((p, q) => p + q, 0);
 
 /** r screen pixels over m places, the same on both sides of the middle. whole: every one of them has to go somewhere, the odd one low. */
@@ -81,7 +81,7 @@ export function line(text, s, bold = 0) {
     if (!LETTERS[ch]) { d = null; break; }
     const g = shape(ch, s), w = g.cols[g.cols.length - 1]; let x = at ? round((at + g.x) * s + (g.wide * s - w) / 2) : round(g.x * s); // in the middle of its true place; the first one flush, for a column of names
     if (w && s >= 2) x = Math.max(x, end + least); if (w) end = x + w; // and never against the letter before it
-    d += trace(g.cols, g.rows, g.ink, x + n++ * bold, 0, bold); at += g.adv;
+    d += trace(g.cols, g.rows, g.ink, x + (bold ? round((n++ * s) / 3) : 0), 0, bold); at += g.adv; // bolder letters stand a third of a font pixel further apart, whatever their strokes were rounded to: so the word grows without a jump
   }
   if (texts.size > 2000) texts.clear(); texts.set(key, d); return d;
 }

@@ -16,17 +16,17 @@ const browser = await chromium.launch({
 });
 const errors = [];
 const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} != ${expected}`);
-/** The keyboard's place is a white line outside the control, and only the keyboard draws it. */
-const focusFrame = async (locator) => {
+/** Never a frame round a control, whatever has the focus (the user, twice). Do not turn this round again. */
+const noFocusFrame = async (locator) => {
   const style = await locator.evaluate(el => ({
     focused: el === document.activeElement,
     visible: el.matches(":focus-visible"),
-    line: getComputedStyle(el).outlineStyle, color: getComputedStyle(el).outlineColor, width: parseFloat(getComputedStyle(el).outlineWidth),
+    line: getComputedStyle(el).outlineStyle, width: getComputedStyle(el).outlineWidth, after: getComputedStyle(el, "::after").content,
   }));
   assert.equal(style.focused, true, "keyboard focus is preserved");
   assert.equal(style.visible, true, "exercise the keyboard focus styling");
-  assert.deepEqual([style.line, style.color], ["solid", "rgb(255, 255, 255)"], "a white line");
-  assert.ok(style.width >= 2, "as thick as a sheet unit");
+  assert.ok(style.line === "none" || style.width === "0px", "no separate focus rectangle");
+  assert.equal(style.after, "none", "nor one drawn another way");
 };
 const boxes = (page) => page.evaluate(() => {
   const box = (s) => {
@@ -66,12 +66,28 @@ try {
       await page.locator("#gear").click();
       await page.waitForTimeout(250);
       const open = await boxes(page);
-      if (open.tall) assert.ok(open.sheet.top >= (await page.locator("#home .wm svg").boundingBox()).y + 20, "a tall window keeps the wordmark over the sheet");
-      else near(open.sheet.top, 0, "sheet reaches top of window");
+      // 0.21.0 let them grow with the window, to 37 px beside a Launch that had become smaller
+      const letters = await page.evaluate(() => [...document.querySelectorAll("#sheet .t")].map((t) => parseFloat(getComputedStyle(t).fontSize)));
+      const word = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#go .hero .t")).fontSize));
+      assert.ok(letters.length > 8 && Math.max(...letters) <= word + 0.01, `settings' letters are not larger than Launch's: ${Math.max(...letters)} and ${word} px in ${viewport.width} x ${viewport.height}`);
+      // the right edge of every window, tall ones too, and home beside it: the island above, Launch with the face in the middle under it (the user, 2026-12-29)
+      near(open.sheet.top, 0, "sheet reaches top of window");
+      near(open.sheet.right, viewport.width, "and stands at its right edge");
+      const beside = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), cv = r(".isl3d"); return { middle: (r("#go").left + r(".who").right) / 2, island: cv.left + cv.width / 2, high: cv.top + cv.height / 2, launch: r("#go").top, gear: r("#gear").right, face: r(".who").right, wm: r("#home .wm svg").right }; });
+      assert.ok(Math.abs(beside.middle - open.sheet.left / 2) <= 1 && Math.abs(beside.island - open.sheet.left / 2) <= 8, `Launch is in the middle under the island: ${JSON.stringify(beside)}, settings from ${open.sheet.left}`);
+      assert.ok(beside.high < beside.launch, "the island is above Launch");
+      assert.ok(beside.gear > beside.face && beside.gear <= open.sheet.left - 4 && beside.wm < open.sheet.left, `settings covers nothing of home: ${JSON.stringify(beside)}`);
+      const lines = await page.evaluate(() => { const b = document.querySelector("#sheet .sh-body"); return { rows: [...b.querySelectorAll(".srow")].map((r) => r.dataset.row), stacked: b.querySelectorAll(".stack").length, scroll: b.scrollHeight - b.clientHeight, side: b.scrollWidth - b.clientWidth }; });
+      assert.equal(lines.rows.at(-1), "memory", "memory is the last setting");
+      assert.ok(lines.scroll <= 0 && lines.side <= 0, `nothing in settings has to be scrolled to: ${JSON.stringify(lines)}`);
+      if (font === "minecraft") assert.equal(lines.stacked, 0, "every setting is on one line");
       // A normal focus/theme redraw must not correct a previously stale position.
       await page.evaluate(() => document.dispatchEvent(new CustomEvent("cobblify:theme")));
       await page.waitForTimeout(500);
-      near((await boxes(page)).island.top, initial.island.top, "opening Settings/redrawing cannot jump island");
+      near((await boxes(page)).island.top, open.island.top, "redrawing cannot jump island");
+      await page.locator("#gear").click();
+      await page.waitForTimeout(250);
+      near((await boxes(page)).island.top, initial.island.top, "closing Settings puts the island back");
       await page.close();
     }
   }
@@ -83,25 +99,25 @@ try {
   for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
     await keyboard.keyboard.press(key);
     assert.equal(await keyboard.evaluate(() => document.querySelector(".modal").contains(document.activeElement)), true, "real Tab navigation remains inside What's New");
-    await focusFrame(keyboard.locator(".modal :focus"));
+    await noFocusFrame(keyboard.locator(".modal :focus"));
   }
   await keyboard.keyboard.press("Escape");
-  await focusFrame(keyboard.locator("#go .hero"));
+  await noFocusFrame(keyboard.locator("#go .hero"));
   await keyboard.keyboard.press("Tab");
-  await focusFrame(keyboard.locator(".who"));
+  await noFocusFrame(keyboard.locator(".who"));
   await keyboard.keyboard.press("Enter");
-  await focusFrame(keyboard.locator(".alist :focus"));
+  await noFocusFrame(keyboard.locator(".alist :focus"));
   await keyboard.keyboard.press("Escape");
   await keyboard.keyboard.press("Tab");
-  await focusFrame(keyboard.locator("#gear"));
+  await noFocusFrame(keyboard.locator("#gear"));
   await keyboard.keyboard.press("Enter");
   await keyboard.locator('#sheet [data-key="auto"]').focus();
   await keyboard.waitForTimeout(180);
   assert.equal(await keyboard.evaluate(() => document.activeElement.dataset.key), "auto", "opening timer respects the focused switch");
   await keyboard.keyboard.press("Tab");
-  await focusFrame(keyboard.locator("#sheet :focus"));
+  await noFocusFrame(keyboard.locator("#sheet :focus"));
   await keyboard.locator("#sheet .version-link").focus();
-  await focusFrame(keyboard.locator("#sheet .version-link"));
+  await noFocusFrame(keyboard.locator("#sheet .version-link"));
   await keyboard.locator('#sheet [data-act="history"]').click();
   await keyboard.locator(".hist-list .row").last().click();
   const position = await keyboard.locator("#reading").evaluate((el) => { el.scrollTop = 500; return el.scrollTop; });
@@ -109,6 +125,22 @@ try {
   await keyboard.evaluate(() => document.dispatchEvent(new CustomEvent("cobblify:theme")));
   assert.equal(await keyboard.locator("#reading").evaluate((el) => el.scrollTop), position, "history retains scroll through a full redraw");
   await keyboard.close();
+
+  // What's New closed with the mouse: Launch takes the focus, and nobody sees it. Nor after a key that is not Tab
+  const mouse = await browser.newPage({ viewport: { width: 846, height: 491 }, reducedMotion: "reduce" });
+  mouse.on("pageerror", (e) => errors.push(e.message));
+  await mouse.goto(`${url("minecraft")}&open=updated&version=0.18.1`);
+  await mouse.locator(".modal .mfoot-band .key").click();
+  for (const key of [null, "Meta", "Shift"]) {
+    if (key) await mouse.keyboard.press(key);
+    await noFocusFrame(mouse.locator("#go .hero"));
+    assert.equal(await mouse.locator("#go .hero").evaluate((el) => getComputedStyle(el).filter), "none", "Launch looks as it always does");
+  }
+  await mouse.locator("#gear").click();
+  await mouse.locator("#sheet .sknob").focus();
+  await mouse.keyboard.press("ArrowRight");
+  await noFocusFrame(mouse.locator("#sheet .sknob"));
+  await mouse.close();
 
   const saving = await browser.newPage({ viewport: { width: 846, height: 491 }, reducedMotion: "reduce" });
   saving.on("pageerror", (e) => errors.push(e.message));
