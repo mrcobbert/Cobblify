@@ -2,10 +2,9 @@
 
 #home{position:absolute;inset:0;overflow:hidden;background:var(--ground)}
 #home[hidden],#main[hidden]{display:none}
-.pic{position:absolute;inset:0;line-height:0}
-.isl3d{position:absolute;pointer-events:none}
-#home{cursor:grab}
-#home.turning{cursor:grabbing}
+.pic{position:absolute;inset:0;line-height:0;pointer-events:none}
+/* only the island takes the mouse, to be turned: the ground round it does nothing */
+.isl3d{position:absolute;pointer-events:auto}
 /* no 3D graphics on this computer: the same picture, still */
 .pic.flat .isl3d{display:none}
 .pic.flat i{position:absolute;inset:0;background-repeat:no-repeat;background-position:var(--still-at);background-size:var(--still-size)}
@@ -14,15 +13,13 @@
 .piece{position:absolute;pointer-events:auto;white-space:nowrap}
 
 /* ---------- header ---------- */
-.hbar{position:absolute;inset:0 0 auto;height:calc(36*var(--su));pointer-events:none}
+/* it moves the window, as the header of every other screen does. Behind the island */
+.hbar{position:absolute;inset:0 0 auto;height:calc(var(--window-top-inset,0px) + 24*var(--su))}
 .hbar>*{position:absolute}
 .wm svg{display:block}
-/* on the Mac it stands on the title bar: over the strip that moves the window (.tbar), or a press would never reach it */
-#upd{position:absolute;z-index:11;right:calc(11*var(--su))}
-#upd[hidden],#pv[hidden]{display:none}
+#pv[hidden],.gdot[hidden]{display:none}
 
 /* ---------- Launch ---------- */
-.cut{visibility:hidden}
 /* over the face key, which stands behind it in tab order: their borders share one line */
 .go{position:absolute;z-index:1;height:calc(24*var(--su))}
 .go .hero{width:100%;min-width:0}
@@ -33,15 +30,13 @@
 #gear{position:absolute;width:calc(24*var(--su));height:calc(24*var(--su));padding:calc(5*var(--su)) 0 0}
 
 #gear:active,#gear[aria-expanded=true]{height:calc(22*var(--su));margin-top:calc(2*var(--su));padding-top:calc(5*var(--su));box-shadow:inset 0 var(--ln) 0 var(--sh),inset 0 var(--ln2) 0 var(--sh2),inset var(--ln) 0 0 var(--sh2)}
+/* an update waits for a restart: a white dot on the gear's corner. The row with Restart is in Settings */
+.gdot{position:absolute;top:calc(-3*var(--su));right:calc(-3*var(--su));width:calc(7*var(--su));height:calc(7*var(--su));background:var(--key);border:var(--ln) solid #000;box-shadow:inset 0 var(--ln) 0 var(--key-hl);pointer-events:none}
 
 /* what went wrong, or what to do: a plate, and at most one key */
 .why{position:absolute;height:calc(16*var(--su));display:flex;align-items:flex-end;gap:calc(4*var(--su))}
 .why:empty{display:none}
 .why .ntag{margin-bottom:calc(2*var(--su))}
-
-/* the keyboard's place: a white line outside the black border, as easy to see on the small keys */
-.app :is(button,.sknob):focus-visible{outline:max(2px,var(--su)) solid #fff;outline-offset:0;filter:none}
-.app .hero:focus-visible{outline-offset:var(--su)}
 
 /* ---------- name tag ---------- */
 .ntag{position:relative;display:block;padding:calc(2*var(--su)) calc(3*var(--su)) 0;height:calc(12*var(--su));line-height:var(--row-line);text-align:center;color:var(--hi)}
@@ -50,10 +45,9 @@
 .sheet{height:100%;padding-top:0}
 .sheet .sh-hdr{box-sizing:content-box;padding-top:0} /* the Mac window's buttons are at the other side */
 .sheet .sh-hdr{height:round(calc(23*var(--su)),var(--px))}
-.sheet .sh-body{--row:22;padding-bottom:0}
-.sheet .sec{padding:calc(3*var(--su)) calc(9*var(--su)) calc(2*var(--su)) calc(13*var(--su))}
-.sheet .sec+.sec{padding-top:calc(4*var(--su))}
-.sheet .sec:last-child{padding-bottom:0}
+.sheet .sh-hdr{padding-right:calc(9*var(--su))}
+.sheet .sh-body{--row:22;--gap:4;display:flex;flex-direction:column;overflow-x:hidden;padding-bottom:0}
+.sheet :is(.sec,.sec+.sec){flex:none;padding:calc(var(--gap)*var(--su)) calc(9*var(--su)) calc(var(--gap)*var(--su)) calc(13*var(--su))}
 .sheet .srow{padding:0;min-height:0;height:calc(var(--row)*var(--su))}
 .sheet .srow .ctl{gap:calc(4*var(--su))}
 
@@ -62,14 +56,10 @@
 .sheet .srow.stack .lbl>:first-child{grid-column:1/-1;justify-self:start}
 .sheet .srow.stack[data-row=prism] .ctl{grid-column:1/-1}
 .sheet .srow.stack[data-row=prism] .ctl .key{flex:1 1 0}
-/* on a window where not everything fits, the legal line starts just under the fold, never half shown */
-.sheet .fold{scroll-snap-type:y mandatory}
-.sheet .fold .rows{min-height:100%;scroll-snap-align:start}
-.sheet .fold .disclaim{scroll-snap-align:end}
-.sheet .disclaim{margin:0;padding:calc(8*var(--su)) calc(9*var(--su)) calc(10*var(--su)) calc(13*var(--su))}
+.sheet .disclaim{flex:none;margin:auto 0 0;padding:calc(7*var(--su)) calc(9*var(--su)) calc(8*var(--su)) calc(13*var(--su));background:var(--band);border-top:var(--ln) solid #000}
 .srow.memory{display:block;height:calc((var(--row) + 12)*var(--su))!important}
 .mem-h{display:flex;justify-content:space-between;padding-top:calc(3*var(--su))}
-.slider{position:relative;height:calc(18*var(--su));margin-top:calc(1*var(--su));cursor:pointer;touch-action:none;--w:calc(222*var(--su) - 14*var(--su))}
+.slider{position:relative;height:calc(18*var(--su));margin-top:calc(var(--under,1)*var(--su));touch-action:none;--w:calc(222*var(--su) - 14*var(--su))}
 .slider{--at:calc(100%)}
 .strack{position:absolute;left:0;right:0;top:calc(8*var(--su));height:calc(7*var(--su));border:var(--ln) solid #000;background:var(--pit);box-shadow:inset 0 0 0 var(--ln) var(--rim)}
 .sfill{position:absolute;left:0;top:0;bottom:0;width:calc(6*var(--su) + (100% - 12*var(--su))*var(--i)/var(--n));background:var(--acc);box-shadow:inset 0 var(--ln) 0 var(--acc-hl)}
@@ -81,16 +71,16 @@
 .smark::after{content:"";position:absolute;inset:calc(-4*var(--su)) calc(-6*var(--su)) calc(-1*var(--su))}
 
 /* ---------- a tall window (kit.js isTall) ---------- */
-/* settings across the whole width, its words under the wordmark. No line is longer than 282 su, the window's own width at its best size (kit.js BEST_TALL) */
-.tall .sheet{border:solid #000;border-width:var(--ln) 0;box-sizing:border-box;--side:calc(max(0px,(100% - 282*var(--su))/2) + 11*var(--su))}
-.tall .sheet::before{display:none}
-.tall .sheet .sh-hdr{padding:0 var(--side)}
-.tall .sheet :is(.sec,.disclaim){padding-left:var(--side);padding-right:var(--side)}
-/* settings and the accounts list both open over the words above Launch */
-.tall #home:has(.alist) .why,.tall #home:has(#gear[aria-expanded=true]) .why{visibility:hidden}
+/* where the accounts open upwards they lie over the words above Launch */
+#home:has(.who.up):has(.alist) .why{visibility:hidden}
 /* the releases stand under each other in one column anyway: where that would be under 28 letters wide, the list of versions beside it goes */
 .thin .hist-list{display:none}
 .thin .reading{border-left:0}
+
+/* settings opens or closes: the keys go with it (app.js slideCam moves the island) */
+#home[data-go=in] :is(.go,.why,.piece,#gear){transition:left 360ms cubic-bezier(.4,0,0,1),top 250ms cubic-bezier(.2,0,0,1)}
+#home[data-go=there] :is(.go,.why,.piece,#gear){transition:none}
+#home[data-go=out] :is(.go,.why,.piece,#gear){transition:left 280ms cubic-bezier(.2,0,0,1),top 320ms cubic-bezier(.4,0,0,1)}
 
 @media (prefers-reduced-motion:reduce){.sheet,.sheet.open{transition:none!important}}
 

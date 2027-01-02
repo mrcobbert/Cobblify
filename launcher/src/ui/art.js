@@ -36,10 +36,10 @@ export function pix(rows, color, unit = 1, color2) {
  * the art, the way SheetPainter shadows its pixel chevron beside shadowed text. The shadow hangs outside the box,
  * as a glyph's does, so the art still centres on its own pixels.
  */
-export function pixSh(rows, c1, c2, s1, s2) {
+export function pixSh(rows, c1, c2, s1, s2, unit = 1) {
   const h = rows.length, w = rows[0].length, p = runs(rows);
   const sh = (d, c, k) => (d && c ? `<path data-s="1" data-c="${k}" fill="${c}" transform="translate(1 1)" d="${d}"/>` : "");
-  return `<svg viewBox="0 0 ${w} ${h}" style="width:calc(${w}*var(--su));height:calc(${h}*var(--su));overflow:visible" shape-rendering="crispEdges" aria-hidden="true" data-w="${w}" data-g="${rows.join("/")}">${sh(p["#"], s1, "#")}${sh(p["+"], s2 || s1, "+")}<path fill="${c1}" d="${p["#"]}"/>${p["+"] ? `<path data-c="+" fill="${c2 || c1}" d="${p["+"]}"/>` : ""}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:calc(${w * unit}*var(--su));height:calc(${h * unit}*var(--su));overflow:visible" shape-rendering="crispEdges" aria-hidden="true" data-w="${w}" data-g="${rows.join("/")}">${sh(p["#"], s1, "#")}${sh(p["+"], s2 || s1, "+")}<path fill="${c1}" d="${p["#"]}"/>${p["+"] ? `<path data-c="+" fill="${c2 || c1}" d="${p["+"]}"/>` : ""}</svg>`;
 }
 
 /** The art cut to its own pixels, so the gap to a label is measured from the prism's own edge. */

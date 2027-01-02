@@ -34,7 +34,8 @@ import { installWindowChrome } from "./window-chrome.js";
 import { createApp } from "./ui/app.js";
 import { CL } from "./ui/art.js";
 import { NEW_PLAYER_THEME, themeFor } from "./ui/accent.js";
-import { setAccent, setFont, watchUnits, wordmark } from "./ui/kit.js";
+import { TEXT, homeSu, setAccent, setFont, watchUnits, wordmark } from "./ui/kit.js";
+import { typeset } from "./ui/type.js";
 import { homeModel, isInstalled, sheetModel } from "./ui/model.js";
 import { previewAccounts } from "./account-fixtures.js";
 
@@ -558,16 +559,23 @@ async function pollInstall() {
 
 // The home window and the post-launch dashboard take turns: stage.dataset.view
 // is the one switch every launch and reset path already sets.
-new window.MutationObserver(() => ui.setActive(stage.dataset.view !== "dash")).observe(stage, {
+new window.MutationObserver(() => { ui.setActive(stage.dataset.view !== "dash"); sizeDashMark(); }).observe(stage, {
   attributes: true,
   attributeFilter: ["data-view"],
 });
+/** The name over the board is as large as home's until the header is full, so it hardly changes when the one makes way for the other. It keeps the board's own place, over its first column. */
+function sizeDashMark() {
+  const u = Math.min(homeSu(window) * TEXT, 2.8); // 2.8: what the header has room for
+  for (const id of ["dash-wm", "dash-dev"]) for (const v of ["--su", "--fpx"]) el(id).style.setProperty(v, u + "px");
+  typeset(el("dash-wm").parentElement, u);
+}
 function drawDashMark() {
-  const k = Math.max(1, Math.round((parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--su")) || 2) * (window.devicePixelRatio || 1)));
-  el("dash-wm").innerHTML = wordmark(k, { font: document.documentElement.dataset.font }, window.devicePixelRatio || 1);
+  el("dash-wm").innerHTML = wordmark(2, { font: document.documentElement.dataset.font, any: true }, 1).replace(/width="[^"]*" height="[^"]*"/, "");
+  sizeDashMark();
 }
 document.addEventListener("cobblify:units", drawDashMark);
 document.addEventListener("cobblify:theme", drawDashMark);
+window.addEventListener("resize", sizeDashMark);
 drawDashMark();
 
 function launchView() {

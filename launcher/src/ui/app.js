@@ -1,5 +1,5 @@
 /**
- * The home window's shell: the header, the Launch key, the gear, the update key, the words over Launch, the settings
+ * The home window's shell: the header, the Launch key, the gear with its update dot, the words over Launch, the settings
  * sheet, What's New, the release notes, keyboard and mouse. home.js says where home's pieces stand and draws the face
  * key and the accounts; scene.js is the picture.
  *
@@ -7,8 +7,8 @@
  * repairSetup(), setupPrism(), change(), refresh(), repairPref(), update(action), setOverlay(on), setAutoUpdate(on),
  * setDev(on), pickAccount(id), addAccount(), setMemory(gb), setFullScreen(on), copyReport().
  */
-import { typeset, watchType } from "./type.js";
-import { KEY, KEY_WHITE, LINE, homeUnits, isTall, keyVars, medium, shade, wordmark } from "./kit.js";
+import { typeset, watchType, wide } from "./type.js";
+import { BUTTONS, KEY, KEY_WHITE, TEXT, homeUnits, isTall, keyVars, medium, shade, wordmark } from "./kit.js";
 import { ART, CL, T, esc, pix, pixSh, trimArt } from "./art.js";
 import { channelOf, fmtDate, whatsNewItems, whatsNewNotes } from "./notes.js";
 import NOTES from "../release-notes.json";
@@ -35,16 +35,16 @@ export function createApp(app, actions) {
   let view = "home", active = true, sheetOpen = false, historyFromSheet = false, modal = null, histSel = NOTES[0]?.version ?? null;
   let sheetFocus = null, sheetFocusTimer = null;
 
-  app.innerHTML = `<div id="home"><div class="pic"></div>
-      <div class="hbar" data-tauri-drag-region><span class="wm" data-tauri-drag-region></span><span class="tag dev" id="pv" hidden>${T("Preview", "sh")}</span></div>
-      <button class="key upd" id="upd" data-act="update" data-action="install" hidden></button>
+  app.innerHTML = `<div id="home">
+      <div class="hbar" data-tauri-drag-region="deep"><span class="wm"></span><span class="tag dev" id="pv" hidden>${T("Preview", "sh")}</span></div>
+      <div class="pic"></div>
       <div class="why" id="why" role="status" aria-live="polite"></div>
       <div class="go" id="go"></div>
       <div class="ui" id="ui"></div>
-      <button class="key gear" id="gear" data-act="settings" aria-haspopup="dialog" aria-controls="sheet" aria-expanded="false" aria-label="Settings" title="Settings">${pix(ART.gear, "var(--hi)")}</button>
+      <button class="key gear" id="gear" data-act="settings" aria-haspopup="dialog" aria-controls="sheet" aria-expanded="false" aria-label="Settings" title="Settings">${pix(ART.gear, "var(--hi)")}<span class="gdot" aria-hidden="true" hidden></span></button>
       <p class="sr" id="said" role="status" aria-live="polite"></p></div>
     <div id="main" hidden></div><aside class="sheet" id="sheet" role="dialog" aria-label="Settings"></aside><div id="layer"></div><div class="tbar" data-tauri-drag-region aria-hidden="true"></div>`;
-  const homeEl = $("#home"), uiEl = $("#ui"), goEl = $("#go"), gear = $("#gear"), whyEl = $("#why"), updEl = $("#upd"), wmEl = $(".hbar .wm"), pvEl = $("#pv");
+  const homeEl = $("#home"), uiEl = $("#ui"), goEl = $("#go"), gear = $("#gear"), whyEl = $("#why"), dotEl = $(".gdot"), wmEl = $(".hbar .wm"), pvEl = $("#pv");
   const scene = createScene($(".pic"));
 
   /* ================= home: what it reads (v) and may ask for (k) ================= */
@@ -61,6 +61,8 @@ export function createApp(app, actions) {
   const v = { step: 0, failed: null };
   const k = {
     scene,
+    /** Settings is still coming or going: be there now. */
+    settle: () => { if (homeEl.dataset.go) { stop(); arrive(); } },
     /** Draw again, after its own state changed (a list opened). */
     paint: () => refresh(),
   };
@@ -75,46 +77,38 @@ export function createApp(app, actions) {
       loading: !H || H.loading, built: I ? I.built : 6, ghost: !!I?.ghost, bed: I ? I.bed : true,
       setup: !!H?.setup, blocked: !!H?.blocked, solo: !!I?.solo,
     });
-    /* settings starts beside the gear, never over it: at least 16 su of ground between them, down to 12 on a small window */
-    const l = home.layout({ ...v, solo: false }); v.air = Math.max(12, Math.min(16, 12 + (W - 360) / 10)); v.sheetW = Math.round(Math.min(244, W - (l.end ?? 0) - v.air) * su * dpr()) / dpr() / su; // whole device px, so its words land where they were set while it slides
-    if (v.tall) v.sheetW = W; // all of it, and nothing beside it
+    v.sheetW = Math.round(SHEET * sheetSu() * dpr()) / dpr() / su; // whole device px, so its words land where they were set while it slides
     return v;
   }
 
   /* ---------- drawing home ---------- */
   let moving = false, shown = { built: null, bed: null }, intro = false;
   const put = (el, x, y) => { el.style.left = `round(calc(${x}*var(--su)),var(--px))`; el.style.top = `round(calc(${y}*var(--su)),var(--px))`; }; // whole device px, where a browser draws a box anyway
-  /** Gives a piece its own unit, u su: everything in it is measured, and lettered (type.js), in that. put() then takes its place in that unit too. */
-  const unit = (el, u) => { const px = v.su * u; for (const p of ["--su", "--fpx"]) el.style.setProperty(p, px + "px"); el.dataset.su = px; };
-  const putKey = (el, x, y) => { unit(el, KEY); put(el, x / KEY, y / KEY); };
+  /** Gives a piece its own unit, u su: everything in it is measured in that, and lettered (type.js) in words su. put() then takes its place in that unit too. */
+  const unit = (el, u, words = u) => { el.style.setProperty("--su", v.su * u + "px"); el.style.setProperty("--fpx", v.su * words + "px"); el.dataset.su = v.su * words; };
+  const putKey = (el, x, y) => { unit(el, KEY, TEXT); put(el, x / KEY, y / KEY); };
   let L = null;
   function refresh({ slide = 0 } = {}) {
     if (!H || view !== "home" || !active) return;
     look(); L = home.layout(v);
     putKey(goEl, L.launch.x, L.launch.y); goEl.style.width = `calc(${L.launch.w / KEY}*var(--su))`;
-    const bold = medium(v.su * KEY * dpr()); goEl.dataset.bold = bold; goEl.style.setProperty("--bold", bold);
     putKey(gear, L.gear.x, L.gear.y);
     putKey(whyEl, L.why.x, L.why.y);
-    /* the top line: on the Mac's title bar, in the middle of its height, else in the corner */
-    const u = v.bar ? LINE.su / v.su : 1, x = v.bar ? LINE.x / LINE.su : 11, y = v.bar ? v.bar / 2 / LINE.su - 5 : 6;
-    for (const el of [wmEl, pvEl, updEl]) unit(el, u);
-    put(wmEl, x, y); put(pvEl, x + 67, y - 1); updEl.style.top = `round(calc(${y - (v.bar ? 3 : 2)}*var(--su)),var(--px))`;
-    /* beside the sheet a key is either whole or not there */
+    /* the top line: beside the Mac window's buttons, in the usual window in the middle of their bar; else in the corner */
+    const x = v.bar ? BUTTONS / v.su / TEXT + 20 / 3 : 11 / TEXT, y = (v.bar ? v.bar / 4 : 11) / TEXT - 5;
+    for (const el of [wmEl, pvEl]) unit(el, TEXT);
+    put(wmEl, x, y); put(pvEl, x + 67, y - 1);
     placeSheet();
-    const edge = v.sheet && !v.tall ? v.W - v.sheetW : Infinity, cut = (el, x, w) => el.classList.toggle("cut", x + w > edge);
-    cut(goEl, L.launch.x, L.launch.w); cut(whyEl, L.launch.x, L.launch.w); cut(gear, L.gear.x, 24 * KEY); cut(updEl, v.W - 71 * u, 60 * u); cut(wmEl, x * u, 64 * u); cut(pvEl, (x + 67) * u, 46 * u);
     drawKeys();
-    pvEl.hidden = !devTag || (v.tall && !v.bar && v.W < 320 && !updEl.hidden); // a thin window has no room for the tag beside the update key
+    pvEl.hidden = !devTag;
     scene.size(app.clientWidth, app.clientHeight);
     if (moving) return; // a step is being played: its own end draws
     if (v.loading) { scene.set({ world: null }); return; }
     paintPicture(L, slide);
   }
-  /* settings: beside the keys and as high as the window, or in a tall window in the island's place, between the top row and the keys */
-  function placeSheet() {
-    const st = $("#sheet").style, box = v.tall && home.layout({ ...v, solo: false, sheet: true }).sheet, u = (n) => `round(calc(${n}*var(--su)),var(--px))`;
-    st.width = box ? "100%" : u(v.sheetW); st.top = box ? u(box.top) : ""; st.height = box ? u(box.bottom - box.top) : "";
-  }
+  /* settings: the right edge of any window, from top to bottom, no wider than its longest row (the user, 2026-12-29). What is in it has a unit of its own */
+  const SHEET = 152, sheetSu = () => suPx() * TEXT;
+  function placeSheet() { const el = $("#sheet"); unit(el, TEXT); el.style.width = v.sheetW * v.su + "px"; }
   function paintPicture(L, slide) {
     const pic = home.paint(v), was = scene.cam;
     const world = { built: v.built, stuck: v.ghost, wool: v.wool, bed: v.bed, ...pic.world };
@@ -130,8 +124,15 @@ export function createApp(app, actions) {
     const bed = v.bed && !s.bed;
     if (v.built > s.built || bed || (v.ghost && !s.stuck)) scene.build(Math.min(s.built, v.built), v.built, { bed });
   }
-  const easeIn3 = (t) => t * t * t, easeOut3 = (t) => 1 - (1 - t) ** 3;
-  function slideCam(from, to, dir) { play(() => tween(dir > 0 ? 140 : 100, (t) => scene.set({ cam: to.map((v, i) => from[i] + (v - from[i]) * t) }), dir > 0 ? easeOut3 : easeIn3)); }
+  /* Settings comes and goes in one move with home (parts.css has the times of the keys, app.css the sheet's). Opening: the keys drop first and the island glides in over them. Closing:
+     the island leaves first and the keys rise after it. So they never cross. glide(a) is the style sheet's cubic-bezier(a,0,0,1) */
+  const glide = (a) => (x) => { let lo = 0, hi = 1; for (let i = 0; i < 20; i++) { const s = (lo + hi) / 2; if (3 * a * s * (1 - s) ** 2 + s ** 3 < x) lo = s; else hi = s; } return x >= 1 ? 1 : lo * lo * (3 - 2 * lo); };
+  const SOFT = glide(0.2), LATE = glide(0.4);
+  function slideCam(from, to, dir) { play(() => tween(dir > 0 ? 360 : 280, (t) => scene.set({ cam: to.map((v, i) => from[i] + (v - from[i]) * t) }), dir > 0 ? LATE : SOFT)); }
+  let goTimer = 0;
+  function travel(way) { if (reduced()) return; homeEl.dataset.go = way; win.clearTimeout(goTimer); goTimer = win.setTimeout(arrive, 400); }
+  /** The keys are where they belong: at the end of the move, or at once when the window or home changes on the way. Letters set on the way get their pixels again. */
+  function arrive() { if (!homeEl.dataset.go) return; win.clearTimeout(goTimer); homeEl.dataset.go = "there"; void homeEl.offsetWidth; delete homeEl.dataset.go; nudge(homeEl); } // "there" stops what still runs: a move under way outlives the rule that began it
 
   /** Plays one piece of motion: whatever ran before stops, and the still picture is drawn again after it. */
   function play(fn) {
@@ -202,21 +203,26 @@ export function createApp(app, actions) {
     }
     if (h.kind === "prog") return prog(h.label, h.pct);
     if (h.kind === "wait") return `<div class="hero plate" role="status">${T(h.label, "sh")}</div>`;
-    if (h.kind === "play") return `<button class="key acc hero play" style="${ink}" data-act="play" aria-label="Launch Cobblify in ${esc(CL.prism.name)}"><span class="pi">${pixSh(trimArt(CL.prism.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)")}</span><span class="pls">${T("Launch")}</span></button>`;
+    if (h.kind === "play") return `<button class="key acc hero play" style="${ink}" data-act="play" aria-label="Launch Cobblify in ${esc(CL.prism.name)}"><span class="pi">${pixSh(trimArt(CL.prism.art), "var(--ink)", "var(--ink2)", "var(--ink-sh)", "var(--ink2-sh)", 1.2)}</span><span class="pls">${T("Launch")}</span></button>`;
     return `<button class="key acc hero" style="${ink}" data-act="${h.act}"${h.action ? ` data-action="${h.action}"` : ""}>${T(h.label)}</button>`;
   }
+  /* Launch's words are Medium. The longest (an update's number) are smaller, so that they stay on the key */
+  function sizeWords() {
+    const text = goEl.querySelector(".t")?.firstChild?.data ?? "", size = Math.min(TEXT, (L.launch.w - 4) / (wide(text) + text.length / 3)), s = size * v.su * dpr();
+    unit(goEl, KEY, size); goEl.dataset.bold = medium(s); goEl.style.setProperty("--bold", s / 3); // --bold: how much further apart the letters stand, in screen pixels
+  }
   function drawKeys() {
-    if (!H) return;
+    if (!H || !L) return;
     const html = keyHTML(), focus = goEl.contains(doc.activeElement);
-    if (html !== keySig) { goEl.innerHTML = keySig = html; nudge(goEl); if (focus) $("button", goEl)?.focus({ preventScroll: true }); }
+    if (html !== keySig) { goEl.innerHTML = keySig = html; sizeWords(); nudge(goEl); if (focus) $("button", goEl)?.focus({ preventScroll: true }); }
+    sizeWords();
     const running = v.step && !v.failed;
     if (!running && H.hero.kind === "prog") setFill(H.hero.pct); else if (running) setFill(H.hero.hold && v.step === 1 && H.hero.pct > fill ? H.hero.pct : fill);
     const f = v.failed ? FAILS[v.failed] : null, r = f || (running ? null : H.reason);
     const why = r ? `<span class="ntag flat">${T(r.text, "sh")}</span>${f?.report ? `<button class="key" data-act="copy">${T(copied || "Copy report", "sh")}</button>` : ""}` : "";
     if (whyEl.dataset.h !== why) { whyEl.innerHTML = why; whyEl.dataset.h = why; nudge(whyEl); }
-    const up = U.state === "ready" || (U.state === "installing" && !U.critical), uv = `Update ${U.availableVersion ?? ""}`.trim(), ut = up ? T(U.state !== "ready" ? "Updating" : v.tall ? "Update" : uv, "sh") : ""; if (v.tall && up) updEl.title = uv; else updEl.removeAttribute("title");
-    updEl.hidden = !up || !!running; updEl.disabled = U.state === "installing";
-    if (up && updEl.dataset.h !== ut) { updEl.innerHTML = ut; updEl.dataset.h = ut; } if (up) nudge(updEl);
+    /* an update waiting for a restart is a dot on the gear and Restart in Settings, nowhere else (0.20.0; the user, 2026-12-29) */
+    const ready = U.state === "ready"; dotEl.hidden = !ready; gear.setAttribute("aria-label", ready ? "Settings, an update is ready" : "Settings");
     $("#said").textContent = running ? STEPS[v.step].label : H.said || "";
   }
   function drawHeader() {
@@ -239,36 +245,39 @@ export function createApp(app, actions) {
   const row = (id, label, ctl) => `<div class="srow" data-row="${id}"><div class="lbl">${T(label, "sh")}</div><div class="ctl">${ctl}</div></div>`;
   const tog = (key, label, st) => `<button class="tog" role="switch" aria-checked="${!!st.on}" aria-label="${esc(label)}" data-act="tog" data-key="${key}"${st.disabled ? " disabled" : ""}><span class="tf"></span><span class="ti">${pix(["#", "#", "#", "#", "#", "#"], "var(--acc-on)")}</span><span class="to">${pix(["#####", "#...#", "#...#", "#...#", "#...#", "#####"], "var(--lo)")}</span><span class="tk"></span></button>`;
   const keyBtn = (b) => `<button class="key" data-act="${b.act}"${b.action ? ` data-action="${esc(b.action)}"` : ""}${b.disabled ? " disabled" : ""}>${T(b.label, "sh")}</button>`;
+  /* every setting is one line (the user, 2026-12-29). In su: what a row holds, and what its keys take of it with the gap before each */
+  const ROOM = SHEET - 22, keysWide = (keys) => keys.reduce((n, k) => n + wide(k.label) + 13 + 4, 2);
+  /** The version row's words: all of them where they fit; else without what its key says already; else without the name; else the news alone. */
+  function versionWords({ label, word, key }) {
+    const number = label.replace(/^Cobblify /, ""), room = ROOM - (key ? keysWide([key]) : 0), said = word === "ready" || word === "Up to date";
+    return [[label, word], ...(said ? [[label, ""]] : []), [number, word], [said ? number : word, ""]].find(([a, b]) => wide(a) + (b ? 5 + wide(b) : 0) <= room) ?? [number, ""];
+  }
   function sheetRows() {
-    const s = S;
-    const verRow = `<div class="srow" data-row="version"><div class="lbl"><button class="t sh version-link" data-act="history" title="Release notes">${esc(s.version.label)}</button><span class="t mid st">${esc(s.version.word)}</span></div><div class="ctl">${s.version.key ? keyBtn(s.version.key) : ""}</div></div>`;
+    const s = S, [name, word] = versionWords(s.version), sec = (...rows) => `<section class="sec">${rows.join("")}</section>`;
+    const verRow = `<div class="srow" data-row="version"><div class="lbl"><button class="t sh version-link" data-act="history" title="Release notes" aria-label="${esc(s.version.label)}, release notes">${esc(name)}</button>${word ? `<span class="t mid st">${esc(word)}</span>` : ""}</div><div class="ctl">${s.version.key ? keyBtn(s.version.key) : ""}</div></div>`;
     const prism = s.prism ? (s.prism.act === "sheet-setup" ? [s.prism] : [{ label: "Open", act: "open-prism" }, s.prism]) : [];
-    return `<div class="rows"><section class="sec">${G ? memoryRow(G.memory, s.locked) + row("full", "Full screen", tog("full", "Full screen", { on: G.fullScreen, disabled: s.locked })) : ""}${row("overlay", "External Overlay", tog("overlay", "External Overlay", s.overlay))}</section>
-      <section class="sec">${row("auto", "Auto-update", tog("auto", "Auto-update", s.autoUpdate))}${row("dev", "Preview updates", tog("dev", "Preview updates", s.dev))}${verRow}</section>
-      <section class="sec">${row("prism", CL.prism.name, prism.map(keyBtn).join(""))}</section></div>
+    return `${sec(G ? row("full", "Full screen", tog("full", "Full screen", { on: G.fullScreen, disabled: s.locked })) : "", row("overlay", "External Overlay", tog("overlay", "External Overlay", s.overlay)))}
+      ${sec(row("auto", "Auto-update", tog("auto", "Auto-update", s.autoUpdate)), row("dev", "Preview updates", tog("dev", "Preview updates", s.dev)), verRow)}
+      ${sec(row("prism", wide(CL.prism.name) + keysWide(prism) <= ROOM ? CL.prism.name : CL.prism.short, prism.map(keyBtn).join("")))}
+      ${G ? sec(memoryRow(G.memory, s.locked)) : ""}
       <p class="read disclaim">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>`;
   }
   function sheetHTML() {
     return `<div class="sh-hdr" data-tauri-drag-region="deep">${T("Settings", "sh nm")}<span class="grow"></span><button class="key xkey" data-act="close" aria-label="Close settings">${pix(ART.x, "var(--hi)")}</button></div><div class="sh-body">${sheetRows()}</div>`;
   }
-  /* no control is ever cut: rows give up a su or two on a short window, and the legal line starts below the fold */
+  /* the rows share the height over the legal line: first they grow themselves, from 20 to 34 su, then the room between their groups does */
   function fitSheet() {
     const body = $("#sheet .sh-body"); if (!body) return;
     look(); placeSheet();
-    const su = suPx(), room = body.clientHeight / su;
-    /* a row whose words and keys do not fit side by side takes a second line */
+    const su = sheetSu();
+    /* in the other font a row can still be too long: then it takes a second line */
     for (const r of body.querySelectorAll('[data-row=version],[data-row=prism]')) {
-      r.classList.remove("stack"); const words = [...r.querySelector(".lbl").children].reduce((n, e) => n + e.offsetWidth + 5 * su, 0), keys = [...r.querySelector(".ctl").children].reduce((n, e) => n + e.offsetWidth + 4 * su, 0);
-      r.classList.toggle("stack", words + keys > r.clientWidth);
+      r.classList.remove("stack"); const long = (s, gap) => [...r.querySelector(s).children].reduce((n, e) => n + e.offsetWidth + gap * su, -gap * su);
+      r.classList.toggle("stack", long(".lbl", 5) + 4 * su + long(".ctl", 4) > r.clientWidth); // the 6 su between them may be 4
     }
-    body.style.marginBottom = ""; body.style.setProperty("--row", Math.max(20, Math.min(22, 22 - (204 - room) / 8)));
-    body.classList.toggle("fold", room < 204 + 30);
-    /* in a low, tall-layout window not even the rows all fit: what shows ends on the edge of a row */
-    if (v.tall && body.querySelector(".rows").scrollHeight > body.clientHeight) { const y0 = body.getBoundingClientRect().top - body.scrollTop, end = [...body.querySelectorAll(".srow")].map((r) => r.getBoundingClientRect().bottom - y0).filter((y) => y <= body.clientHeight).pop(); if (end) body.style.marginBottom = body.clientHeight - end + "px"; }
-    /* scrolled down to the legal line, the top edge falls on a row's edge too */
-    const legal = body.querySelector(".disclaim"); legal.style.paddingBottom = "";
-    const over = body.scrollHeight - body.clientHeight, top = body.getBoundingClientRect().top - body.scrollTop;
-    if (over > 0) { const edge = [...body.querySelectorAll(".srow")].map((r) => r.getBoundingClientRect().top - top).find((y) => y >= over - 0.5); if (edge) legal.style.paddingBottom = parseFloat(win.getComputedStyle(legal).paddingBottom) + edge - over + "px"; }
+    const rows = body.querySelectorAll(".srow").length, gaps = 2 * body.querySelectorAll(".sec").length, more = (G ? 12 : 0) + 14 * body.querySelectorAll(".stack").length; // the slider's own line, and a second line
+    const free = Math.floor((body.clientHeight - body.querySelector(".disclaim").offsetHeight) / su) - more - 4, high = Math.max(20, Math.min(34, Math.floor((free - 4 * gaps) / rows)));
+    for (const [k, n] of [["--row", high], ["--gap", Math.max(1, Math.floor((2 * (free - high * rows)) / gaps) / 2)], ["--under", high > 25 ? 4 : 1]]) body.style.setProperty(k, n);
   }
   /* memory: whole GB, by dragging, by the arrow keys and by pressing the mark. It is stored when the hand lets go */
   let held = false;
@@ -282,7 +291,7 @@ export function createApp(app, actions) {
   const chooseMemory = (gb) => { gb = inRange(gb); showMemory(gb); if (gb !== G.memory.gb) actions.setMemory(gb); };
   $("#sheet").addEventListener("pointerdown", (e) => {
     const sl = e.target.closest(".slider"); if (!sl || !G || S?.locked || e.button || e.target.closest(".smark")) return;
-    const { min, max } = G.memory, tr = sl.querySelector(".strack").getBoundingClientRect(), half = 7 * suPx();
+    const { min, max } = G.memory, tr = sl.querySelector(".strack").getBoundingClientRect(), half = 7 * sheetSu();
     const at = (x) => inRange(min + ((x - tr.left - half) / (tr.width - 2 * half)) * (max - min));
     let gb = at(e.clientX); const kn = sl.querySelector(".sknob"); e.preventDefault(); kn.focus({ preventScroll: true }); showMemory(gb); held = true; sl.classList.add("held");
     const move = (ev) => showMemory((gb = at(ev.clientX))), up = (ev) => {
@@ -354,7 +363,7 @@ export function createApp(app, actions) {
     const sh = $("#sheet");
     sh.innerHTML = sheetHTML();
     fitSheet(); void sh.offsetWidth;
-    sh.classList.add("open");
+    travel("in"); sh.classList.add("open");
     nudge(sh);
     refresh({ slide: 1 });
     sheetFocusTimer = win.setTimeout(() => {
@@ -368,7 +377,7 @@ export function createApp(app, actions) {
     if (!sheetOpen) return;
     sheetOpen = false; sheetFocus = null;
     gear.setAttribute("aria-expanded", "false");
-    $("#sheet").classList.remove("open");
+    travel("out"); $("#sheet").classList.remove("open");
     refresh({ slide: -1 });
     if (!quiet) gear.focus({ preventScroll: true });
   }
@@ -430,6 +439,7 @@ export function createApp(app, actions) {
     const mh = modalHTML(), layer = $("#layer");
     if (layer.dataset.h !== mh) { layer.innerHTML = mh; layer.dataset.h = mh; }
     syncModalBackground();
+    for (const el of [m, layer]) unit(el, TEXT); // the release notes and What's New are read as settings are, so they have its unit
     if (sheetOpen && S) patchSheet();
     drawHeader();
     after();
@@ -440,11 +450,12 @@ export function createApp(app, actions) {
     refresh(); centerAll(); if (sheetOpen) fitSheet(); nudge();
   }
   function centerAll() {
-    const d = dpr();
+    /* under the line with the name: the title bar on the Mac, and in a tall window, where a pop-up is nearly as wide, the corner as well */
+    const d = dpr(), top = (insetPx() * suPx()) / 2 || (isTall(app.clientWidth, app.clientHeight) ? 16 * suPx() : 0); app.style.setProperty("--pop-top", top + "px");
     app.querySelectorAll("[data-center]").forEach((el) => {
       const p = el.offsetParent || app;
       el.style.left = Math.round(((p.clientWidth - el.offsetWidth) / 2) * d) / d + "px";
-      el.style.top = Math.max(0, Math.round(((p.clientHeight - el.offsetHeight) / 2) * d) / d) + "px";
+      el.style.top = Math.max(0, Math.round((top + (p.clientHeight - top - el.offsetHeight) / 2) * d) / d) + "px";
     });
   }
   /** Every text and icon in it on the screen's own pixels (type.js). */
@@ -459,11 +470,12 @@ export function createApp(app, actions) {
     intro = false; homeEl.classList.remove("intro"); refresh();
   }
   for (const ev of ["pointerdown", "wheel"]) app.addEventListener(ev, () => scene.finish(), { capture: true, passive: true });
-  doc.addEventListener("keydown", () => scene.finish(), true);
+  doc.addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.metaKey && !e.altKey && !e.ctrlKey) root.dataset.tab = ""; scene.finish(); }, true); // app.css; the mouse ends it
+  doc.addEventListener("pointerdown", () => { delete root.dataset.tab; }, true);
   win.addEventListener("blur", () => scene.finish());
 
   /* ---------- mouse on the picture ---------- */
-  const onPicture = (t) => t === scene.canvas || t === homeEl || t === uiEl || t.classList?.contains("hbar") || t.classList?.contains("pic");
+  const onPicture = (t) => scene.canvas.contains(t) || t === homeEl || t === uiEl || t.classList?.contains("hbar") || t.classList?.contains("pic");
   homeEl.addEventListener("click", (e) => { if (onPicture(e.target)) home.outside(); });
 
   async function copyReport() {
@@ -499,7 +511,7 @@ export function createApp(app, actions) {
       histSel = b.dataset.v;
       app.querySelectorAll(".hist-list .row").forEach((r) => r.classList.toggle("sel", r.dataset.v === histSel));
       const el = $("#rel-" + histSel.replace(/\./g, "_"));
-      if (el) $("#reading").scrollTo?.({ top: el.offsetTop - 12 * suPx() });
+      if (el) $("#reading").scrollTo?.({ top: el.offsetTop - 12 * sheetSu() });
       nudge();
     }
     else if (a === "close-modal") closeModal();
@@ -522,7 +534,7 @@ export function createApp(app, actions) {
     const free = !sheetOpen && !modal && view === "home" && !H?.setup;
     if (e.key === "Escape") {
       if (modal) closeModal();
-      else if (sheetOpen) closeSheet();
+      else if (sheetOpen) { if (!home.outside()) closeSheet(); } // the accounts first, where they are open beside it
       else if (view === "history") backFromHistory();
       else home.outside();
     } else if (e.key === "Enter" && free && !e.repeat && !e.target.closest?.("button")) {
@@ -533,7 +545,7 @@ export function createApp(app, actions) {
     }
   });
   let lastSize = "";
-  const relayout = () => { homeUnits(win); if (!active || !H) return; const s = app.clientWidth + "x" + app.clientHeight + "x" + insetPx(); if (s === lastSize) return; lastSize = s; if (moving) stop(); render(); };
+  const relayout = () => { homeUnits(win); if (!active || !H) return; const s = app.clientWidth + "x" + app.clientHeight + "x" + insetPx(); if (s === lastSize) return; lastSize = s; if (moving) stop(); arrive(); render(); };
   win.addEventListener("resize", relayout); // before the frame is drawn; the observer below is for a change of the box alone
   doc.addEventListener("cobblify:window-chrome", relayout);
   if (typeof win.ResizeObserver === "function") new win.ResizeObserver(() => { relayout(); }).observe(app);
