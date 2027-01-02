@@ -1,5 +1,25 @@
 [
   {
+    "version": "0.22.0-dev.166",
+    "channel": "dev",
+    "date": "2027-01-02",
+    "sections": [
+      ["Changes", [
+        "Settings is a narrow bar at the right edge with smaller letters, one line for each setting and Memory last.",
+        "Everything keeps the same share of the window at every size: the island, Launch, the Cobblify name and all the text grow together.",
+        "Opening Settings moves the island above Launch, and Launch stays in the middle under it.",
+        "An update that is ready is a white dot on the gear again, with Restart in Settings."
+      ]],
+      ["Fixes", [
+        "No more white ring around Launch.",
+        "The mouse pointer stays an arrow, and only dragging the island itself turns it.",
+        "Letters are no longer squashed at some window sizes.",
+        "The face beside Launch also opens your accounts while Settings is open.",
+        "Mac: the strip along the top moves the window again."
+      ]]
+    ]
+  },
+  {
     "version": "0.22.0-dev.165",
     "channel": "dev",
     "date": "2026-12-28",
